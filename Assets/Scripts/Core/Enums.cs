@@ -141,4 +141,29 @@ namespace SoccerClub.Core
         Married,
         BestFriend
     }
+
+    /// <summary>
+    /// 選手のタイプ（ポジションの中の役割。版 1.71）。並びはセーブの数値なので、足すときは末尾に足す。
+    /// None は古いセーブなどでまだ決まっていない状態（読み込み時に決める）。
+    /// </summary>
+    public enum PlayerType
+    {
+        None,
+        Striker,
+        PostPlayer,
+        Dribbler,
+        Finisher,
+        ChanceMaker,
+        HardWorker,
+        PlayMaker,
+        Shadow,
+        BallHunter,
+        Regista,
+        Stopper,
+        Crosser,
+        Libero,
+        ShotStopper,
+        Sweeper,
+        Commander
+    }
 }

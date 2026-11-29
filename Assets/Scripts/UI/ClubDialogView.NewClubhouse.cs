@@ -707,7 +707,12 @@ namespace SoccerClub.UI
             NcStat(571f, "STA", player.DisplayStaminaMax);
 
             // 版 1.70：一覧の先頭に本人の「ひとこと」を出す。
-            DrawNcInfo(session, player.Id, player.Children, voice: NcVoiceFor(session, player));
+            // 版 1.71：タイプとシュート・ドリブル・パスは、画面を作り直すまで（実装4）ここに仮で出す。
+            string typeLabel = PlayerTypeCatalog.Label(player.Type);
+            string attack = "SHT " + player.DisplayShoot.ToString(CultureInfo.InvariantCulture)
+                            + "・DRI " + player.DisplayDribble.ToString(CultureInfo.InvariantCulture)
+                            + "・PAS " + player.DisplayPass.ToString(CultureInfo.InvariantCulture);
+            DrawNcInfo(session, player.Id, player.Children, voice: NcVoiceFor(session, player), typeLabel: typeLabel, attackText: attack);
         }
 
         void NcStat(float y, string label, int value)
@@ -857,7 +862,8 @@ namespace SoccerClub.UI
         // ---- 関係とパーソナルデータ
 
         /// <summary>関係（夫婦・恋人・親友・友達）と、パーソナルデータ（趣味・好きな食べ物・苦手な食べ物・子ども）。多いときはスクロールする。</summary>
-        void DrawNcInfo(GameSession session, string id, int childCount, float top = 667f, float bottom = 899f, string voice = null)
+        void DrawNcInfo(GameSession session, string id, int childCount, float top = 667f, float bottom = 899f, string voice = null,
+            string typeLabel = null, string attackText = null)
         {
             var area = new Rect(NcInfoArea.x, top, NcInfoArea.width, bottom - top);
             var track = new Rect(NcInfoTrack.x, top, NcInfoTrack.width, bottom - top);
@@ -872,7 +878,9 @@ namespace SoccerClub.UI
             string hobby = CharacterLife.Hobby(id);
             if (CharacterLife.IsMovie(hobby)) hobby = "映画（" + CharacterLife.Movie(id) + "）";
             bool children = childCount > 0;
-            int rows = _ncRelations.Count + 3 + (children ? 1 : 0);
+            bool hasType = !string.IsNullOrEmpty(typeLabel);
+            bool hasAttack = !string.IsNullOrEmpty(attackText);
+            int rows = _ncRelations.Count + 3 + (children ? 1 : 0) + (hasType ? 1 : 0) + (hasAttack ? 1 : 0);
             bool hasVoice = !string.IsNullOrEmpty(voice);
             float content = rows * NcInfoStride - (NcInfoStride - 40f) + (hasVoice ? NcVoiceHeight : 0f);
             float maxScroll = Mathf.Max(0f, content - area.height);
@@ -884,6 +892,18 @@ namespace SoccerClub.UI
             {
                 DrawNcVoice(y, voice);
                 y += NcVoiceHeight;
+            }
+
+            if (hasType)
+            {
+                NcPersonal(y, "タイプ", typeLabel);
+                y += NcInfoStride;
+            }
+
+            if (hasAttack)
+            {
+                NcPersonal(y, "攻撃の内訳", attackText);
+                y += NcInfoStride;
             }
 
             for (int i = 0; i < _ncRelations.Count; i++, y += NcInfoStride)

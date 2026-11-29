@@ -482,6 +482,10 @@ namespace SoccerClub.Core
                     Style = (int)player.Style,
                     PreferredPosition = (int)player.PreferredPosition,
                     Offense = DoubleText(player.Offense),
+                    Shoot = DoubleText(player.Shoot),
+                    Dribble = DoubleText(player.Dribble),
+                    Pass = DoubleText(player.Pass),
+                    Type = (int)player.Type,
                     Defense = DoubleText(player.Defense),
                     StaminaMax = DoubleText(player.StaminaMax),
                     StaminaCurrent = DoubleText(player.StaminaCurrent),
@@ -545,9 +549,30 @@ namespace SoccerClub.Core
                     ContractSalary = ReadMoney(save.ContractSalary),
                     ShirtNumber = save.ShirtNumber
                 });
+                ReadAttack(players[players.Count - 1], save);
             }
 
             return players;
+        }
+
+        /// <summary>
+        /// 版 1.71：タイプとシュート・ドリブル・パスを読む。古いセーブ（Shoot が空）は、
+        /// 読み込んだ攻撃（Offense）をタイプの配分で 3 つに分ける。
+        /// </summary>
+        static void ReadAttack(Player player, PlayerSave save)
+        {
+            if (player == null || save == null) return;
+            if (!string.IsNullOrEmpty(save.Shoot))
+            {
+                player.Type = (PlayerType)save.Type;
+                player.Shoot = ReadDouble(save.Shoot);
+                player.Dribble = ReadDouble(save.Dribble);
+                player.Pass = ReadDouble(save.Pass);
+                if (player.Type == PlayerType.None) PlayerTypeCatalog.Assign(player, true);
+                return;
+            }
+
+            PlayerTypeCatalog.Assign(player);
         }
 
         static StaffSave[] WriteStaffList(IReadOnlyList<StaffMember> staff)

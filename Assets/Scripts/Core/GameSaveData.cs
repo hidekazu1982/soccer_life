@@ -262,6 +262,12 @@ namespace SoccerClub.Core
         public int Style;
         public int PreferredPosition;
         public string Offense;
+        /// <summary>版 1.71。空なら古いセーブで、Offense をタイプの配分で分ける。</summary>
+        public string Shoot;
+        public string Dribble;
+        public string Pass;
+        /// <summary>版 1.71。PlayerType の数値。0 は未設定。</summary>
+        public int Type;
         public string Defense;
         public string StaminaMax;
         public string StaminaCurrent;

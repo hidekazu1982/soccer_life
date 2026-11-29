@@ -23,8 +23,25 @@ namespace SoccerClub.Data
         public PlayingStyle Style;
         public Position PreferredPosition;
 
+        /// <summary>タイプ（ポジションの中の役割。版 1.71）。PlayerTypeCatalog で決める。</summary>
+        public PlayerType Type;
+
+        /// <summary>攻撃の3能力（版 1.71）。シュート・ドリブル・パス。最大値は実質無制限。</summary>
+        public double Shoot;
+        public double Dribble;
+        public double Pass;
+
+        /// <summary>
+        /// 攻撃（版 1.71 から SHT・DRI・PAS の平均）。試合の流れを作り直すまでの互換用で、今までどおり読み書きできる。
+        /// 書くと、3つの比率を保ったまま平均がその値になるように伸び縮みする（3つが 0 のときはタイプの配分で分ける）。
+        /// </summary>
+        public double Offense
+        {
+            get => (Shoot + Dribble + Pass) / 3d;
+            set => SetAttack(value);
+        }
+
         /// <summary>基礎能力。最大値は実質無制限。</summary>
-        public double Offense;
         public double Defense;
         public double StaminaMax;
         public double StaminaCurrent;
@@ -108,6 +125,12 @@ namespace SoccerClub.Data
         /// <summary>画面表示用。内部値を四捨五入して整数にする。</summary>
         public int DisplayOffense => ToDisplay(Offense);
 
+        public int DisplayShoot => ToDisplay(Shoot);
+
+        public int DisplayDribble => ToDisplay(Dribble);
+
+        public int DisplayPass => ToDisplay(Pass);
+
         public int DisplayDefense => ToDisplay(Defense);
 
         public int DisplayStaminaMax => ToDisplay(StaminaMax);
@@ -115,6 +138,29 @@ namespace SoccerClub.Data
         public int DisplayStaminaCurrent => ToDisplay(StaminaCurrent);
 
         public int DisplayOverall => ToDisplay(Overall);
+
+        void SetAttack(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return;
+            value = Math.Max(0d, value);
+            double mean = (Shoot + Dribble + Pass) / 3d;
+            if (mean > 0d)
+            {
+                double k = value / mean;
+                Shoot *= k;
+                Dribble *= k;
+                Pass *= k;
+                return;
+            }
+
+            double s;
+            double d;
+            double p;
+            PlayerTypeCatalog.AttackRatio(PreferredPosition, Type, out s, out d, out p);
+            Shoot = value * s;
+            Dribble = value * d;
+            Pass = value * p;
+        }
 
         public static int ToDisplay(double value)
         {

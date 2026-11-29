@@ -348,6 +348,8 @@ namespace SoccerClub.World
             };
             player.StaminaCurrent = player.StaminaMax;
             FillSuitabilities(player, position, random);
+            // 版 1.71：タイプを決め、攻撃をシュート・ドリブル・パスに分ける（id から決めるので乱数の並びは変わらない）。
+            PlayerTypeCatalog.Assign(player);
             return player;
         }
 
