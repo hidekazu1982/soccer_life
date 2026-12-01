@@ -500,7 +500,22 @@ namespace SoccerClub.UI
             public bool Offense;
             public float Alpha;
             public float Sink;
+            /// <summary>Attackers または DefenseLine の番号。</summary>
+            public int Index;
+            /// <summary>版 1.79：攻める向きへのずれ（ドリブルで前に出る、抜かれてよろける）。</summary>
+            public float Shift;
+            /// <summary>版 1.79：上下のずれ（ドリブルのジグザグ）。</summary>
+            public float Lift;
         }
+
+        // 版 1.79：ドリブル・パスの動き。
+        const float DribbleLead = 0.05f;       // 勝負の少し前から動き始める
+        const float DribbleAdvance = 70f;      // ドリブルで前に出る量
+        const float DribbleZigzag = 16f;       // ジグザグの上下
+        const float StumbleBack = 26f;         // 抜かれた守備者が下がる量
+        const float StumbleSink = 14f;         // 抜かれた守備者が沈む量
+        const float ReceiveStep = 24f;         // パスを受けた人が前に出る量
+        const float PassArc = 80f;             // パスの弧の高さ
 
         readonly List<Figure> _cast = new List<Figure>();
 
@@ -516,12 +531,147 @@ namespace SoccerClub.UI
             });
             float clock = UnityEngine.Time.time;
             for (int i = 0; i < _cast.Count; i++)
+                ApplyMotion(duel, _cast[i], units);
+            for (int i = 0; i < _cast.Count; i++)
                 DrawFigure(_cast[i], attackLeft, clock);
 
             DrawBall(duel, attackLeft, units, clock);
 
             for (int i = 0; i < _cast.Count; i++)
                 DrawName(_cast[i], attackLeft);
+
+            DrawActionLabel(duel, attackLeft, units);
+        }
+
+        /// <summary>勝負 step の動きの始まりと終わり（最後の 1 手より前）。</summary>
+        static void StepWindow(int step, int steps, out float start, out float end)
+        {
+            float at = LossTime(step, steps);
+            start = Mathf.Max(0f, at - DribbleLead);
+            end = at + LossSeconds;
+        }
+
+        static float WindowProgress(float units, float start, float end)
+        {
+            return Mathf.Clamp01((units - start) / Mathf.Max(0.0001f, end - start));
+        }
+
+        /// <summary>
+        /// 版 1.79：ドリブルで勝った持ち主は、ジグザグしながら前に出る（そのまま残る）。
+        /// 抜かれた守備者は後ろへよろけて沈む。パスを受けた人は少し前に出る。
+        /// </summary>
+        void ApplyMotion(DuelEvent duel, Figure figure, float units)
+        {
+            figure.Shift = 0f;
+            figure.Lift = 0f;
+            int steps = StepCount(duel);
+            if (duel.StepHolder == null || duel.StepPass == null) return;
+            for (int s = 0; s < steps - 1 && s < duel.StepHolder.Length && s < duel.StepPass.Length; s++)
+            {
+                if (duel.StepAttackerLost[s]) continue;
+                float start;
+                float end;
+                StepWindow(s, steps, out start, out end);
+                float p = WindowProgress(units, start, end);
+                if (p <= 0f) continue;
+                bool pass = duel.StepPass[s];
+                if (figure.Offense)
+                {
+                    if (!pass && figure.Index == duel.StepHolder[s])
+                    {
+                        figure.Shift += DribbleAdvance * Smooth(p);
+                        if (p < 1f) figure.Lift += Mathf.Sin(p * Mathf.PI * 2f) * DribbleZigzag;
+                    }
+                    else if (pass && s + 1 < duel.StepHolder.Length && figure.Index == duel.StepHolder[s + 1])
+                    {
+                        figure.Shift += ReceiveStep * Smooth(p);
+                    }
+                }
+                else if (!pass && figure.Index == duel.StepIndex[s])
+                {
+                    figure.Shift -= StumbleBack * Smooth(p);
+                    figure.Sink += StumbleSink * Smooth(p);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 版 1.79：勝負のたびに、持ち主の頭の上へ「ドリブル！」「パス！」「シュート！」を短く出す。
+        /// </summary>
+        void DrawActionLabel(DuelEvent duel, bool attackLeft, float units)
+        {
+            int steps = StepCount(duel);
+            if (steps <= 0 || duel.StepHolder == null || duel.StepHolder.Length < steps) return;
+            int step = -1;
+            float p = 0f;
+            for (int s = 0; s < steps - 1; s++)
+            {
+                float start;
+                float end;
+                StepWindow(s, steps, out start, out end);
+                end += 0.02f;
+                if (units >= start && units <= end)
+                {
+                    step = s;
+                    p = WindowProgress(units, start, end);
+                }
+            }
+
+            int last = steps - 1;
+            if (units >= BuildUpEnd - DribbleLead && units <= ShotEnd)
+            {
+                step = last;
+                p = WindowProgress(units, BuildUpEnd - DribbleLead, ShotEnd);
+            }
+
+            if (step < 0) return;
+            bool shot = step == last && duel.Breakthrough;
+            bool pass = !shot && duel.StepPass != null && step < duel.StepPass.Length && duel.StepPass[step];
+            string text = shot ? "シュート！" : pass ? "パス！" : "ドリブル！";
+
+            int holderIndex = duel.StepHolder[step];
+            Figure holder = null;
+            for (int i = 0; i < _cast.Count; i++)
+                if (_cast[i].Offense && _cast[i].Index == holderIndex) holder = _cast[i];
+            if (holder == null) return;
+
+            EnsureActionStyle();
+            var origin = SlotOrigin(holder.Slot, attackLeft);
+            float dir = attackLeft ? 1f : -1f;
+            float pop = 1f + 0.35f * (1f - Smooth(Mathf.Clamp01(p * 4f)));
+            float alpha = 1f - Mathf.Clamp01((p - 0.75f) / 0.25f);
+            var rect = new Rect(origin.x + holder.Shift * dir + NameCenterX - 160f, origin.y - 34f - 10f * Smooth(Mathf.Clamp01(p * 3f)), 320f, 60f);
+            var matrix = GUI.matrix;
+            GUIUtility.ScaleAroundPivot(new Vector2(pop, pop), matrix.MultiplyPoint3x4(rect.center));
+            var outline = new Color(0.29f, 0.18f, 0.08f, alpha);
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+                if (dx != 0 || dy != 0)
+                {
+                    _action.normal.textColor = outline;
+                    GUI.Label(new Rect(rect.x + dx * 3f, rect.y + dy * 3f, rect.width, rect.height), text, _action);
+                }
+
+            _action.normal.textColor = shot ? new Color(1f, 0.85f, 0.25f, alpha) : new Color(1f, 1f, 1f, alpha);
+            GUI.Label(rect, text, _action);
+            GUI.matrix = matrix;
+        }
+
+        GUIStyle _action;
+
+        void EnsureActionStyle()
+        {
+            if (_action != null && _action.font == _font) return;
+            _action = new GUIStyle(GUI.skin.label)
+            {
+                font = _font,
+                fontSize = 40,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                clipping = TextClipping.Overflow,
+                wordWrap = false,
+                padding = new RectOffset(0, 0, 0, 0)
+            };
         }
 
         /// <summary>
@@ -560,7 +710,7 @@ namespace SoccerClub.UI
         void AddFigure(DuelEvent duel, Player player, Position position, Club club, int slot, bool offense, int index, float units)
         {
             // 抽選に負けた選手も消さずに残す（攻撃側も守備側も）。
-            _cast.Add(new Figure { Player = player, Position = position, Club = club, Slot = slot, Offense = offense, Alpha = 1f, Sink = 0f });
+            _cast.Add(new Figure { Player = player, Position = position, Club = club, Slot = slot, Offense = offense, Alpha = 1f, Sink = 0f, Index = index });
         }
 
         void DrawFigure(Figure figure, bool attackLeft, float clock)
@@ -571,7 +721,7 @@ namespace SoccerClub.UI
             var texture = frames.WalkSide[((frame % frames.WalkSide.Length) + frames.WalkSide.Length) % frames.WalkSide.Length];
             if (texture == null) return;
 
-            var origin = SlotOrigin(figure.Slot, attackLeft);
+            var origin = SlotOrigin(figure.Slot, attackLeft) + FigureOffset(figure, attackLeft);
             var rect = new Rect(origin.x + SheetLeft, origin.y + SheetTop + figure.Sink, SheetWidth, SheetHeight);
             // 横歩きの原画は左向き。攻撃側は守備側へ、守備側は攻撃側へ向ける。
             bool faceRight = figure.Offense == attackLeft;
@@ -583,11 +733,28 @@ namespace SoccerClub.UI
         void DrawName(Figure figure, bool attackLeft)
         {
             if (figure.Player == null) return;
-            var origin = SlotOrigin(figure.Slot, attackLeft);
+            var origin = SlotOrigin(figure.Slot, attackLeft) + FigureOffset(figure, attackLeft);
             var rect = new Rect(origin.x + NameCenterX - 150f, origin.y + NameCenterY - 18f + figure.Sink, 300f, 36f);
             GUI.color = new Color(1f, 1f, 1f, figure.Alpha);
             GUI.Label(rect, figure.Player.Name ?? "", _name);
             GUI.color = Color.white;
+        }
+
+        /// <summary>動き（Shift・Lift）による描く位置のずれ。Shift は攻める向き。</summary>
+        static Vector2 FigureOffset(Figure figure, bool attackLeft)
+        {
+            float dir = attackLeft ? 1f : -1f;
+            // 守備側は攻撃側と逆を向いているので、Shift の正は守備側から見て後ろ（自陣のゴール側）。
+            return new Vector2(figure.Shift * dir * (figure.Offense ? 1f : -1f), figure.Lift);
+        }
+
+        /// <summary>攻撃側 index の選手の、今の足元のずれ（x だけ。ボールは地面を転がる）。</summary>
+        Vector2 FeetShift(int index, bool attackLeft)
+        {
+            for (int i = 0; i < _cast.Count; i++)
+                if (_cast[i].Offense && _cast[i].Index == index)
+                    return new Vector2(FigureOffset(_cast[i], attackLeft).x, 0f);
+            return Vector2.zero;
         }
 
         /// <summary>
@@ -602,21 +769,25 @@ namespace SoccerClub.UI
             int attackerCount = duel.Attackers != null ? Mathf.Min(3, duel.Attackers.Length) : 0;
             if (attackerCount == 0) return;
 
-            // 最後の 1 手より前の、攻撃側の脱落でボールが次の選手へ移る。
-            int holder = 0;
-            int previous = 0;
+            // 版 1.75：最後の 1 手より前に、パスで勝ったらボールが受け手の足元へ移る。
+            int holder = HolderAt(duel, 0, attackerCount);
+            int previous = holder;
             float handOff = 1f;
             for (int s = 0; s < steps - 1; s++)
             {
-                if (!duel.StepAttackerLost[s]) continue;
+                int next = HolderAt(duel, s + 1, attackerCount);
+                if (next == holder) continue;
                 float at = LossTime(s, steps);
                 if (units < at) break;
                 previous = holder;
-                holder = Mathf.Min(holder + 1, attackerCount - 1);
+                holder = next;
                 handOff = Mathf.Clamp01((units - at) / LossSeconds);
             }
 
-            Vector2 feet = Vector2.Lerp(FeetBall(ShooterSlot - previous, attackLeft), FeetBall(ShooterSlot - holder, attackLeft), Smooth(handOff));
+            // 版 1.79：パスは弧を描いて受け手の足元へ。持ち主がドリブルで前に出たら、ボールもついていく。
+            Vector2 from = FeetBall(ShooterSlot - previous, attackLeft) + FeetShift(previous, attackLeft);
+            Vector2 to = FeetBall(ShooterSlot - holder, attackLeft) + FeetShift(holder, attackLeft);
+            Vector2 feet = previous == holder ? to : Arc(from, to, Smooth(handOff), PassArc);
             float direction = attackLeft ? 1f : -1f;
             Vector2 center;
             float angle;
@@ -808,6 +979,13 @@ namespace SoccerClub.UI
 
                 cursor -= weight;
             }
+        }
+
+        /// <summary>step の勝負でボールを持っていた人（Attackers の番号、3 人まで）。</summary>
+        static int HolderAt(DuelEvent duel, int step, int attackerCount)
+        {
+            if (duel == null || duel.StepHolder == null || step < 0 || step >= duel.StepHolder.Length) return 0;
+            return Mathf.Clamp(duel.StepHolder[step], 0, Mathf.Max(0, attackerCount - 1));
         }
 
         static int StepCount(DuelEvent duel)

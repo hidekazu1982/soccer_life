@@ -10,7 +10,11 @@ namespace SoccerClub.Core
         Money,
         Offense,
         Defense,
-        Stamina
+        Stamina,
+        // 版 1.76：攻撃は SHT・DRI・PAS に分ける（Offense は使わない）。
+        Shoot,
+        Dribble,
+        Pass
     }
 
     /// <summary>
@@ -57,11 +61,32 @@ namespace SoccerClub.Core
             double multiplier = kind == PickupKind.Stamina ? stamina : offenseDefense;
             gain = Math.Round(ClubMath.TrainingBaseAdd * Math.Max(0d, multiplier), 1, MidpointRounding.AwayFromZero);
             if (gain <= 0d) gain = 0.1d;
-            if (kind == PickupKind.Offense) player.ApplyDailyGrowth(gain, 0d, 0d);
-            else if (kind == PickupKind.Defense) player.ApplyDailyGrowth(0d, gain, 0d);
-            else player.ApplyDailyGrowth(0d, 0d, gain);
+            // 版 1.81：攻撃は 1 つの能力にまとめて入れるので 3 倍。
+            if (Player.IsAttackStat(PickupStat(kind))) gain *= Player.AttackSplitFactor;
+            player.ApplyStatGrowth(PickupStat(kind), gain);
             playerName = player.Name;
             return true;
+        }
+
+        /// <summary>拾えるアイコンの種類から、動かす能力（Player.StatShoot など）。</summary>
+        public static int PickupStat(PickupKind kind)
+        {
+            switch (kind)
+            {
+                case PickupKind.Shoot: return Player.StatShoot;
+                case PickupKind.Dribble: return Player.StatDribble;
+                case PickupKind.Pass: return Player.StatPass;
+                case PickupKind.Defense: return Player.StatDefense;
+                case PickupKind.Stamina: return Player.StatStamina;
+                default: return Player.StatOffense;
+            }
+        }
+
+        /// <summary>攻撃のアイコンを出すとき、その選手のタイプの配分の比で SHT・DRI・PAS を選ぶ（roll は 0〜1）。版 1.76。</summary>
+        public PickupKind AttackPickupKind(string playerId, double roll)
+        {
+            int stat = PlayerTypeCatalog.PickAttackStat(FindSquadPlayer(playerId), roll);
+            return stat == Player.StatShoot ? PickupKind.Shoot : stat == Player.StatDribble ? PickupKind.Dribble : PickupKind.Pass;
         }
 
         /// <summary>自クラブの選手なら true（拾えるアイコンで能力を出せるかどうか）。</summary>

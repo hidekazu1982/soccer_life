@@ -169,9 +169,9 @@ namespace SoccerClub.UI
             var kind = PickupKind.Money;
             if (session.IsSquadPlayer(pick))
             {
-                // 選手はお金 4 割、OFF・DEF・STA 2 割ずつ。
+                // 選手はお金 4 割、攻撃・DEF・STA 2 割ずつ。攻撃は版 1.76 から、タイプの配分の比で SHT・DRI・PAS に分けて最初から見せる。
                 float roll = Random.value;
-                kind = roll < 0.4f ? PickupKind.Money : roll < 0.6f ? PickupKind.Offense : roll < 0.8f ? PickupKind.Defense : PickupKind.Stamina;
+                kind = roll < 0.4f ? PickupKind.Money : roll < 0.6f ? session.AttackPickupKind(pick, Random.value) : roll < 0.8f ? PickupKind.Defense : PickupKind.Stamina;
             }
 
             _items.Add(new Item { Id = pick, Kind = kind });
@@ -252,7 +252,8 @@ namespace SoccerClub.UI
             double gain;
             string name;
             if (!session.CollectPickupStat(item.Id, item.Kind, out gain, out name)) return;
-            string label = item.Kind == PickupKind.Offense ? "OFF" : item.Kind == PickupKind.Defense ? "DEF" : "STA";
+            var stat = StatOf(item.Kind);
+            string label = StatIcons.Label(stat);
             _gains.Add(new Gain
             {
                 Id = item.Id,
@@ -260,7 +261,6 @@ namespace SoccerClub.UI
                 Text = "+" + gain.ToString("0.#", CultureInfo.InvariantCulture) + " " + label,
                 Color = StatColor
             });
-            var stat = item.Kind == PickupKind.Offense ? GrowthStat.Offense : item.Kind == PickupKind.Defense ? GrowthStat.Defense : GrowthStat.Stamina;
             int shown = Mathf.Max(1, Mathf.RoundToInt((float)gain));
             StatCollected?.Invoke(name, stat, shown);
         }
@@ -276,6 +276,17 @@ namespace SoccerClub.UI
                 return;
             }
 
+            // 版 1.77：台座つきの絵（Stats/icon_pickup_*）があればそれを描く。
+            var own = StatIcons.Pickup(StatOf(kind));
+            if (own != null)
+            {
+                GUI.color = new Color(0f, 0f, 0f, 0.25f * alpha);
+                GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 5f, rect.width, rect.height), _disc, ScaleMode.StretchToFill, true);
+                GUI.color = new Color(1f, 1f, 1f, alpha);
+                GUI.DrawTexture(rect, own, ScaleMode.ScaleToFit, true);
+                return;
+            }
+
             // 能力は、クリームの丸に焦げ茶の縁、中に成長ログと同じアイコン。
             GUI.color = new Color(0f, 0f, 0f, 0.25f * alpha);
             GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 5f, rect.width, rect.height), _disc, ScaleMode.StretchToFill, true);
@@ -284,13 +295,14 @@ namespace SoccerClub.UI
             float border = rect.width * 0.06f;
             GUI.color = new Color(Cream.r, Cream.g, Cream.b, alpha);
             GUI.DrawTexture(new Rect(rect.x + border, rect.y + border, rect.width - border * 2f, rect.height - border * 2f), _disc, ScaleMode.StretchToFill, true);
-            var icon = kind == PickupKind.Offense ? _offense : kind == PickupKind.Defense ? _defense : _stamina;
-            if (icon != null)
-            {
-                float inner = rect.width * 0.62f;
-                GUI.color = new Color(1f, 1f, 1f, alpha);
-                GUI.DrawTexture(new Rect(rect.center.x - inner * 0.5f, rect.center.y - inner * 0.5f, inner, inner), icon, ScaleMode.ScaleToFit, true);
-            }
+            float inner = rect.width * 0.62f;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            StatIcons.Draw(new Rect(rect.center.x - inner * 0.5f, rect.center.y - inner * 0.5f, inner, inner), StatOf(kind), _font);
+        }
+
+        static GrowthStat StatOf(PickupKind kind)
+        {
+            return StatIcons.FromStat(GameSession.PickupStat(kind));
         }
 
         void DrawGain(Gain gain)

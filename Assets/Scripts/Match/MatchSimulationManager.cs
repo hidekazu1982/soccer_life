@@ -6,7 +6,7 @@ using SoccerClub.Data;
 namespace SoccerClub.Match
 {
     /// <summary>
-    /// 全10回抽選の試合。攻守決定 → デュエル → 突破時は GK との最終抽選。
+    /// 全10回抽選の試合。攻守決定 → ドリブル・パスで守備者と勝負 → 抜けたらシュートで GK と勝負（版 1.75）。
     /// スタミナは前半から常時、(現在Sta/最大Sta) を Off/Def に乗算する。
     /// </summary>
     public sealed class MatchSimulationManager : IMatchSimulation
@@ -156,17 +156,18 @@ namespace SoccerClub.Match
             return Math.Max(0.0001d, sum);
         }
 
+        /// <summary>
+        /// 版 1.75：1 回の攻撃。攻撃側のボールの持ち主（FW・MF 中心）が、守備者 1〜2 人と順に勝負する。
+        /// 勝負はドリブル（DRI vs DEF）かパス（PAS vs DEF）で、どちらにするかは DRI と PAS の比の確率で決める。
+        /// ドリブルで勝てば同じ人がそのまま次へ、パスで勝てば 1 人抜いて味方の FW か MF に渡る。負けたら奪われて終わり。
+        /// 守備者を全員抜いたら、シュート（SHT）と GK のセービング（DEF）の勝負。勝てばゴールで、直前のパスの出し手にアシスト。
+        /// </summary>
         void ResolveAttackRound(int round, MatchTeamState attack, MatchTeamState defense, List<DuelEvent> events)
         {
-            int attackerCount = 1;
-            if (_random.NextDouble() < 0.1d)
-            {
-                attackerCount = 2;
-                if (_random.NextDouble() < 0.1d) attackerCount = 3;
-            }
+            var attackers = new List<Player>();
+            var first = PickHolder(attack.Sheet);
+            if (first != null) attackers.Add(first);
 
-            var attackers = Compact(WeightedPick(attack.Sheet, true, attackerCount));
-            var attackerSlots = SlotsOf(attack.Sheet, attackers);
             int defenderCount = _random.NextDouble() < 0.45d ? 2 : 1;
             var field = Compact(WeightedPick(defense.Sheet, false, defenderCount));
             var gk = defense.Sheet.Goalkeeper;
@@ -177,55 +178,161 @@ namespace SoccerClub.Match
 
             var attackerLost = new List<bool>();
             var lostIndex = new List<int>();
-            int a = 0;
+            var stepHolder = new List<int>();
+            var stepPass = new List<bool>();
+            int holder = 0;
+            Player lastPasser = null;
             int d = 0;
-            while (a < attackers.Length && d < defensePlayers.Length)
+            while (attackers.Count > 0 && d < defensePlayers.Length)
             {
-                double off = Offense(attackers[a], attackerSlots[a]);
+                var ball = attackers[holder];
+                var ballSlot = FindSlot(attack.Sheet, ball);
+                bool shot = d >= field.Length;
+                bool pass = false;
+                Player receiver = null;
+                double off;
+                if (shot)
+                {
+                    off = Shoot(ball, ballSlot);
+                }
+                else
+                {
+                    double dribble = Dribble(ball, ballSlot);
+                    double passing = Passing(ball, ballSlot);
+                    double total = dribble + passing;
+                    if (total > 0d && _random.NextDouble() < passing / total)
+                        receiver = PickReceiver(attack.Sheet, attackers);
+                    pass = receiver != null;
+                    off = pass ? passing : dribble;
+                }
+
                 double def = Defense(defensePlayers[d], defenseSlots[d]);
+                stepHolder.Add(holder);
+                stepPass.Add(pass);
                 if (Roll(off, def))
                 {
                     attackerLost.Add(false);
                     lostIndex.Add(d);
                     d++;
+                    if (pass)
+                    {
+                        lastPasser = ball;
+                        attackers.Add(receiver);
+                        holder = attackers.Count - 1;
+                    }
                 }
                 else
                 {
                     attackerLost.Add(true);
-                    lostIndex.Add(a);
-                    a++;
+                    lostIndex.Add(holder);
+                    break;
                 }
             }
 
-            int fieldLosses = 0;
-            for (int i = 0; i < attackerLost.Count; i++)
-            {
-                if (!attackerLost[i] && lostIndex[i] < field.Length) fieldLosses++;
-            }
-
-            bool breakthrough = field.Length == 0 || fieldLosses >= field.Length;
-            bool goal = defensePlayers.Length > 0 && d >= defensePlayers.Length && attackers.Length > 0;
+            bool breakthrough = attackers.Count > 0 && d >= field.Length;
+            bool goal = defensePlayers.Length > 0 && d >= defensePlayers.Length && attackers.Count > 0;
             if (goal) attack.Goals++;
-            var scorer = a < attackers.Length ? attackers[a] : (attackers.Length > 0 ? attackers[0] : null);
+            var finalHolder = attackers.Count > 0 ? attackers[holder] : null;
+            var attackerArray = attackers.ToArray();
 
             events.Add(new DuelEvent
             {
                 Round = round,
                 AttackClub = attack.Club,
                 DefenseClub = defense.Club,
-                Attacker = scorer,
-                Attackers = attackers,
-                AttackerSlots = attackerSlots,
+                Attacker = finalHolder,
+                Attackers = attackerArray,
+                AttackerSlots = SlotsOf(attack.Sheet, attackerArray),
                 Defenders = field,
                 DefenderSlots = SlotsOf(defense.Sheet, field),
                 DefenseLine = defensePlayers,
                 DefenseSlots = defenseSlots,
                 StepAttackerLost = attackerLost.ToArray(),
                 StepIndex = lostIndex.ToArray(),
+                StepHolder = stepHolder.ToArray(),
+                StepPass = stepPass.ToArray(),
                 Goalkeeper = gk,
                 Breakthrough = breakthrough,
-                Goal = goal
+                Goal = goal,
+                Assister = goal ? lastPasser : null
             });
+        }
+
+        // 版 1.75：最初のボールの持ち主の選ばれやすさ（実効の攻撃 × ライン）。FW・MF を中心にする。
+        const double HolderWeightFw = 1.0d;
+        const double HolderWeightMf = 0.7d;
+        const double HolderWeightDf = 0.25d;
+
+        static double LineWeight(Position slot)
+        {
+            switch (PositionUtility.GroupOf(slot))
+            {
+                case PositionGroup.FW: return HolderWeightFw;
+                case PositionGroup.MF: return HolderWeightMf;
+                case PositionGroup.DF: return HolderWeightDf;
+                default: return 0d;
+            }
+        }
+
+        /// <summary>最初のボールの持ち主。GK は選ばない。</summary>
+        Player PickHolder(TeamSheet sheet)
+        {
+            double sum = 0d;
+            for (int i = 0; i < sheet.StartingXi.Length; i++)
+            {
+                var slot = sheet.StartingXi[i];
+                if (slot?.Player == null || IsGoalkeeper(slot)) continue;
+                sum += Offense(slot.Player, slot.Slot) * LineWeight(slot.Slot);
+            }
+
+            if (sum <= 0d) return FirstUnused(sheet, new HashSet<string>(), true);
+            double cursor = _random.NextDouble() * sum;
+            Player last = null;
+            for (int i = 0; i < sheet.StartingXi.Length; i++)
+            {
+                var slot = sheet.StartingXi[i];
+                if (slot?.Player == null || IsGoalkeeper(slot)) continue;
+                double w = Offense(slot.Player, slot.Slot) * LineWeight(slot.Slot);
+                if (w <= 0d) continue;
+                last = slot.Player;
+                cursor -= w;
+                if (cursor <= 0d) return slot.Player;
+            }
+
+            return last;
+        }
+
+        /// <summary>パスの受け手。まだボールに触れていない FW・MF から、実効の攻撃の重みで選ぶ。いなければ null（ドリブルにする）。</summary>
+        Player PickReceiver(TeamSheet sheet, List<Player> touched)
+        {
+            double sum = 0d;
+            for (int i = 0; i < sheet.StartingXi.Length; i++)
+            {
+                var slot = sheet.StartingXi[i];
+                if (!CanReceive(slot, touched)) continue;
+                sum += Offense(slot.Player, slot.Slot);
+            }
+
+            if (sum <= 0d) return null;
+            double cursor = _random.NextDouble() * sum;
+            Player last = null;
+            for (int i = 0; i < sheet.StartingXi.Length; i++)
+            {
+                var slot = sheet.StartingXi[i];
+                if (!CanReceive(slot, touched)) continue;
+                last = slot.Player;
+                cursor -= Offense(slot.Player, slot.Slot);
+                if (cursor <= 0d) return slot.Player;
+            }
+
+            return last;
+        }
+
+        static bool CanReceive(LineupSlot slot, List<Player> touched)
+        {
+            if (slot?.Player == null || IsGoalkeeper(slot) || touched.Contains(slot.Player)) return false;
+            var group = PositionUtility.GroupOf(slot.Slot);
+            return group == PositionGroup.FW || group == PositionGroup.MF;
         }
 
         static Player[] Compact(Player[] picked)
@@ -323,6 +430,21 @@ namespace SoccerClub.Match
         double Defense(Player player, Position slot)
         {
             return player.EffectiveDefense(slot) * Chemistry(player);
+        }
+
+        double Shoot(Player player, Position slot)
+        {
+            return player.EffectiveShoot(slot) * Chemistry(player);
+        }
+
+        double Dribble(Player player, Position slot)
+        {
+            return player.EffectiveDribble(slot) * Chemistry(player);
+        }
+
+        double Passing(Player player, Position slot)
+        {
+            return player.EffectivePass(slot) * Chemistry(player);
         }
 
         double Chemistry(Player player)
@@ -698,7 +820,8 @@ namespace SoccerClub.Match
         {
             LineupSlot kicker = kickers.Count > 0 ? kickers[next % kickers.Count] : null;
             next++;
-            double off = kicker != null && kicker.Player != null ? Offense(kicker.Player, kicker.Slot) : 1d;
+            // 版 1.75：PK はシュート（SHT）で蹴る。
+            double off = kicker != null && kicker.Player != null ? Shoot(kicker.Player, kicker.Slot) : 1d;
             double def = keeper != null ? Defense(keeper, Position.GK) : 0d;
             bool scored = Roll(off, def * PenaltyKeeperWeight);
             result.PenaltyKicks.Add(new PenaltyKick
@@ -727,7 +850,7 @@ namespace SoccerClub.Match
                 }
             }
 
-            field.Sort((x, y) => Offense(y.Player, y.Slot).CompareTo(Offense(x.Player, x.Slot)));
+            field.Sort((x, y) => Shoot(y.Player, y.Slot).CompareTo(Shoot(x.Player, x.Slot)));
             if (gk != null) field.Add(gk);
             return field;
         }

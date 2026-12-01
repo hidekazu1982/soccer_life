@@ -39,7 +39,9 @@ namespace SoccerClub.Core
             Story
         }
 
-        static readonly Rect EmblemDesign = new Rect(31f, 32f, 293f, 220f);
+        // 版 1.73：エンブレムはヘッダーの一番左に置く（293×220 の比のまま）。
+        // 版 1.74：情報カードの高さ（104）の 1.5 倍に大きくし、上下の中心をカードより少し下（10〜166）にする。
+        static readonly Rect EmblemDesign = new Rect(31f, 10f, 208f, 156f);
         // 横長のスマホでは左端のインカメラに被るので、log と同じだけ右へずらす。
         static Rect EmblemRect
         {
@@ -47,6 +49,8 @@ namespace SoccerClub.Core
             {
                 var rect = ShiftLeft(PinTop(EmblemDesign));
                 rect.x += LeftCameraInset;
+                // 版 1.73：インカメラを避けてずらしても、右の情報カードには重ねない。
+                rect.x = Mathf.Min(rect.x, CardRect(0).x - 6f - rect.width);
                 return rect;
             }
         }
@@ -114,7 +118,8 @@ namespace SoccerClub.Core
         const float AutoDesignGap = 16f;
         static readonly Color GameDayTextColor = new Color(58f / 255f, 6f / 255f, 0f, 1f);
         // キャラ詳細（版 1.61 からクラブハウスの詳細枠 568×596）。上と右の 24〜30 は ✕ ボタンのはみ出し分。
-        static readonly Rect DetailDesign = new Rect(36f, 196f, 598f, 620f);
+        // 版 1.73：詳細枠を縦に広げた（596 → 814）ので、ヘッダーの下（枠の上端 160）から置く。
+        static readonly Rect DetailDesign = new Rect(36f, 136f, 598f, 838f);
         const float DetailPanelTop = 24f;
         static Rect DetailRect => KeepOnScreen(DetailDesign);
 
@@ -1815,7 +1820,7 @@ namespace SoccerClub.Core
                 {
                     At = at,
                     Name = player.Name,
-                    Stat = stat == 0 ? GrowthStat.Offense : stat == 1 ? GrowthStat.Defense : GrowthStat.Stamina,
+                    Stat = StatIcons.FromStat(stat),
                     Delta = delta
                 });
             }

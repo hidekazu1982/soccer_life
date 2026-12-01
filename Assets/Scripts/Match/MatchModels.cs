@@ -114,9 +114,18 @@ namespace SoccerClub.Match
         /// <summary>脱落した順。true ならオフェンス側の StepIndex。</summary>
         public bool[] StepAttackerLost = new bool[0];
         public int[] StepIndex = new int[0];
+        /// <summary>版 1.75：その勝負でボールを持っていた人（Attackers の番号）。</summary>
+        public int[] StepHolder = new int[0];
+        /// <summary>版 1.75：その勝負がパスなら true（ドリブルなら false。GK との勝負はシュートで false）。</summary>
+        public bool[] StepPass = new bool[0];
         public Player Goalkeeper;
+        /// <summary>フィールドの守備者を全員抜いて、GK とのシュート勝負になった。</summary>
         public bool Breakthrough;
         public bool Goal;
+        /// <summary>ゴールの直前のパスの出し手（ゴールでなければ null）。版 1.75。</summary>
+        public Player Assister;
+        /// <summary>GK がシュートを止めた。版 1.75。</summary>
+        public bool Saved => Breakthrough && !Goal && Goalkeeper != null;
     }
 
     public sealed class Substitution

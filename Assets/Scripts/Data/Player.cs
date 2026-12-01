@@ -107,6 +107,12 @@ namespace SoccerClub.Data
         /// <summary>今シーズン、試合でこの選手に付いた得点。</summary>
         public int SeasonGoals;
 
+        /// <summary>今シーズンのアシスト（ゴールの直前のパスの出し手）。版 1.75。</summary>
+        public int SeasonAssists;
+
+        /// <summary>今シーズンのセーブ（GK がシュートを止めた数）。版 1.75。</summary>
+        public int SeasonSaves;
+
         /// <summary>今シーズンに出場した試合の評価点の合計。</summary>
         public double SeasonRatingSum;
 
@@ -191,6 +197,22 @@ namespace SoccerClub.Data
             return Offense * PositionUtility.Multiplier(SuitabilityAt(slot)) * StaminaRatio();
         }
 
+        /// <summary>版 1.75：試合の勝負で使う、シュート・ドリブル・パスの実効値（適性 × スタミナ残量）。</summary>
+        public double EffectiveShoot(Position slot)
+        {
+            return Shoot * PositionUtility.Multiplier(SuitabilityAt(slot)) * StaminaRatio();
+        }
+
+        public double EffectiveDribble(Position slot)
+        {
+            return Dribble * PositionUtility.Multiplier(SuitabilityAt(slot)) * StaminaRatio();
+        }
+
+        public double EffectivePass(Position slot)
+        {
+            return Pass * PositionUtility.Multiplier(SuitabilityAt(slot)) * StaminaRatio();
+        }
+
         public double EffectiveDefense(Position slot)
         {
             return Defense * PositionUtility.Multiplier(SuitabilityAt(slot)) * StaminaRatio();
@@ -203,6 +225,54 @@ namespace SoccerClub.Data
         }
 
         public void ResetMatchStamina() => StaminaCurrent = StaminaMax;
+
+        // 版 1.76：成長で動く能力の番号（1 日に動くのは 1 つ）。0 は攻撃（3 つを比率のまま）で、今は使わない。
+        public const int StatOffense = 0;
+        public const int StatDefense = 1;
+        public const int StatStamina = 2;
+        public const int StatShoot = 3;
+        public const int StatDribble = 4;
+        public const int StatPass = 5;
+
+        /// <summary>
+        /// 版 1.81：攻撃の伸びを SHT・DRI・PAS の 1 つだけに入れるときの倍率。攻撃（3 つの平均）の伸びが、
+        /// 分ける前（攻撃 OFF をそのまま伸ばしていたころ）と同じになるよう 3 倍にする。
+        /// </summary>
+        public const double AttackSplitFactor = 3d;
+
+        public static bool IsAttackStat(int stat)
+        {
+            return stat == StatShoot || stat == StatDribble || stat == StatPass;
+        }
+
+        /// <summary>能力 1 つを delta だけ動かす（下限 1）。</summary>
+        public void ApplyStatGrowth(int stat, double delta)
+        {
+            if (delta == 0d) return;
+            switch (stat)
+            {
+                case StatShoot: Shoot = Math.Max(1d, Shoot + delta); break;
+                case StatDribble: Dribble = Math.Max(1d, Dribble + delta); break;
+                case StatPass: Pass = Math.Max(1d, Pass + delta); break;
+                case StatDefense: ApplyDailyGrowth(0d, delta, 0d); break;
+                case StatStamina: ApplyDailyGrowth(0d, 0d, delta); break;
+                default: ApplyDailyGrowth(delta, 0d, 0d); break;
+            }
+        }
+
+        /// <summary>能力 1 つの表示上の値。</summary>
+        public int DisplayStat(int stat)
+        {
+            switch (stat)
+            {
+                case StatShoot: return DisplayShoot;
+                case StatDribble: return DisplayDribble;
+                case StatPass: return DisplayPass;
+                case StatDefense: return ToDisplay(Defense);
+                case StatStamina: return ToDisplay(StaminaMax);
+                default: return DisplayOffense;
+            }
+        }
 
         public void ApplyDailyGrowth(double offenseDelta, double defenseDelta, double staminaDelta)
         {

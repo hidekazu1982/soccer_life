@@ -84,16 +84,18 @@ namespace SoccerClub.UI
                 staff.Gender,
                 staff.Age,
                 NcStaffStand(staff, club),
-                MoneyText.Format(staff.AnnualSalary));
-
-            NcTopBox("LV", staff.Level.ToString(CultureInfo.InvariantCulture));
-            NcTrait(491f, "部署人数", NcFrontCount(club, staff.FrontRole).ToString(CultureInfo.InvariantCulture) + "人");
-            NcTrait(531f, "在籍", NcTenure(session, staff));
-            NcTrait(571f, "上限", "Lv" + FrontLevelCap.Max().ToString(CultureInfo.InvariantCulture));
-            NcEffectRow(667f, "効果", NcFrontEffect(staff.FrontRole, staff.Level));
-            NcEffectRow(715f, "次LV", NcFrontNext(staff));
+                MoneyText.Format(staff.AnnualSalary),
+                subtitle: FrontRoleLabel(staff.FrontRole));
+            _ncShift = 0f;
+            DrawNcVoiceArea(session, staff.Id, NcStaffVoiceFor(session, staff, NcFrontCode(staff.FrontRole), true));
+            NcLevelCell(NcGridCell(0, 0, 2), staff.Level);
+            NcTraitCell(NcGridCell(0, 1, 2), "部署人数", NcFrontCount(club, staff.FrontRole).ToString(CultureInfo.InvariantCulture) + "人");
+            NcTraitCell(NcGridCell(1, 0, 2), "在籍", NcTenure(session, staff));
+            NcTraitCell(NcGridCell(1, 1, 2), "上限", "Lv" + FrontLevelCap.Max().ToString(CultureInfo.InvariantCulture));
+            NcEffectRow(NcFrontEffectTop, "効果", NcFrontEffect(staff.FrontRole, staff.Level));
+            NcEffectRow(NcFrontEffectTop + 48f, "次LV", NcFrontNext(staff));
             // ボタンがなければ、関係とパーソナルデータを枠の下まで使う。
-            DrawNcInfo(session, staff.Id, staff.Children, NcFrontInfoTop, hasAction ? NcFrontInfoBottom : 899f);
+            DrawNcInfo(session, staff.Id, staff.Children, NcFrontInfoTop, hasAction ? NcFrontInfoBottom : NcInfoBottom);
         }
     }
 }

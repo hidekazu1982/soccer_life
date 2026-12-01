@@ -63,6 +63,22 @@ namespace SoccerClub.Data
         }
 
         /// <summary>攻撃をシュート・ドリブル・パスに分ける配分（平均 1）。見つからなければ 1・1・1。</summary>
+        /// <summary>
+        /// 版 1.76：練習などで攻撃が伸びるとき、SHT・DRI・PAS のどれを伸ばすか。タイプの配分の比で選ぶ（roll は 0〜1）。
+        /// </summary>
+        public static int PickAttackStat(Player player, double roll)
+        {
+            double s, d, p;
+            if (player == null) { s = d = p = 1d; }
+            else AttackRatio(player.PreferredPosition, player.Type, out s, out d, out p);
+            double total = s + d + p;
+            if (total <= 0d) { s = d = p = 1d; total = 3d; }
+            double at = roll * total;
+            if (at < s) return Player.StatShoot;
+            if (at < s + d) return Player.StatDribble;
+            return Player.StatPass;
+        }
+
         public static void AttackRatio(Position position, PlayerType type, out double shoot, out double dribble, out double pass)
         {
             var row = Find(position, type) ?? Find(position, PlayerType.None);

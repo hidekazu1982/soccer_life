@@ -146,10 +146,18 @@ namespace SoccerClub.Core
             _relations.AddAffinity(a.Id, b.Id, ExtraPracticeAffinity, info.Date);
         }
 
-        static void ApplyStat(Player player, int stat, double gain)
+        /// <summary>
+        /// 特別練習・パーティーの伸び。stat は 0 攻撃・1 守備・2 スタミナ。
+        /// 版 1.76：攻撃は、その選手のタイプの配分の比で SHT・DRI・PAS のどれか 1 つを伸ばす（台詞の「攻撃」はそのまま）。
+        /// </summary>
+        void ApplyStat(Player player, int stat, double gain)
         {
             if (gain <= 0d) return;
-            player.ApplyDailyGrowth(stat == 0 ? gain : 0d, stat == 1 ? gain : 0d, stat == 2 ? gain : 0d);
+            int moved = stat == 0 ? PlayerTypeCatalog.PickAttackStat(player, _random.NextDouble())
+                : stat == 1 ? Player.StatDefense : Player.StatStamina;
+            // 版 1.81：攻撃は 1 つの能力にまとめて入れるので 3 倍。
+            if (Player.IsAttackStat(moved)) gain *= Player.AttackSplitFactor;
+            player.ApplyStatGrowth(moved, gain);
         }
 
         void WriteExtraPractice(GameSaveFile file)

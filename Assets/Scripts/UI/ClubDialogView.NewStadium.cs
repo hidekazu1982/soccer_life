@@ -20,8 +20,11 @@ namespace SoccerClub.UI
     {
         // ---- タブ（y 265、x 192 / 440 / 688）。
         const float NsTabX = 192f;
-        static readonly string[] NsTabLabels = { "順位", "得点", "評価" };
-        static readonly StadiumPage[] NsTabPages = { StadiumPage.Table, StadiumPage.Goals, StadiumPage.Ratings };
+        // 版 1.79：「アシスト」タブを足して 4 つ。右の情報（940〜）にかからないよう、タブは 176 幅を 184 間隔にする。
+        static readonly string[] NsTabLabels = { "順位", "得点", "アシスト", "評価" };
+        static readonly StadiumPage[] NsTabPages = { StadiumPage.Table, StadiumPage.Goals, StadiumPage.Assists, StadiumPage.Ratings };
+        const float NsTabWidth = 176f;
+        const float NsTabStep = 184f;
         static readonly Rect NsInfo = new Rect(940f, 265f, 660f, 56f);
 
         // ---- 一覧の共通（見出し 329 / 56、行は 391 から）。
@@ -105,7 +108,7 @@ namespace SoccerClub.UI
         void DrawNewStadium(GameSession session, Club club)
         {
             EnsureNcStyles();
-            if (_stadiumPage != StadiumPage.Goals && _stadiumPage != StadiumPage.Ratings)
+            if (_stadiumPage != StadiumPage.Goals && _stadiumPage != StadiumPage.Assists && _stadiumPage != StadiumPage.Ratings)
                 _stadiumPage = StadiumPage.Table;
 
             var previous = GUI.color;
@@ -130,14 +133,14 @@ namespace SoccerClub.UI
                 }
                 else
                 {
-                    DrawNsRanking(_stadiumPage == StadiumPage.Goals);
+                    DrawNsRanking(_stadiumPage);
                 }
             }
 
             // タブと閉じるボタンは最後に置いて、一覧のドラッグより先に押せるようにする。
             for (int i = 0; i < NsTabLabels.Length; i++)
             {
-                var tab = new Rect(NsTabX + NcTabStep * i, NcTabY, NcTabWidth, NcTabHeight);
+                var tab = new Rect(NsTabX + NsTabStep * i, NcTabY, NsTabWidth, NcTabHeight);
                 bool on = _stadiumPage == NsTabPages[i];
                 if (on) NcBox(tab, NcYellow, NcDarkBrown, 4f, 28f);
                 else NcBox(tab, NcTabOff, NcPanelLine, 3f, 28f);
@@ -201,7 +204,7 @@ namespace SoccerClub.UI
             }
             else
             {
-                CollectNsRanks(session, _stadiumPage == StadiumPage.Goals);
+                CollectNsRanks(session, _stadiumPage);
             }
         }
 
@@ -291,9 +294,11 @@ namespace SoccerClub.UI
             return game;
         }
 
-        /// <summary>今シーズンの得点（個人に付いた分）か、評価の平均（評価した試合がある選手）。</summary>
-        void CollectNsRanks(GameSession session, bool goals)
+        /// <summary>今シーズンの得点・アシスト（個人に付いた分）か、評価の平均（評価した試合がある選手）。</summary>
+        void CollectNsRanks(GameSession session, StadiumPage page)
         {
+            bool goals = page != StadiumPage.Ratings;
+            bool assists = page == StadiumPage.Assists;
             _nsRanks.Clear();
             if (session.Clubs == null) return;
             var mine = session.PlayerClub;
@@ -305,13 +310,14 @@ namespace SoccerClub.UI
                 {
                     var p = club.Squad[i];
                     if (p == null) continue;
-                    if (goals && p.SeasonGoals <= 0) continue;
+                    int count = assists ? p.SeasonAssists : p.SeasonGoals;
+                    if (goals && count <= 0) continue;
                     if (!goals && p.SeasonRatedMatches <= 0) continue;
                     _nsRanks.Add(new NsRank
                     {
                         Player = p,
                         Club = club,
-                        Goals = p.SeasonGoals,
+                        Goals = count,
                         Matches = p.SeasonRatedMatches,
                         Average = p.SeasonRatedMatches > 0 ? p.SeasonRatingSum / p.SeasonRatedMatches : 0d,
                         Own = club == mine
@@ -461,15 +467,17 @@ namespace SoccerClub.UI
 
         // ---- 得点・評価のランキング
 
-        void DrawNsRanking(bool goals)
+        void DrawNsRanking(StadiumPage page)
         {
-            string[] head = { "順位", "POS", "M/F", "選手", "年齢", "クラブ", "試合", goals ? "得点" : "平均評価" };
+            bool goals = page != StadiumPage.Ratings;
+            bool assists = page == StadiumPage.Assists;
+            string[] head = { "順位", "POS", "M/F", "選手", "年齢", "クラブ", "試合", assists ? "アシスト" : goals ? "得点" : "平均評価" };
             DrawNsHead(NsRankRows.x, NsRankW, head, -1);
             float content = NsContent(_nsRanks.Count);
             UpdateNsScroll(2, NsRankRows, NsRankTrack, content, ref _nsRankScroll);
             if (_nsRanks.Count == 0)
             {
-                GUI.Label(NsRankRows, goals ? "まだ得点はありません。" : "まだ評価はありません。", _ncCell);
+                GUI.Label(NsRankRows, assists ? "まだアシストはありません。" : goals ? "まだ得点はありません。" : "まだ評価はありません。", _ncCell);
                 return;
             }
 
@@ -478,14 +486,14 @@ namespace SoccerClub.UI
             {
                 float y = i * NsRowStride - _nsRankScroll;
                 if (y + NsRowHeight < 0f || y > NsRankRows.height) continue;
-                DrawNsRankRow(_nsRanks[i], i + 1, new Rect(0f, y, NsRankRows.width, NsRowHeight), goals);
+                DrawNsRankRow(_nsRanks[i], i + 1, new Rect(0f, y, NsRankRows.width, NsRowHeight), goals, assists ? "本" : "点");
             }
 
             GUI.EndGroup();
             DrawNsScrollbar(NsRankTrack, NsRankRows.height, content, _nsRankScroll);
         }
 
-        void DrawNsRankRow(NsRank r, int rank, Rect row, bool goals)
+        void DrawNsRankRow(NsRank r, int rank, Rect row, bool goals, string unit)
         {
             DrawNsRow(row, r.Own ? Color.white : NcListRow, r.Own);
             float x = row.x;
@@ -524,7 +532,7 @@ namespace SoccerClub.UI
             if (goals)
             {
                 NcLabel(new Rect(x, y, NsRankW[7] * 0.5f + 8f, row.height), value, _ncOverall, valueColor);
-                NsSmallLabel(new Rect(x + NsRankW[7] * 0.5f + 12f, y + 4f, 28f, row.height), "点", 20, NcHeadBrown);
+                NsSmallLabel(new Rect(x + NsRankW[7] * 0.5f + 12f, y + 4f, 28f, row.height), unit, 20, NcHeadBrown);
             }
             else
             {

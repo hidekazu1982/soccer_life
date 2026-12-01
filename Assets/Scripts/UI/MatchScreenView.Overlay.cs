@@ -112,16 +112,11 @@ namespace SoccerClub.UI
 
         static string MinuteText(int minute) => minute.ToString(CultureInfo.InvariantCulture) + "'";
 
-        /// <summary>シュートを打った攻撃側（最後の 1 手の前までに負けた人数ぶん、次の選手へ移る）。</summary>
+        /// <summary>シュートを打った攻撃側（版 1.75：最後の勝負でボールを持っていた人）。</summary>
         static Player ShooterOf(DuelEvent duel)
         {
-            if (duel == null || duel.Attackers == null || duel.Attackers.Length == 0) return duel != null ? duel.Attacker : null;
-            int count = Mathf.Min(3, duel.Attackers.Length);
-            int steps = StepCount(duel);
-            int holder = 0;
-            for (int s = 0; s < steps - 1 && duel.StepAttackerLost != null && s < duel.StepAttackerLost.Length; s++)
-                if (duel.StepAttackerLost[s]) holder = Mathf.Min(holder + 1, count - 1);
-            return duel.Attackers[holder] ?? duel.Attacker;
+            if (duel == null) return null;
+            return duel.Attacker;
         }
 
         // =========================================================== スコアの枠と時計
@@ -376,6 +371,18 @@ namespace SoccerClub.UI
 
             Label(new Rect(card.x + 128f, card.y, minuteWidth + 4f, card.height), minute, _ovScorer, new Color(TextBlack.r, TextBlack.g, TextBlack.b, alpha));
             Label(new Rect(card.x + 148f + minuteWidth, card.y, nameWidth + 4f, card.height), name, _ovScorer, new Color(0.11f, 0.11f, 0.14f, alpha));
+
+            // 版 1.79：アシストした人（直前のパスの出し手）を札の下に小さく。
+            if (duel.Assister != null && !string.IsNullOrEmpty(duel.Assister.Name))
+            {
+                string assist = "アシスト：" + duel.Assister.Name;
+                float assistWidth = Mathf.Min(600f, _ovGoal.CalcSize(new GUIContent(assist)).x) + 40f;
+                var assistRect = new Rect(960f - assistWidth * 0.5f, card.yMax + 10f, assistWidth, GoalRowHeight);
+                RoundRect(assistRect, new Color(1f, 1f, 1f, 0.92f * alpha), GoalRowHeight * 0.5f);
+                RoundOutline(assistRect, new Color(team.r, team.g, team.b, alpha), 2f, GoalRowHeight * 0.5f);
+                Label(new Rect(assistRect.x + 20f, assistRect.y, assistRect.width - 20f, assistRect.height), assist, _ovGoal, new Color(0.11f, 0.11f, 0.14f, alpha));
+            }
+
             GUI.color = Color.white;
         }
 

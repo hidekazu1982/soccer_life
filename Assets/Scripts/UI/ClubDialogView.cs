@@ -30,7 +30,8 @@ namespace SoccerClub.UI
             Strengthen,
             Players,
             Staff,
-            Front
+            Front,
+            Facility
         }
 
         enum StadiumPage
@@ -39,7 +40,8 @@ namespace SoccerClub.UI
             Results,
             Table,
             Goals,
-            Ratings
+            Ratings,
+            Assists
         }
 
         public static readonly Rect Bounds = new Rect(240f, 188f, 1420f, 690f);
@@ -227,7 +229,7 @@ namespace SoccerClub.UI
 
         public Kind Current => _kind;
         public bool IsOpen => _kind != Kind.None;
-        public Rect ActiveBounds => _kind == Kind.Stadium ? NcDialog : _kind != Kind.Clubhouse ? Bounds : UsesNewClubhouse ? NcDialog : ClubhouseHitBounds;
+        public Rect ActiveBounds => _kind == Kind.Stadium ? NcDialog : _kind != Kind.Clubhouse ? Bounds : UsesNewClubhouse ? NcSplitBounds : ClubhouseHitBounds;
 
         public void Load()
         {

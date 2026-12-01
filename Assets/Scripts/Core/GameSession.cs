@@ -252,14 +252,12 @@ namespace SoccerClub.Core
             return result;
         }
 
+        /// <summary>その日に動く能力 1 つ（Player.StatShoot など）と量。版 1.76 から SHT・DRI・PAS を別々に動かす。</summary>
         sealed class PendingGrowth
         {
-            public double Offense;
-            public double Defense;
-            public double Stamina;
-            public double OffenseDone;
-            public double DefenseDone;
-            public double StaminaDone;
+            public int Stat;
+            public double Amount;
+            public double Done;
         }
 
         GameSession(
@@ -640,7 +638,7 @@ namespace SoccerClub.Core
         }
 
         /// <summary>
-        /// その日に抽選した増減のうち、動く能力（0 攻撃、1 守備、2 スタミナ）と表示上の値。
+        /// その日に抽選した増減のうち、動く能力（Player.StatShoot・StatDribble・StatPass・StatDefense・StatStamina）と表示上の値。
         /// 1 日に動く能力は 1 つだけ。表示上 0 のときは false。
         /// </summary>
         public bool TryGetDailyStat(string playerId, out int stat, out int delta)
@@ -649,9 +647,8 @@ namespace SoccerClub.Core
             delta = 0;
             PendingGrowth step;
             if (playerId == null || !_pending.TryGetValue(playerId, out step)) return false;
-            if (step.Offense != 0d) { stat = 0; delta = Player.ToDisplay(step.Offense); }
-            else if (step.Defense != 0d) { stat = 1; delta = Player.ToDisplay(step.Defense); }
-            else if (step.Stamina != 0d) { stat = 2; delta = Player.ToDisplay(step.Stamina); }
+            stat = step.Stat;
+            delta = Player.ToDisplay(step.Amount);
             return delta != 0;
         }
 
@@ -1099,14 +1096,9 @@ namespace SoccerClub.Core
                 var player = roster[i];
                 PendingGrowth step;
                 if (player == null || !_pending.TryGetValue(player.Id, out step)) continue;
-                double offense = step.Offense - step.OffenseDone;
-                double defense = step.Defense - step.DefenseDone;
-                double stamina = step.Stamina - step.StaminaDone;
-                if (Math.Abs(offense) < 0.0001d) offense = 0d;
-                if (Math.Abs(defense) < 0.0001d) defense = 0d;
-                if (Math.Abs(stamina) < 0.0001d) stamina = 0d;
-                if (offense != 0d || defense != 0d || stamina != 0d)
-                    player.ApplyDailyGrowth(offense, defense, stamina);
+                double rest = step.Amount - step.Done;
+                if (Math.Abs(rest) >= 0.0001d)
+                    player.ApplyStatGrowth(step.Stat, rest);
             }
         }
 
@@ -1124,19 +1116,15 @@ namespace SoccerClub.Core
                 var player = roster[i];
                 PendingGrowth step;
                 if (player == null || !_pending.TryGetValue(player.Id, out step)) continue;
-                double offense = step.Offense * fraction;
-                double defense = step.Defense * fraction;
-                double stamina = step.Stamina * fraction;
-                player.ApplyDailyGrowth(offense, defense, stamina);
-                step.OffenseDone += offense;
-                step.DefenseDone += defense;
-                step.StaminaDone += stamina;
+                double part = step.Amount * fraction;
+                player.ApplyStatGrowth(step.Stat, part);
+                step.Done += part;
             }
         }
 
         static int DisplayDelta(PendingGrowth step)
         {
-            return Player.ToDisplay(step.Offense + step.Defense + step.Stamina);
+            return Player.ToDisplay(step.Amount);
         }
 
         void TickInjuries()
@@ -1165,6 +1153,8 @@ namespace SoccerClub.Core
             bool growOffense = stat == 0;
             bool growDefense = stat == 1;
             bool growStamina = stat == 2;
+            // 版 1.76：攻撃が当たったら、タイプの配分の比で SHT・DRI・PAS のどれか 1 つを動かす。
+            int moved = growOffense ? PlayerTypeCatalog.PickAttackStat(player, _random.NextDouble()) : stat;
             double offense = 0d;
             double defense = 0d;
             double stamina = 0d;
@@ -1194,7 +1184,10 @@ namespace SoccerClub.Core
                 if (growStamina) stamina = raw;
             }
 
-            return new PendingGrowth { Offense = offense, Defense = defense, Stamina = stamina };
+            // 版 1.81：攻撃は 1 つの能力にまとめて入れるので 3 倍（攻撃の平均の伸びは今までと同じ）。
+            double amount = offense + defense + stamina;
+            if (Player.IsAttackStat(moved)) amount *= Player.AttackSplitFactor;
+            return new PendingGrowth { Stat = moved, Amount = amount };
         }
 
         /// <summary>基礎点に練習効果をかけた上昇量へ、調子と 90〜100% をかけ、小数第1位で四捨五入する。</summary>
@@ -1341,6 +1334,8 @@ namespace SoccerClub.Core
                 var row = rows[i];
                 if (row == null || row.Player == null) continue;
                 row.Player.SeasonGoals += row.Goals;
+                row.Player.SeasonAssists += row.Assists;
+                row.Player.SeasonSaves += row.Saves;
                 row.Player.SeasonRatingSum += row.Score;
                 row.Player.SeasonRatedMatches++;
             }
@@ -1615,6 +1610,8 @@ namespace SoccerClub.Core
                 var player = roster[i];
                 if (player == null) continue;
                 player.SeasonGoals = 0;
+                player.SeasonAssists = 0;
+                player.SeasonSaves = 0;
                 player.SeasonRatingSum = 0d;
                 player.SeasonRatedMatches = 0;
             }
@@ -1879,6 +1876,8 @@ namespace SoccerClub.Core
             player.LastPlayedDate = default;
             player.LastGoalDate = default;
             player.SeasonGoals = 0;
+            player.SeasonAssists = 0;
+            player.SeasonSaves = 0;
             player.SeasonRatingSum = 0d;
             player.SeasonRatedMatches = 0;
             player.Married = false;

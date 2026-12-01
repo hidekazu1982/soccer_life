@@ -17,11 +17,14 @@ namespace SoccerClub.UI
     {
         static readonly string[] NcFrontHeadLabels = { "POS", "M/F", "名前", "AGE", "LV", "年俸", "" };
 
-        // 詳細の下のボタン（859〜899、236 幅を 2 つ、間 9）。パーソナルデータは 763〜851 に詰める。
-        static readonly Rect NcFrontLeftButton = new Rect(236f, 859f, 236f, 40f);
-        static readonly Rect NcFrontRightButton = new Rect(481f, 859f, 236f, 40f);
-        const float NcFrontInfoTop = 763f;
-        const float NcFrontInfoBottom = 851f;
+        // 詳細の下のボタン（1077〜1117、236 幅を 2 つ、間 9）。版 1.73 で詳細枠を縦に広げ、枠の下端に合わせた。
+        // 効果・次LV は吹き出しの下（771・819）、パーソナルデータは 867〜1069。
+        static readonly Rect NcFrontLeftButton = new Rect(236f, 1077f, 236f, 40f);
+        static readonly Rect NcFrontRightButton = new Rect(481f, 1077f, 236f, 40f);
+        // 版 1.80：効果・次LV は顔の下の箱の下（755・803）、パーソナルデータは 851〜1069。
+        const float NcFrontEffectTop = 755f;
+        const float NcFrontInfoTop = 851f;
+        const float NcFrontInfoBottom = 1069f;
         const float NcEffectPillWidth = 72f;
 
         void DrawNcFront(GameSession session, Club club, Action<string> setStatus)
@@ -70,7 +73,9 @@ namespace SoccerClub.UI
             }
 
             DrawNcScrollbar(content, _frontScroll);
+            var matrix = BeginNcDetailArea();
             DrawNcFrontDetail(session, club, ResolveFrontSelection(), setStatus);
+            GUI.matrix = matrix;
         }
 
         /// <summary>BeginGroup の中。index は一覧の番号（自クラブの一覧では枠の番号と同じ）。</summary>
@@ -107,20 +112,23 @@ namespace SoccerClub.UI
                 staff.Gender,
                 staff.Age,
                 NcStaffStand(staff, club),
-                MoneyText.Format(staff.AnnualSalary));
+                MoneyText.Format(staff.AnnualSalary),
+                subtitle: FrontRoleLabel(staff.FrontRole));
+            _ncShift = 0f;
 
-            // LV と、部署人数・在籍・上限。
-            NcTopBox("LV", staff.Level.ToString(CultureInfo.InvariantCulture));
-            NcTrait(491f, "部署人数", NcFrontCount(club, staff.FrontRole).ToString(CultureInfo.InvariantCulture) + "人");
-            NcTrait(531f, "在籍", _frontMarket ? "候補" : NcTenure(session, staff));
-            NcTrait(571f, "上限", "Lv" + FrontLevelCap.Max().ToString(CultureInfo.InvariantCulture));
+            // 版 1.78：ひとことは顔の右。顔の下に LV・部署人数・在籍・上限を 2 つずつ 2 行。
+            DrawNcVoiceArea(session, staff.Id, NcStaffVoiceFor(session, staff, NcFrontCode(staff.FrontRole), true));
+            NcLevelCell(NcGridCell(0, 0, 2), staff.Level);
+            NcTraitCell(NcGridCell(0, 1, 2), "部署人数", NcFrontCount(club, staff.FrontRole).ToString(CultureInfo.InvariantCulture) + "人");
+            NcTraitCell(NcGridCell(1, 0, 2), "在籍", _frontMarket ? "候補" : NcTenure(session, staff));
+            NcTraitCell(NcGridCell(1, 1, 2), "上限", "Lv" + FrontLevelCap.Max().ToString(CultureInfo.InvariantCulture));
 
             // 部署の効果。候補のときは次LVの代わりに契約金。
-            NcEffectRow(667f, "効果", NcFrontEffect(staff.FrontRole, staff.Level));
+            NcEffectRow(NcFrontEffectTop, "効果", NcFrontEffect(staff.FrontRole, staff.Level));
             if (_frontMarket)
-                NcEffectRow(715f, "契約金", MoneyText.Format(FrontOfficeHiring.SigningFee(staff)));
+                NcEffectRow(NcFrontEffectTop + 48f, "契約金", MoneyText.Format(FrontOfficeHiring.SigningFee(staff)));
             else
-                NcEffectRow(715f, "次LV", NcFrontNext(staff));
+                NcEffectRow(NcFrontEffectTop + 48f, "次LV", NcFrontNext(staff));
 
             DrawNcInfo(session, staff.Id, staff.Children, NcFrontInfoTop, NcFrontInfoBottom);
 

@@ -9,6 +9,8 @@ namespace SoccerClub.Match
     {
         public Player Player;
         public int Goals;
+        public int Assists;
+        public int Saves;
         public double Score;
     }
 
@@ -71,6 +73,12 @@ namespace SoccerClub.Match
                         row.Goals++;
                         row.Score += 1.5d;
                     }
+                    else if (duel.Goal && attackers[i] == duel.Assister)
+                    {
+                        // 版 1.75：アシスト。
+                        row.Assists++;
+                        row.Score += 0.8d;
+                    }
                     else if (Lost(duel, true, i))
                     {
                         row.Score -= 0.2d;
@@ -85,7 +93,9 @@ namespace SoccerClub.Match
                     var defender = duel.Defenders[i];
                     if (defender == null) continue;
                     var row = Touch(map, defender);
-                    row.Score += duel.Breakthrough ? -0.3d : 0.3d;
+                    // 版 1.75：抜かれた守備者は下げ、止めた守備者は上げる。
+                    if (Lost(duel, false, i)) row.Score -= 0.3d;
+                    else if (!duel.Breakthrough) row.Score += 0.3d;
                 }
             }
 
@@ -93,6 +103,7 @@ namespace SoccerClub.Match
             {
                 var row = Touch(map, duel.Goalkeeper);
                 row.Score += duel.Goal ? -0.5d : 0.7d;
+                if (duel.Saved) row.Saves++;
             }
         }
 

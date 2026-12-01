@@ -10,12 +10,13 @@ namespace SoccerClub.Core
     /// </summary>
     public sealed partial class GameRunner
     {
-        // main_redesign の info_bar。x 336 から 240 / 349 / 349 / 349、間 10、y 28、高さ 104。
+        // main_redesign の info_bar。240 / 349 / 349 / 349、間 10、y 28、高さ 104。
+        // 版 1.73：エンブレムを小さくしてヘッダーの左に入れたので、エンブレム（版 1.74 で 31〜239）の右 10 から並べる。
         const float CardTop = 28f;
         const float CardHeight = 104f;
         const float CardBand = 40f;
         const float CardRadius = 22f;
-        const float CardLeft = 336f;
+        const float CardLeft = 249f;
         const float CardDateWidth = 240f;
         const float CardWidth = 349f;
         const float CardGap = 10f;

@@ -275,6 +275,8 @@ namespace SoccerClub.Core
         public int InjuryDays;
         public int Appearances;
         public int SeasonGoals;
+        public int SeasonAssists;
+        public int SeasonSaves;
         public string SeasonRatingSum;
         public int SeasonRatedMatches;
         public long LastPlayedTicks;
