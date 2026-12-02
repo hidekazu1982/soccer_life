@@ -63,6 +63,7 @@ namespace SoccerClub.Core
             };
             WritePersonnel(file);
             WriteSupport(file);
+            WriteTraining(file);
             file.Relationships = _relations.Write();
             file.LastFriendEventTicks = _lastRelationEvent == default ? 0 : _lastRelationEvent.Ticks;
             if (_relationBubble != null)
@@ -160,6 +161,7 @@ namespace SoccerClub.Core
             session.ReadParty(file);
             session.ReadPersonnel(file);
             session.ReadSupport(file);
+            session.ReadTraining(file);
             var market = ReadStaffList(file.FrontMarket);
             for (int i = 0; i < market.Count; i++)
             {
@@ -504,7 +506,11 @@ namespace SoccerClub.Core
                     Suitabilities = suits,
                     ContractSalary = Money(player.ContractSalary),
                     Gender = (int)player.Gender + 1,
-                    ShirtNumber = player.ShirtNumber
+                    ShirtNumber = player.ShirtNumber,
+                    Skills = player.Skills != null ? (string[])player.Skills.Clone() : null,
+                    LatentRevealed = player.LatentRevealed,
+                    TrainingDays = player.TrainingDays,
+                    TrainingCoachId = player.TrainingCoachId
                 });
             }
 
@@ -551,9 +557,15 @@ namespace SoccerClub.Core
                     Children = save.Children,
                     Suitabilities = suits,
                     ContractSalary = ReadMoney(save.ContractSalary),
-                    ShirtNumber = save.ShirtNumber
+                    ShirtNumber = save.ShirtNumber,
+                    Skills = save.Skills != null ? (string[])save.Skills.Clone() : null,
+                    LatentRevealed = save.LatentRevealed,
+                    TrainingDays = save.TrainingDays,
+                    TrainingCoachId = save.TrainingCoachId
                 });
                 ReadAttack(players[players.Count - 1], save);
+                // 版 1.82：古いセーブは潜在スキルをここで決める（id から決めるので毎回同じ）。
+                SkillCatalog.EnsureLatent(players[players.Count - 1]);
             }
 
             return players;

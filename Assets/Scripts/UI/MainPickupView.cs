@@ -200,6 +200,14 @@ namespace SoccerClub.UI
         /// hitRects にアイコンの当たりを足す（キャラのタップと重ならないように）。
         /// showIcons が false のときは拾った文字だけ描く。
         /// </summary>
+        /// <summary>いまアイコンを出しているキャラ（版 1.83：メイン画面で正面を向いて立ち止まらせる）。</summary>
+        public void AddShownHolders(HashSet<string> dest)
+        {
+            if (dest == null) return;
+            for (int i = 0; i < _items.Count; i++)
+                if (_items[i].Shown && !string.IsNullOrEmpty(_items[i].Id)) dest.Add(_items[i].Id);
+        }
+
         public void Draw(GameSession session, GroundCrowd crowd, Func<Vector2, Vector2> toChrome, List<Rect> hitRects, HashSet<string> bubbled, bool showIcons, Font font)
         {
             EnsureAssets(font);

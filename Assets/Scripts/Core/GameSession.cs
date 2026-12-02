@@ -702,7 +702,10 @@ namespace SoccerClub.Core
 
                 RefillFrontMarket();
                 _relations.MonthlyUpdate(Clubs, _freeAgents, Time.CurrentDate);
+                MonthlySkillTraining();
             }
+
+            TickSkillTraining(closing);
 
             if (IsContractRenewalDay())
                 AgeForNewSeason();

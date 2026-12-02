@@ -67,6 +67,10 @@ namespace SoccerClub.Core
         public long SupportPendingTicks;
         public string[] SupportSnoozeKeys;
         public long[] SupportSnoozeUntil;
+        // 版 1.82：コーチの特訓の提案（コーチの id と出した日）と、目覚めてまだ見せていない選手。
+        public string TrainingCoachId;
+        public long TrainingShownTicks;
+        public string[] AwakenedPlayerIds;
         // 選手同士の関係（友達・恋人・夫婦）。古いセーブでは null。
         public RelationshipSave[] Relationships;
         /// <summary>最後に関係イベント（友達・恋人・夫婦・親友）が起きた日。0 は未発生。名前は互換のため据え置き。</summary>
@@ -289,6 +293,11 @@ namespace SoccerClub.Core
         public int Gender;
         // 背番号。0 = 未設定（古いセーブ。クラブハウスを開いたときに付ける）。
         public int ShirtNumber;
+        // 版 1.82：スキル 3 枠（空なら古いセーブで、潜在スキルを id から決める）・潜在スキルが目覚めたか・特訓の残り営業日とコーチ。
+        public string[] Skills;
+        public bool LatentRevealed;
+        public int TrainingDays;
+        public string TrainingCoachId;
     }
 
     [Serializable]

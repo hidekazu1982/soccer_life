@@ -1,0 +1,40 @@
+﻿# スキル（版 1.82）。1行＝1スキル。条件は2つまで（両方満たしたら発動）。効果は「対象」の「能力」を % だけ上げる。
+# type: そのスキルを潜在スキル・覚えるスキルとして持てるタイプ（PlayerType の名前を | で区切る）。Common は全タイプ共通（覚えるだけで、潜在スキルにはならない）
+# cond1 / cond2: 空、Shoot（シュートのとき）、Dribble（ドリブルのとき）、Pass（パスのとき）、Defend（守備のとき）、StopShot（シュートを止めるとき）、StopDribble（ドリブルを止めるとき）、StopPass（パスを止めるとき）、SecondHalf（後半）、Losing（負けているとき）、AfterReceive（パスを受けた直後）、FromMF（MFの位置から）
+# target: Self（自分）、AllyAll（味方全員）、AllyFW / AllyMF / AllyDF（味方のそのポジション）
+# stat: SHT / DRI / PAS / DEF / STA / ALL（全能力）。STA はスタミナの減り方を % だけ小さくする
+# percent: 通常の効果。潜在スキル（1枠目）は 1.5 倍で効く。味方に効くものは 1/3 くらいにする
+id,name,type,cond1,cond2,target,stat,percent,text
+finishing,決定力,Striker|Finisher,Shoot,,Self,SHT,5,ゴール前で落ち着いて、確実に決める
+goal_sense,ゴールへの嗅覚,Striker,Shoot,SecondHalf,Self,SHT,4,試合の終盤ほど、ゴールの匂いをかぎつける
+one_touch,ワンタッチ,Finisher,Shoot,AfterReceive,Self,SHT,5,パスを受けたら、止めずにそのまま打つ
+run_behind,飛び出し,Shadow,Dribble,AfterReceive,Self,DRI,5,パスを受けた勢いで、守備の裏へ抜け出す
+second_line,二列目の一撃,Shadow,Shoot,FromMF,Self,SHT,5,中盤から上がって、ミドルシュートを狙う
+post_play,ポストプレー,PostPlayer,Pass,,Self,PAS,5,前線でボールを収めて、味方に落とす
+strength,体の強さ,PostPlayer,Dribble,,Self,DRI,4,当たられても倒れずに前へ進む
+breakthrough,突破力,Dribbler,Dribble,,Self,DRI,5,1対1で仕掛けて、相手を抜き去る
+keep,キープ力,Dribbler,Dribble,Losing,Self,DRI,4,苦しい時間ほど、ボールを失わない
+through_pass,スルーパス,ChanceMaker,Pass,,Self,PAS,5,守備の間を通す、決定的なパスを出す
+vision,視野,ChanceMaker|PlayMaker,,,AllyFW,SHT,1.5,前線の味方がいちばん打ちやすいボールを届ける
+game_make,ゲームメイク,PlayMaker,,,AllyAll,PAS,1.5,試合のリズムを作り、チームのパスをつなぐ
+distribution,展開力,Regista,Pass,,Self,PAS,5,低い位置から、大きくボールを動かす
+feed,配球,Regista,,,AllyMF,PAS,1.5,中盤の味方に、受けやすいボールを配る
+work_rate,運動量,HardWorker,SecondHalf,,Self,STA,5,後半になっても、走る量が落ちない
+dedication,献身,HardWorker,Defend,,Self,DEF,4,チームのために、守備でも走り回る
+ball_win,ボール奪取,BallHunter,Defend,,Self,DEF,5,相手の足元から、ボールをかすめ取る
+reading,読み,BallHunter,StopPass,,Self,DEF,5,パスコースを先読みして、カットする
+marking,対人守備,Stopper,StopDribble,,Self,DEF,5,1対1の守備で、相手を自由にさせない
+covering,カバーリング,Stopper,,,AllyDF,DEF,1.5,味方の守備の穴を、すかさず埋める
+carry,持ち上がり,Libero,Dribble,,Self,DRI,5,後ろからボールを運び、攻撃を始める
+overlap,攻撃参加,Libero,Pass,,Self,PAS,4,守備の選手なのに、攻撃にも顔を出す
+early_cross,アーリークロス,Crosser,Pass,,Self,PAS,5,早いタイミングで、ゴール前へボールを送る
+accuracy,精度,Crosser,,,AllyFW,SHT,1.5,前線の味方の頭に、ぴたりと合わせる
+big_save,ビッグセーブ,ShotStopper,StopShot,,Self,DEF,5,決まったと思ったシュートを、指先で止める
+one_on_one,1対1,ShotStopper,Defend,Losing,Self,DEF,4,追いかける展開でも、最後の砦として立ちはだかる
+long_feed,ロングフィード,Sweeper,,,AllyAll,PAS,1.5,ゴール前から、正確なロングボールを送る
+build_up,起点,Sweeper,,,AllyAll,DRI,1.5,後ろから攻撃の組み立てに加わる
+coaching,コーチング,Commander,,,AllyDF,DEF,1.5,声で守備の位置を指示する
+leadership,統率,Commander,,,AllyAll,DEF,1,チーム全体の守備をまとめる
+nerve,強心臓,Common,Losing,,Self,ALL,3,負けている場面でも、プレッシャーに負けない
+captaincy,キャプテンシー,Common,,,AllyAll,ALL,1,チームを引っぱり、全員の力を引き出す
+iron,鉄人,Common,,,Self,STA,5,疲れ知らずで、最後まで走り切る

@@ -181,8 +181,7 @@ namespace SoccerClub.UI
         float _pressTravel;
         public string SelectedId { get; private set; }
 
-        // 頭上に吹き出しアイコンを出している人は、ゆっくり歩かせてタップしやすくする。
-        const float BubbleWalkScale = 0.35f;
+        // 頭上に吹き出しや拾えるアイコンを出している人は、正面を向いて立ち止まる（版 1.83。以前はゆっくり歩いていた）。
         readonly HashSet<string> _slow = new HashSet<string>();
 
         /// <summary>吹き出しアイコンを出している人。毎フレーム入れ直す。</summary>
@@ -384,8 +383,9 @@ namespace SoccerClub.UI
                 UpdatePresence(walker, absent);
                 bool steady = !walker.Leaving && !walker.Arriving;
                 bool frozen = steady && _frozen != null && walker.Id == _frozen;
-                bool slow = steady && _slow.Contains(walker.Id);
-                Step(walker, frozen ? 0f : slow ? deltaTime * BubbleWalkScale : deltaTime);
+                bool posed = steady && !walker.Hidden && !walker.Held && (frozen || _slow.Contains(walker.Id));
+                if (posed) StandFront(walker);
+                else Step(walker, deltaTime);
                 if (!walker.Leaving && walker != _dragged)
                     KeepInZone(walker);
             }
@@ -693,6 +693,16 @@ namespace SoccerClub.UI
             _squadFlags.Add(squad);
             _hairColors.Add(hair);
             _genders.Add(gender);
+        }
+
+        /// <summary>正面の立ちポーズで止める。外れたら IdleUntil のあとにまた歩き出す。</summary>
+        void StandFront(Walker walker)
+        {
+            if (walker == _dragged || walker == _pressed) return;
+            walker.Walking = false;
+            walker.Facing = 0;
+            walker.AnimTime = 0f;
+            if (walker.IdleUntil < _time + 0.3f) walker.IdleUntil = _time + 0.3f;
         }
 
         void Step(Walker walker, float deltaTime)

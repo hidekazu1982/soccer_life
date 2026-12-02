@@ -101,17 +101,7 @@ namespace SoccerClub.UI
 
         bool DrawBuildingHit(Rect rect, int level, string caption, Vector2 mouse)
         {
-            int grade = GradeForLevel(level);
-            bool hover = rect.Contains(mouse);
-            if (hover)
-            {
-                var plate = new Rect(rect.center.x - 120f, rect.y + 12f, 240f, 40f);
-                GUI.color = new Color(1f, 0.98f, 0.94f, 0.92f);
-                GUI.DrawTexture(plate, Texture2D.whiteTexture);
-                GUI.color = Color.white;
-                GUI.Label(plate, caption + "  グレード" + grade, _captionStyle);
-            }
-
+            // 版 1.84：指を置いた（選んだ）建物の上に出していた「名前  グレードN」の札はやめた。
             return GUI.Button(rect, GUIContent.none, _hitStyle);
         }
 

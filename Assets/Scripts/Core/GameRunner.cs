@@ -152,6 +152,10 @@ namespace SoccerClub.Core
         readonly SupportEventView _supportView = new SupportEventView();
         bool _supportOpen;
         SupportSuggestion _supportOffer;
+        // 版 1.82：コーチの特訓の提案（頭上の吹き出しから開く）と、潜在スキルの目覚め（終わった日に自動で開く）。開いている間は日送りを止める。
+        readonly SkillTrainingView _trainingView = new SkillTrainingView();
+        bool _trainingOpen;
+        bool _awakeOpen;
         // スポンサーの提案も同じ吹き出しで営業部が出てくる。タップで sponsor（契約書）を開き、開いている間は日送りを止める。
         bool _sponsorOpen;
         readonly GrowthLogView _growthLog = new GrowthLogView();
@@ -454,6 +458,24 @@ namespace SoccerClub.Core
                 CloseSponsorOffer();
             }
 
+            if (_trainingOpen)
+            {
+                if (Session != null && Session.CurrentTrainingProposal != null) return;
+                CloseTraining();
+            }
+
+            if (_awakeOpen)
+            {
+                if (Session != null && Session.PendingAwakening != null) return;
+                CloseAwakening();
+            }
+
+            if (CanOpenAwakening())
+            {
+                _awakeOpen = true;
+                return;
+            }
+
             if (_crowd != null && Session != null)
             {
                 TickCrowd(UnityEngine.Time.deltaTime);
@@ -607,7 +629,7 @@ namespace SoccerClub.Core
         bool CoveringScreen =>
             _phase == DayPhase.Lineup || _phase == DayPhase.Stats || _phase == DayPhase.Ranking || _phase == DayPhase.Settlement || _phase == DayPhase.MonthReport
             || _phase == DayPhase.SponsorCut || _phase == DayPhase.Story || _matchScreen
-            || _supportOpen || _sponsorOpen;
+            || _supportOpen || _sponsorOpen || _trainingOpen || _awakeOpen;
 
         float PaceSeconds()
         {
@@ -697,6 +719,34 @@ namespace SoccerClub.Core
                 var supportChoice = _supportView.Draw(_supportOffer, Session, _font);
                 DrawAutoButton(SponsorAutoRect);
                 if (supportChoice != SupportChoice.None) ResolveSupport(supportChoice);
+                GUI.matrix = previousMatrix;
+                GUI.color = previousColor;
+                return;
+            }
+
+            if (_trainingOpen && Session.CurrentTrainingProposal != null)
+            {
+                UseUiScreen();
+                Player picked;
+                var trainingChoice = _trainingView.DrawProposal(Session, Session.CurrentTrainingProposal, _font, out picked);
+                DrawAutoButton(SponsorAutoRect);
+                if (trainingChoice != TrainingChoice.None) ResolveTraining(trainingChoice, picked);
+                GUI.matrix = previousMatrix;
+                GUI.color = previousColor;
+                return;
+            }
+
+            if (_awakeOpen && Session.PendingAwakening != null)
+            {
+                UseUiScreen();
+                if (_trainingView.DrawAwakening(Session, Session.PendingAwakening, _font))
+                {
+                    Session.DismissAwakening();
+                    _trainingView.Clear();
+                    if (Session.PendingAwakening == null) CloseAwakening();
+                    TryAutoSave();
+                }
+
                 GUI.matrix = previousMatrix;
                 GUI.color = previousColor;
                 return;
@@ -1478,6 +1528,9 @@ namespace SoccerClub.Core
             _debugMenu.Add("補強・移籍", "補強交渉（仮選手）", signing, DebugOpenSigning);
             _debugMenu.Add("補強・移籍", "移籍オファー（所属選手）", transfer, DebugOpenTransfer);
             _debugMenu.Add("スポンサー", "スポンサー契約", sponsor, DebugOpenSponsorOffer);
+            var skill = new Color(0.79f, 0.55f, 0.12f, 1f);
+            _debugMenu.Add("スキル", "コーチの特訓の提案", skill, DebugOpenTraining);
+            _debugMenu.Add("スキル", "潜在スキルの目覚め", skill, () => Session != null && Session.DebugAwakenOne());
 
             // パーティは Parties.csv に並んでいる分だけ出す（行を足せばメニューにも増える）。
             var party = new Color(0.70f, 0.30f, 0.42f, 1f);
@@ -1523,6 +1576,14 @@ namespace SoccerClub.Core
             if (!Session.DebugOpenParty(partyId)) return false;
             if (_crowd != null) _crowd.ClearSelection();
             OpenStoryPhase();
+            return true;
+        }
+
+        bool DebugOpenTraining()
+        {
+            if (!Session.DebugCreateTrainingProposal()) return false;
+            if (_crowd != null) _crowd.ClearSelection();
+            _trainingOpen = true;
             return true;
         }
 
@@ -1613,12 +1674,13 @@ namespace SoccerClub.Core
         {
             float progress = _dayElapsed < 0f ? 0f : Mathf.Clamp01(_dayElapsed / NextSeconds(ReviewSeconds));
             DrawDayGauge(LineupGaugeRect, progress);
-            DrawDayPill(LineupDayButtonRect, null, 1f, "キックオフ", null, _autoPlay);
+            // 版 1.84：AUTO 中も「キックオフ」を押せる（ゲージを待たずに進む）。
+            DrawDayPill(LineupDayButtonRect, null, 1f, "キックオフ", null, false);
             DrawAutoButton(LineupAutoRect);
             DrawFullAutoButton(LineupAutoRect);
 
             var click = Event.current;
-            if (!_autoPlay && click.type == EventType.MouseUp && click.button == 0 && InCapsule(LineupDayButtonRect, MouseInReference()))
+            if (click.type == EventType.MouseUp && click.button == 0 && InCapsule(LineupDayButtonRect, MouseInReference()))
             {
                 ConfirmLineup();
                 click.Use();
@@ -1678,6 +1740,9 @@ namespace SoccerClub.Core
                     Debug.Log("SoccerClub full auto: " + spent);
                 // フルオートでは営業部の吹き出しを出さないので、スポンサーはその場で結ぶ。
                 if (Session.HasSponsorOffer) Session.AcceptSponsorOffer();
+                // 版 1.82：コーチの特訓も候補の先頭で受け、目覚めの画面は出さない。
+                Session.AutoAcceptTraining();
+                while (Session.PendingAwakening != null) Session.DismissAwakening();
             }
 
             var today = PlayerFixtureToday();
@@ -2134,6 +2199,7 @@ namespace SoccerClub.Core
         readonly HeadBubbleView _bubbleView = new HeadBubbleView();
         readonly List<Rect> _bubbleRects = new List<Rect>();
         readonly HashSet<string> _bubbleHolders = new HashSet<string>();
+        readonly HashSet<string> _posedHolders = new HashSet<string>();
         // 版 1.61 から左下の担当者の吹き出しは出さない（休日などでフロントが画面にいなければ提案も出さない）。
         // 当たり判定のコードは残しておく。
         bool _legacyCallout;
@@ -2178,7 +2244,7 @@ namespace SoccerClub.Core
         static bool FocusesCamera(HeadBubbleKind kind) => true;
 
         static bool IsProposal(HeadBubbleKind kind) =>
-            kind == HeadBubbleKind.Facility || kind == HeadBubbleKind.Personnel || kind == HeadBubbleKind.Sponsor;
+            kind == HeadBubbleKind.Facility || kind == HeadBubbleKind.Personnel || kind == HeadBubbleKind.Sponsor || kind == HeadBubbleKind.Training;
 
         static string FocusKey(FocusTarget target) => (target.Pickup ? "p" : ((int)target.Kind).ToString()) + ":" + target.Id;
 
@@ -2331,7 +2397,7 @@ namespace SoccerClub.Core
         bool HeadBubblesVisible =>
             Session != null
             && !_supportOpen
-            && !_sponsorOpen
+            && !_sponsorOpen && !_trainingOpen && !_awakeOpen
             && !_fullAuto
             && !_dialogs.IsOpen
             && !_miniEvents.Spotlight
@@ -2363,7 +2429,7 @@ namespace SoccerClub.Core
         bool PickupsVisible =>
             Session != null
             && !_supportOpen
-            && !_sponsorOpen
+            && !_sponsorOpen && !_trainingOpen && !_awakeOpen
             && !_dialogs.IsOpen
             && !_miniEvents.Spotlight
             && !_miniEvents.HoldsDay
@@ -2391,6 +2457,11 @@ namespace SoccerClub.Core
             _pickups.Draw(Session, _crowd, WorldToChrome, _bubbleRects, _bubbleHolders, PickupsVisible, _font);
             if (_hasBubbleFocus && _bubbleFocus.Pickup && PickupsVisible && ConsumeFocusTap(_bubbleFocus.Id, true))
                 _pickups.CollectFor(_bubbleFocus.Id, Session);
+            // 版 1.83：吹き出しと拾えるアイコンを出しているキャラは、正面を向いて立ち止まる。
+            _posedHolders.Clear();
+            _posedHolders.UnionWith(_bubbleHolders);
+            if (PickupsVisible) _pickups.AddShownHolders(_posedHolders);
+            _crowd.SetSlow(_posedHolders);
             // 受け取る相手がいなかった画面タップは捨てる（あとで別の吹き出しに効かないように）。
             if (Event.current != null && Event.current.type == EventType.Layout) _focusTapFire = false;
         }
@@ -2438,6 +2509,19 @@ namespace SoccerClub.Core
                 {
                     _crowd.ClearSelection();
                     OpenSponsorOffer();
+                    opened = true;
+                }
+            }
+
+            // 版 1.82：コーチの特訓。提案したコーチの頭上に出す（画面にいないときは出さない。期限は平日だけ数える）。
+            var training = Session.CurrentTrainingProposal;
+            if (!opened && castShown && training != null)
+            {
+                var coach = Session.TrainingCoach(training);
+                if (coach != null && DrawHeadBubble(coach.Id, HeadBubbleKind.Training, now, index++))
+                {
+                    _crowd.ClearSelection();
+                    _trainingOpen = true;
                     opened = true;
                 }
             }
@@ -2577,6 +2661,57 @@ namespace SoccerClub.Core
             TryAutoSave();
         }
 
+        void ResolveTraining(TrainingChoice choice, Player picked)
+        {
+            CloseTraining();
+            if (Session == null) return;
+            if (choice == TrainingChoice.Accept && picked != null)
+            {
+                bool done = Session.AcceptTraining(picked);
+                _status = done
+                    ? picked.Name + " の特訓を始めました（あと" + picked.TrainingDays + "日）。"
+                    : "特訓を始められませんでした。";
+            }
+            else
+            {
+                Session.DeclineTraining();
+                _status = "特訓を見送りました。";
+            }
+
+            TryAutoSave();
+        }
+
+        void CloseTraining()
+        {
+            _trainingOpen = false;
+            _trainingView.Clear();
+        }
+
+        void CloseAwakening()
+        {
+            _awakeOpen = false;
+            _trainingView.Clear();
+        }
+
+        /// <summary>潜在スキルが目覚めた選手がいて、メイン画面で何も開いていないとき（フルオートでは出さない）。</summary>
+        bool CanOpenAwakening()
+        {
+            return Session != null
+                   && !Session.GameOver
+                   && !_fullAuto
+                   && _phase == DayPhase.Idle
+                   && _dayElapsed < 0f
+                   && !_matchScreen
+                   && !_supportOpen
+                   && !_sponsorOpen && !_trainingOpen && !_awakeOpen
+                   && !_dialogs.IsOpen
+                   && !_miniEvents.HoldsDay
+                   && !_miniEvents.Spotlight
+                   && Session.CurrentStory == null
+                   && string.IsNullOrEmpty(Session.SeasonNotice)
+                   && Session.PendingAwakening != null;
+        }
+
         void CloseSupport()
         {
             _supportOpen = false;
@@ -2636,7 +2771,8 @@ namespace SoccerClub.Core
             DrawDayGauge(SponsorGaugeRect, _autoPlay && _dayElapsed >= 0f ? Mathf.Clamp01(_dayElapsed / wait) : 0f);
             DrawAutoButton(SponsorAutoRect);
             DrawFullAutoButton(SponsorFullAutoAnchor);
-            if (!_autoPlay && _dialogs.DrawPostMatchNext(RankingNextRect, _font))
+            // 版 1.84：AUTO 中も「次へ」を出して押せるようにする（評価・ランキング・開催結果）。
+            if (_dialogs.DrawPostMatchNext(RankingNextRect, _font))
                 ContinuePostMatch();
         }
 
@@ -2647,7 +2783,8 @@ namespace SoccerClub.Core
             DrawDayGauge(SponsorGaugeRect, _autoPlay && _dayElapsed >= 0f ? Mathf.Clamp01(_dayElapsed / wait) : 0f);
             DrawAutoButton(SponsorAutoRect);
             DrawFullAutoButton(SponsorFullAutoAnchor);
-            if (!_autoPlay && _dialogs.DrawPostMatchNext(RankingNextRect, _font))
+            // 版 1.84：AUTO 中も「次へ」を出して押せるようにする。
+            if (_dialogs.DrawPostMatchNext(RankingNextRect, _font))
                 ContinuePostMatch();
         }
 
@@ -2921,7 +3058,7 @@ namespace SoccerClub.Core
                    && Session != null
                    && !Session.GameOver
                    && !_supportOpen
-                   && !_sponsorOpen
+                   && !_sponsorOpen && !_trainingOpen && !_awakeOpen
                    && !_fullAuto
                    && (_phase == DayPhase.Idle || (_phase == DayPhase.Advancing && !_matchScreen));
         }

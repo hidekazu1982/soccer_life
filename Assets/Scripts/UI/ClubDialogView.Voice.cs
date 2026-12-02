@@ -42,7 +42,7 @@ namespace SoccerClub.UI
             NcBox(box, Color.white, NcBrown, 2f, 16f);
             // しっぽ：左向きの三角（顔のほう）。底辺は白で、箱の左辺の線に重ねて消す。
             GUI.DrawTexture(new Rect(area.x, area.y + 52f, NcVoiceTail, 28f), NcVoiceTailLeftTexture(), ScaleMode.StretchToFill, true);
-            GUI.Label(box, "「" + text + "」", _ncVoiceText);
+            GUI.Label(box, text, _ncVoiceText);
             if (talking && GUI.Button(area, GUIContent.none, _hit))
                 ClearNcTalk();
             return NcGridInfoTop;
@@ -255,7 +255,7 @@ namespace SoccerClub.UI
             // しっぽ：上向きの三角（顔の真下あたり）。版 1.74 から、回した四角（詳細をずらすと位置が狂った）をやめ、
             // 三角の絵を描く。底辺は白で、箱の上辺の線に重ねて消す。
             GUI.DrawTexture(new Rect(60f, box.y - NcVoiceTail + 2f, 28f, NcVoiceTail), NcVoiceTailTexture(), ScaleMode.StretchToFill, true);
-            GUI.Label(box, "「" + text + "」", _ncVoiceText);
+            GUI.Label(box, text, _ncVoiceText);
         }
     }
 }

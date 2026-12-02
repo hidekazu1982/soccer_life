@@ -842,7 +842,7 @@ namespace SoccerClub.UI
             NcStatCell(NcGridCell(1, 1, 3), GrowthStat.Defense, keeper ? "セーブ" : "DEF", player.DisplayDefense, false);
             NcStatCell(NcGridCell(1, 2, 3), GrowthStat.Stamina, "STA", player.DisplayStaminaMax, false);
 
-            DrawNcInfo(session, player.Id, player.Children, NcGridInfoTop, NcInfoBottom);
+            DrawNcInfo(session, player.Id, player.Children, NcGridInfoTop, NcInfoBottom, skillsOf: player);
         }
 
         /// <summary>顔の下の能力の箱（row 行目、cols 列のうち col 列目）。</summary>
@@ -981,6 +981,9 @@ namespace SoccerClub.UI
                     v1 = "全員";
                     l2 = "練習";
                     v2 = "攻守・スタミナ";
+                    // 版 1.82：特訓（潜在スキル）の得意グループ。コーチは担当グループがそのまま得意。
+                    l3 = "特訓の得意";
+                    v3 = NcGroupLabel(SkillCatalog.TrainingGroup(staff));
                     break;
                 case TeamStaffRole.Coach:
                     l1 = "担当";
@@ -1066,7 +1069,16 @@ namespace SoccerClub.UI
             public string Label;
             public string Value;
             public float Band;
+            /// <summary>吹き出しの説明を選ぶ見出し（DetailTalk.csv の info の key）と差し込む値。空なら Label と Value。</summary>
+            public string TalkKey;
+            public string TalkValue;
+            /// <summary>行を見分ける印（同じ見出しと値の行が並ぶスキル欄のため）。</summary>
+            public string Tag;
+            public bool Gold;
+            public bool Dim;
         }
+
+        static readonly Color NcSkillGold = Hex(0xC98B1E);
 
         readonly List<NcInfoRow> _ncInfoRows = new List<NcInfoRow>();
         Vector2 _ncInfoPressPos;
@@ -1077,7 +1089,7 @@ namespace SoccerClub.UI
         /// 版 1.73：行をタップすると、吹き出しの台詞がその行の説明になる（吹き出しをタップすると元のひとことに戻る）。
         /// </summary>
         void DrawNcInfo(GameSession session, string id, int childCount, float top = 667f, float bottom = 899f,
-            string typeLabel = null, string attackText = null)
+            string typeLabel = null, string attackText = null, Player skillsOf = null)
         {
             var area = new Rect(NcInfoArea.x, top, NcInfoArea.width, bottom - top);
             var track = new Rect(NcInfoTrack.x, top, NcInfoTrack.width, bottom - top);
@@ -1090,6 +1102,8 @@ namespace SoccerClub.UI
             }
 
             _ncInfoRows.Clear();
+            // 版 1.82：選手はスキル 3 枠を一番上に出す（見出しは金色）。
+            if (skillsOf != null) AddNcSkillRows(skillsOf);
             if (!string.IsNullOrEmpty(typeLabel)) AddNcInfoRow("タイプ", typeLabel, NcPersonalBandWidth);
             if (!string.IsNullOrEmpty(attackText)) AddNcInfoRow("攻撃の内訳", attackText, NcPersonalBandWidth);
             // 版 1.74：関係の見出しの幅もパーソナルデータ（165）にそろえる。
@@ -1112,9 +1126,9 @@ namespace SoccerClub.UI
                 var row = _ncInfoRows[tapped];
                 long day = session != null ? session.Time.CurrentDate.Date.Ticks : 0L;
                 _ncTalkId = id;
-                _ncTalkLabel = row.Label;
+                _ncTalkLabel = row.Label + (row.Tag ?? "");
                 _ncTalkValue = row.Value;
-                _ncTalkText = DetailTalkCatalog.Explain(id, row.Label, row.Value, day);
+                _ncTalkText = DetailTalkCatalog.Explain(id, row.TalkKey ?? row.Label, row.TalkValue ?? row.Value, day);
             }
 
             GUI.BeginGroup(area);
@@ -1123,10 +1137,13 @@ namespace SoccerClub.UI
             {
                 var info = _ncInfoRows[i];
                 var row = new Rect(0f, y, NcDetailWidth, 40f);
-                bool talking = _ncTalkId == id && info.Label == _ncTalkLabel && info.Value == _ncTalkValue;
+                bool talking = _ncTalkId == id && info.Label + (info.Tag ?? "") == _ncTalkLabel && info.Value == _ncTalkValue;
                 NcBox(row, talking ? Hex(0xFFF5CC) : NcRowFill, NcRowLine, 2f, 12f);
-                NcBand(row, info.Band, info.Label, NcBrown, Color.white);
+                NcBand(row, info.Band, info.Label, info.Gold ? NcSkillGold : NcBrown, Color.white);
+                var previousColor = GUI.color;
+                if (info.Dim) GUI.color = new Color(1f, 1f, 1f, 0.5f);
                 FitNcLabel(new Rect(info.Band + 8f, y, NcDetailWidth - info.Band - 20f, 40f), info.Value ?? "", _ncSmall, 24);
+                GUI.color = previousColor;
                 if (talking) NcOutline(row, NcYellow, 3f, 12f);
             }
 
@@ -1144,6 +1161,63 @@ namespace SoccerClub.UI
         void AddNcInfoRow(string label, string value, float band)
         {
             _ncInfoRows.Add(new NcInfoRow { Label = label, Value = value ?? "", Band = band });
+        }
+
+        /// <summary>
+        /// 版 1.82：潜在スキル・スキル・スキルの 3 行。潜在スキルは目覚めるまで「？？？」（特訓中なら残りの日数）。
+        /// 空いている枠は薄い「なし」。タップすると、選手が効果を説明する。
+        /// </summary>
+        void AddNcSkillRows(Player player)
+        {
+            var latent = SkillCatalog.Latent(player);
+            var row = new NcInfoRow { Label = "潜在スキル", Band = NcPersonalBandWidth, Gold = true, Tag = "#0" };
+            if (latent == null)
+            {
+                row.Value = "なし";
+                row.Dim = true;
+                row.TalkKey = "スキルなし";
+            }
+            else if (player.LatentRevealed)
+            {
+                row.Value = latent.Name;
+                row.TalkKey = "潜在スキル";
+                row.TalkValue = SkillTalkValue(latent, SkillCatalog.LatentMultiplier);
+            }
+            else if (player.TrainingDays > 0)
+            {
+                row.Value = "？？？（特訓中 あと" + player.TrainingDays.ToString(CultureInfo.InvariantCulture) + "日）";
+                row.TalkKey = "潜在スキル特訓中";
+                row.TalkValue = player.TrainingDays.ToString(CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                row.Value = "？？？";
+                row.TalkKey = "潜在スキル未判明";
+            }
+
+            _ncInfoRows.Add(row);
+            for (int slot = 1; slot < SkillCatalog.SlotCount; slot++)
+            {
+                var skill = player.Skills != null && slot < player.Skills.Length ? SkillCatalog.Find(player.Skills[slot]) : null;
+                var line = new NcInfoRow
+                {
+                    Label = "スキル",
+                    Band = NcPersonalBandWidth,
+                    Gold = true,
+                    Tag = "#" + slot.ToString(CultureInfo.InvariantCulture),
+                    Value = skill != null ? skill.Name : "なし",
+                    Dim = skill == null,
+                    TalkKey = skill != null ? "スキル" : "スキルなし",
+                    TalkValue = skill != null ? SkillTalkValue(skill, 1d) : null
+                };
+                _ncInfoRows.Add(line);
+            }
+        }
+
+        /// <summary>吹き出しに差し込む「決定力は、シュートのとき SHT +7.5%」。</summary>
+        static string SkillTalkValue(SkillDef skill, double scale)
+        {
+            return skill.Name + "は、" + SkillCatalog.EffectText(skill, scale);
         }
 
         /// <summary>情報欄のスクロール。ドラッグしないで離したら、その行の番号を返す（なければ -1）。</summary>

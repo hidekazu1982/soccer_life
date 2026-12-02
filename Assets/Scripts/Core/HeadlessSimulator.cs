@@ -199,6 +199,9 @@ namespace SoccerClub.Core
             if (Session.HasMonthReport) Session.DismissMonthReport();
             if (Session.HasSponsorCut) Session.DismissSponsorCut();
             if (Session.HasSponsorOffer) Session.AcceptSponsorOffer();
+            // 版 1.82：コーチの特訓は候補の先頭で受け、目覚めの画面は飛ばす。
+            Session.AutoAcceptTraining();
+            while (Session.PendingAwakening != null) Session.DismissAwakening();
 
             if (Session.GameOver)
             {

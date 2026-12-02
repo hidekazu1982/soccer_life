@@ -50,6 +50,10 @@ namespace SoccerClub.Match
 
         readonly Dictionary<Player, double> _teamFactor = new Dictionary<Player, double>();
 
+        // 版 1.82：味方に効くスキル（ピッチにいる選手の分）。開始時と交代のたびに作り直す。
+        readonly Dictionary<TeamSheet, List<KeyValuePair<SkillDef, double>>> _auras = new Dictionary<TeamSheet, List<KeyValuePair<SkillDef, double>>>();
+        int _round;
+
         public MatchSimulationManager(ILineupSelector lineupSelector, GameRandom random = null)
         {
             _lineupSelector = lineupSelector;
@@ -77,16 +81,29 @@ namespace SoccerClub.Match
             RefreshChemistry(awayState.Sheet);
             NoteAppeared(homeState.Sheet, homeAppeared);
             NoteAppeared(awayState.Sheet, awayAppeared);
+            _auras.Clear();
+            RebuildAura(homeState.Sheet);
+            RebuildAura(awayState.Sheet);
 
             for (int round = 0; round < DrawCount; round++)
             {
+                _round = round;
                 bool homeAttacks = RollAttacker(homeState, awayState);
                 var attack = homeAttacks ? homeState : awayState;
                 var defense = homeAttacks ? awayState : homeState;
                 ResolveAttackRound(round, attack, defense, resultEvents);
                 DrainForRound(homeState, awayState, resultEvents[resultEvents.Count - 1], _drainUnit);
-                if (TrySubstitute(homeState, true, round, substitutions)) RefreshChemistry(homeState.Sheet);
-                if (TrySubstitute(awayState, false, round, substitutions)) RefreshChemistry(awayState.Sheet);
+                if (TrySubstitute(homeState, true, round, substitutions))
+                {
+                    RefreshChemistry(homeState.Sheet);
+                    RebuildAura(homeState.Sheet);
+                }
+
+                if (TrySubstitute(awayState, false, round, substitutions))
+                {
+                    RefreshChemistry(awayState.Sheet);
+                    RebuildAura(awayState.Sheet);
+                }
                 NoteAppeared(homeState.Sheet, homeAppeared);
                 NoteAppeared(awayState.Sheet, awayAppeared);
             }
@@ -182,6 +199,7 @@ namespace SoccerClub.Match
             var stepPass = new List<bool>();
             int holder = 0;
             Player lastPasser = null;
+            bool justReceived = false;
             int d = 0;
             while (attackers.Count > 0 && d < defensePlayers.Length)
             {
@@ -193,12 +211,12 @@ namespace SoccerClub.Match
                 double off;
                 if (shot)
                 {
-                    off = Shoot(ball, ballSlot);
+                    off = Shoot(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Shoot, SkillAction.Shoot, attack, defense, justReceived);
                 }
                 else
                 {
-                    double dribble = Dribble(ball, ballSlot);
-                    double passing = Passing(ball, ballSlot);
+                    double dribble = Dribble(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Dribble, SkillAction.Dribble, attack, defense, justReceived);
+                    double passing = Passing(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Pass, SkillAction.Pass, attack, defense, justReceived);
                     double total = dribble + passing;
                     if (total > 0d && _random.NextDouble() < passing / total)
                         receiver = PickReceiver(attack.Sheet, attackers);
@@ -206,7 +224,8 @@ namespace SoccerClub.Match
                     off = pass ? passing : dribble;
                 }
 
-                double def = Defense(defensePlayers[d], defenseSlots[d]);
+                var stop = shot ? SkillAction.StopShot : (pass ? SkillAction.StopPass : SkillAction.StopDribble);
+                double def = Defense(defensePlayers[d], defenseSlots[d]) * Skill(defensePlayers[d], defenseSlots[d], SkillStat.Defense, stop, defense, attack, false);
                 stepHolder.Add(holder);
                 stepPass.Add(pass);
                 if (Roll(off, def))
@@ -214,6 +233,7 @@ namespace SoccerClub.Match
                     attackerLost.Add(false);
                     lostIndex.Add(d);
                     d++;
+                    justReceived = pass;
                     if (pass)
                     {
                         lastPasser = ball;
@@ -447,6 +467,53 @@ namespace SoccerClub.Match
             return player.EffectivePass(slot) * Chemistry(player);
         }
 
+        /// <summary>
+        /// 版 1.82：スキルの倍率（1 なら効果なし）。自分のスキル（条件つき）と、ピッチにいる味方のスキルを足す。
+        /// 後半は 10 回のうち後ろの 5 回。own が null（PK 戦など）なら味方のスキルと「負けている」は見ない。
+        /// </summary>
+        double Skill(Player player, Position slot, SkillStat stat, SkillAction action, MatchTeamState own, MatchTeamState opponent, bool afterReceive)
+        {
+            if (player == null) return 1d;
+            bool secondHalf = _round >= DrawCount / 2;
+            bool losing = own != null && opponent != null && own.Goals < opponent.Goals;
+            double factor = SkillCatalog.SelfFactor(player, stat, action, slot, secondHalf, losing, afterReceive);
+            List<KeyValuePair<SkillDef, double>> aura;
+            if (own == null || own.Sheet == null || !_auras.TryGetValue(own.Sheet, out aura)) return factor;
+            for (int i = 0; i < aura.Count; i++)
+            {
+                if (SkillCatalog.AuraReaches(aura[i].Key, stat, slot, secondHalf, losing))
+                    factor += aura[i].Key.Percent * aura[i].Value / 100d;
+            }
+
+            return factor;
+        }
+
+        /// <summary>ピッチにいる選手の「味方に効くスキル」を集める。</summary>
+        void RebuildAura(TeamSheet sheet)
+        {
+            if (sheet == null || sheet.StartingXi == null) return;
+            List<KeyValuePair<SkillDef, double>> list;
+            if (!_auras.TryGetValue(sheet, out list))
+            {
+                list = new List<KeyValuePair<SkillDef, double>>();
+                _auras[sheet] = list;
+            }
+
+            list.Clear();
+            for (int i = 0; i < sheet.StartingXi.Length; i++)
+            {
+                var player = sheet.StartingXi[i]?.Player;
+                if (player == null || player.Skills == null) continue;
+                for (int s = 0; s < player.Skills.Length; s++)
+                {
+                    double scale = SkillCatalog.SlotScale(player, s);
+                    if (scale <= 0d) continue;
+                    var skill = SkillCatalog.Find(player.Skills[s]);
+                    if (skill != null && skill.IsAura) list.Add(new KeyValuePair<SkillDef, double>(skill, scale));
+                }
+            }
+        }
+
         double Chemistry(Player player)
         {
             if (player == null) return 1d;
@@ -641,7 +708,7 @@ namespace SoccerClub.Match
             return Math.Max(1d, baseline / StaminaDrainReference);
         }
 
-        static void DrainForRound(MatchTeamState home, MatchTeamState away, DuelEvent duel, double unit)
+        void DrainForRound(MatchTeamState home, MatchTeamState away, DuelEvent duel, double unit)
         {
             double homeSum = StaminaSum(home != null ? home.Sheet : null);
             double awaySum = StaminaSum(away != null ? away.Sheet : null);
@@ -653,8 +720,8 @@ namespace SoccerClub.Match
                 if (duel.Breakthrough && duel.Goalkeeper != null) involved.Add(duel.Goalkeeper);
             }
 
-            DrainTeam(home != null ? home.Sheet : null, homeSum, awaySum, involved, unit);
-            DrainTeam(away != null ? away.Sheet : null, awaySum, homeSum, involved, unit);
+            DrainTeam(home, away, homeSum, awaySum, involved, unit);
+            DrainTeam(away, home, awaySum, homeSum, involved, unit);
         }
 
         static void AddInvolved(HashSet<Player> involved, Player[] people)
@@ -685,8 +752,9 @@ namespace SoccerClub.Match
             return 1d + (theirs - mine) / theirs;
         }
 
-        static void DrainTeam(TeamSheet sheet, double mine, double theirs, HashSet<Player> involved, double unit)
+        void DrainTeam(MatchTeamState team, MatchTeamState opponent, double mine, double theirs, HashSet<Player> involved, double unit)
         {
+            var sheet = team != null ? team.Sheet : null;
             if (sheet == null) return;
             double scale = DrainScale(mine, theirs) * unit;
             for (int i = 0; i < sheet.StartingXi.Length; i++)
@@ -696,6 +764,8 @@ namespace SoccerClub.Match
                 double loss = AllPlayersStaminaDrain * scale;
                 if (involved != null && involved.Contains(player))
                     loss += ParticipantExtraDrain * scale;
+                // 版 1.82：STA のスキルは、その % だけ減り方を小さくする。
+                loss /= Skill(player, sheet.StartingXi[i].Slot, SkillStat.Stamina, SkillAction.None, team, opponent, false);
                 player.StaminaCurrent = Math.Max(0d, player.StaminaCurrent - loss);
             }
 
@@ -782,6 +852,7 @@ namespace SoccerClub.Match
             var awayKickers = KickOrder(away.Sheet);
             var homeKeeper = home.Sheet != null ? home.Sheet.Goalkeeper : null;
             var awayKeeper = away.Sheet != null ? away.Sheet.Goalkeeper : null;
+            _round = DrawCount;
             result.PenaltyKicks.Clear();
             int homePk = 0;
             int awayPk = 0;
@@ -821,8 +892,10 @@ namespace SoccerClub.Match
             LineupSlot kicker = kickers.Count > 0 ? kickers[next % kickers.Count] : null;
             next++;
             // 版 1.75：PK はシュート（SHT）で蹴る。
-            double off = kicker != null && kicker.Player != null ? Shoot(kicker.Player, kicker.Slot) : 1d;
-            double def = keeper != null ? Defense(keeper, Position.GK) : 0d;
+            double off = kicker != null && kicker.Player != null
+                ? Shoot(kicker.Player, kicker.Slot) * Skill(kicker.Player, kicker.Slot, SkillStat.Shoot, SkillAction.Shoot, null, null, false)
+                : 1d;
+            double def = keeper != null ? Defense(keeper, Position.GK) * Skill(keeper, Position.GK, SkillStat.Defense, SkillAction.StopShot, null, null, false) : 0d;
             bool scored = Roll(off, def * PenaltyKeeperWeight);
             result.PenaltyKicks.Add(new PenaltyKick
             {

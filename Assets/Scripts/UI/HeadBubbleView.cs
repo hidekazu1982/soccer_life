@@ -16,7 +16,9 @@ namespace SoccerClub.UI
         Lover,
         Spouse,
         /// <summary>居残り練習。</summary>
-        ExtraPractice
+        ExtraPractice,
+        /// <summary>コーチの特訓の提案（版 1.82）。</summary>
+        Training
     }
 
     /// <summary>
@@ -103,6 +105,7 @@ namespace SoccerClub.UI
                 case HeadBubbleKind.BestFriend: return new Color(0.55f, 0.35f, 0.80f, 1f);
                 case HeadBubbleKind.Lover: return new Color(0.93f, 0.35f, 0.55f, 1f);
                 case HeadBubbleKind.ExtraPractice: return new Color(0.10f, 0.58f, 0.62f, 1f);
+                case HeadBubbleKind.Training: return new Color(0.79f, 0.55f, 0.12f, 1f);
                 default: return new Color(0.82f, 0.18f, 0.32f, 1f);
             }
         }

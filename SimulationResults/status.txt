@@ -1,37 +1,19 @@
-done step=1.02 train=1.08 house=1.08 rival=1.35 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=1 336.3s
+done step=1.02 train=1.08 house=1.08 rival=1.35 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=1 312.9s
 シーズン 300 / 300  日数 109570
-リーグ優勝 112回（初優勝 1年目）  カップ優勝 78回
-最終 リーグLV 113  資金 6兆8540億6308万円  総年俸 436億7618万円
+リーグ優勝 113回（初優勝 1年目）  カップ優勝 93回
+最終 リーグLV 114  資金 7兆653億8322万円  総年俸 478億2618万円
+施設 スタジアム200 練習場124 トレーニング室124 クラブハウス124  フロント平均Lv 124.0
+csv: C:\project\soccer_life\SimulationResults\sim_20261202_111256_club0_seed1_support.csv
+done step=1.02 train=1.08 house=1.08 rival=1.35 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=2 305.4s
+シーズン 300 / 300  日数 109570
+リーグ優勝 121回（初優勝 5年目）  カップ優勝 90回
+最終 リーグLV 122  資金 7兆8463億9514万円  総年俸 480億3378万円
+施設 スタジアム200 練習場132 トレーニング室132 クラブハウス132  フロント平均Lv 132.0
+csv: C:\project\soccer_life\SimulationResults\sim_20261202_111801_club0_seed2_support.csv
+done step=1.02 train=1.08 house=1.08 rival=1.35 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=3 296.2s
+シーズン 300 / 300  日数 109570
+リーグ優勝 113回（初優勝 6年目）  カップ優勝 79回
+最終 リーグLV 113  資金 6兆8307億6445万円  総年俸 436億6545万円
 施設 スタジアム200 練習場123 トレーニング室123 クラブハウス123  フロント平均Lv 123.0
-csv: C:\project\soccer_life\SimulationResults\sim_20261201_191234_club0_seed1_support.csv
-done step=1.02 train=1.08 house=1.08 rival=1.35 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=2 322.2s
-シーズン 300 / 300  日数 109570
-リーグ優勝 119回（初優勝 7年目）  カップ優勝 83回
-最終 リーグLV 119  資金 7兆3626億2146万円  総年俸 439億5650万円
-施設 スタジアム200 練習場129 トレーニング室129 クラブハウス129  フロント平均Lv 129.0
-csv: C:\project\soccer_life\SimulationResults\sim_20261201_191757_club0_seed2_support.csv
-done step=1.02 train=1.08 house=1.08 rival=1.35 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=3 327.7s
-シーズン 300 / 300  日数 109570
-リーグ優勝 111回（初優勝 8年目）  カップ優勝 104回
-最終 リーグLV 112  資金 6兆1755億5642万円  総年俸 468億6747万円
-施設 スタジアム200 練習場122 トレーニング室122 クラブハウス122  フロント平均Lv 122.0
-csv: C:\project\soccer_life\SimulationResults\sim_20261201_192324_club0_seed3_support.csv
-done step=1.02 train=1.08 house=1.08 rival=1.45 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=1 321.4s
-シーズン 300 / 300  日数 109570
-リーグ優勝 98回（初優勝 1年目）  カップ優勝 76回
-最終 リーグLV 98  資金 4兆5095億3335万円  総年俸 395億5015万円
-施設 スタジアム200 練習場108 トレーニング室108 クラブハウス108  フロント平均Lv 108.0
-csv: C:\project\soccer_life\SimulationResults\sim_20261201_192846_club0_seed1_rival1.45_support.csv
-done step=1.02 train=1.08 house=1.08 rival=1.45 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=2 323.3s
-シーズン 300 / 300  日数 109570
-リーグ優勝 93回（初優勝 6年目）  カップ優勝 69回
-最終 リーグLV 93  資金 3兆8657億9273万円  総年俸 368億3201万円
-施設 スタジアム200 練習場103 トレーニング室103 クラブハウス103  フロント平均Lv 103.0
-csv: C:\project\soccer_life\SimulationResults\sim_20261201_193409_club0_seed2_rival1.45_support.csv
-done step=1.02 train=1.08 house=1.08 rival=1.45 base=1 relief=0.1 allow=10 support first=0.8 front=10 seed=3 323.7s
-シーズン 300 / 300  日数 109570
-リーグ優勝 95回（初優勝 9年目）  カップ優勝 70回
-最終 リーグLV 96  資金 4兆4458億1848万円  総年俸 363億734万円
-施設 スタジアム200 練習場106 トレーニング室106 クラブハウス106  フロント平均Lv 106.0
-csv: C:\project\soccer_life\SimulationResults\sim_20261201_193933_club0_seed3_rival1.45_support.csv
+csv: C:\project\soccer_life\SimulationResults\sim_20261202_112257_club0_seed3_support.csv
 all done

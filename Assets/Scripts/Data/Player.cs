@@ -126,6 +126,21 @@ namespace SoccerClub.Data
 
         public Suitability[] Suitabilities = new Suitability[13];
 
+        /// <summary>
+        /// 版 1.82：スキル 3 枠（SkillCatalog の id）。1 枠目は潜在スキルで、id から決まる（SkillCatalog.EnsureLatent）。
+        /// 潜在スキルは LatentRevealed になるまで「？？？」で、試合でも効かない。
+        /// </summary>
+        public string[] Skills = new string[SkillCatalog.SlotCount];
+
+        /// <summary>潜在スキルがコーチの特訓で目覚めたら true。</summary>
+        public bool LatentRevealed;
+
+        /// <summary>特訓の残り営業日。0 なら特訓していない。</summary>
+        public int TrainingDays;
+
+        /// <summary>特訓をしているコーチの id。</summary>
+        public string TrainingCoachId;
+
         public double Overall => Offense + Defense + StaminaMax;
 
         /// <summary>画面表示用。内部値を四捨五入して整数にする。</summary>

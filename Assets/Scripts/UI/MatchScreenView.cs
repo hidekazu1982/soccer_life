@@ -28,6 +28,16 @@ namespace SoccerClub.UI
             new Vector2(1269f, 635f)
         };
         const int ShooterSlot = 2;
+
+        /// <summary>
+        /// 版 1.83：攻撃側の index 番目（ボールを持った順）の位置。最後に持つ人（シュートを打つ人）が一番前（ShooterSlot）、
+        /// 最初の持ち主が一番後ろ。以前は最初の持ち主が一番前だった。
+        /// </summary>
+        static int AttackerSlot(int index, int count)
+        {
+            count = Mathf.Clamp(count, 1, 3);
+            return ShooterSlot - Mathf.Clamp(count - 1 - index, 0, ShooterSlot);
+        }
         const int FirstDefenderSlot = 3;
         const int GoalkeeperSlot = 5;
         const float FrameSize = 244f;
@@ -675,18 +685,19 @@ namespace SoccerClub.UI
         }
 
         /// <summary>
-        /// 攻撃側は Attackers[0] を 3、[1] を 2、[2] を 1 に。守備側は GK を 6、フィールドの守備者を 4、5 に置く。
+        /// 攻撃側はボールを持った順に後ろから並べ、最後の持ち主（シュートを打つ人）を 3 に置く（版 1.83）。守備側は GK を 6、フィールドの守備者を 4、5 に置く。
         /// 抽選に負けた選手も消さずに残す。攻撃側が負けたときは、ボールが次の選手の足元へ移る。
         /// </summary>
         void BuildCast(DuelEvent duel, float units)
         {
             _cast.Clear();
             var attackers = duel.Attackers ?? new Player[0];
+            int attackerCount = Mathf.Min(3, attackers.Length);
             for (int i = 0; i < attackers.Length && i < 3; i++)
             {
                 if (attackers[i] == null) continue;
                 var position = duel.AttackerSlots != null && i < duel.AttackerSlots.Length ? duel.AttackerSlots[i] : attackers[i].PreferredPosition;
-                AddFigure(duel, attackers[i], position, duel.AttackClub, ShooterSlot - i, true, i, units);
+                AddFigure(duel, attackers[i], position, duel.AttackClub, AttackerSlot(i, attackerCount), true, i, units);
             }
 
             var line = duel.DefenseLine ?? new Player[0];
@@ -785,8 +796,8 @@ namespace SoccerClub.UI
             }
 
             // 版 1.79：パスは弧を描いて受け手の足元へ。持ち主がドリブルで前に出たら、ボールもついていく。
-            Vector2 from = FeetBall(ShooterSlot - previous, attackLeft) + FeetShift(previous, attackLeft);
-            Vector2 to = FeetBall(ShooterSlot - holder, attackLeft) + FeetShift(holder, attackLeft);
+            Vector2 from = FeetBall(AttackerSlot(previous, attackerCount), attackLeft) + FeetShift(previous, attackLeft);
+            Vector2 to = FeetBall(AttackerSlot(holder, attackerCount), attackLeft) + FeetShift(holder, attackLeft);
             Vector2 feet = previous == holder ? to : Arc(from, to, Smooth(handOff), PassArc);
             float direction = attackLeft ? 1f : -1f;
             Vector2 center;
