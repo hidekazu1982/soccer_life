@@ -5,9 +5,10 @@ using SoccerClub.Core;
 namespace SoccerClub.Data
 {
     /// <summary>
-    /// 季節のイベント。その日の朝に、季節の背景の上で選手1〜2人が話す。お金と能力は変えない。
-    /// Resources/Master/Seasons.csv に日付・見出し・背景、SeasonTalk.csv に会話（1行＝1つの会話）を書く。
-    /// 会話の cast は solo（1人）/ pair（友達か親友の2人）/ couple（恋人か夫婦の2人）。
+    /// 季節のイベント（版 1.88 から親密度イベント）。その日の朝に、季節の背景の上で主役の選手2人が話し、2人の親密度が上がる。
+    /// Resources/Master/Seasons.csv に日付・見出し・背景・テーマ（theme）・親密度（affinity）、SeasonTalk.csv に会話（1行＝1つの会話）を書く。
+    /// 主役の組は GameSession が theme で選び、会話は ChooseScript でその組の関係に合う行から選ぶ。
+    /// 会話の cast は pair（恋人・夫婦でない2人）/ couple（恋人か夫婦の2人）。solo（1人）は版 1.88 で使わなくなった（パーティの古い処理だけが読む）。
     /// 台詞は line1 = A、line2 = B（solo は A）、line3 = A（空欄なら2つで終わる）。
     /// </summary>
     public static class SeasonalCatalog
@@ -22,7 +23,22 @@ namespace SoccerClub.Data
 
             /// <summary>Resources からの背景のパス。読めなければ会議室の背景を使う。</summary>
             public string Background;
+
+            /// <summary>主役の選び方。love / friend / team（ThemeLove など）。</summary>
+            public string Theme;
+
+            /// <summary>主役2人の親密度の上がり量。</summary>
+            public int Affinity;
         }
+
+        public const string ThemeLove = "love";
+        public const string ThemeFriend = "friend";
+        public const string ThemeTeam = "team";
+
+        /// <summary>どの季節でも使える組み込みの会話の season。</summary>
+        public const string AnySeason = "*";
+
+        const int DefaultAffinity = 8;
 
         public sealed class Script
         {
@@ -50,6 +66,16 @@ namespace SoccerClub.Data
         static readonly List<Season> _seasons = new List<Season>();
         static readonly List<Script> _scripts = new List<Script>();
         static bool _loaded;
+
+        /// <summary>Seasons.csv の季節（並び順）。</summary>
+        public static IReadOnlyList<Season> All
+        {
+            get
+            {
+                Ensure();
+                return _seasons;
+            }
+        }
 
         public static Season Find(string id)
         {
@@ -121,6 +147,42 @@ namespace SoccerClub.Data
             return false;
         }
 
+        /// <summary>
+        /// 主役の組（cast）に合う会話を1つ選ぶ。その季節の行を先に探し、無ければ組み込みの会話（season が *）から選ぶ。
+        /// cast.Stage が恋人・夫婦なら couple、それ以外は pair の行を使う。
+        /// </summary>
+        public static Script ChooseScript(Season season, Cast cast, Random random)
+        {
+            Ensure();
+            if (season == null || cast.A == null || cast.B == null) return null;
+            var script = PickFor(season.Id, cast, random);
+            return script ?? PickFor(AnySeason, cast, random);
+        }
+
+        static Script PickFor(string seasonId, Cast cast, Random random)
+        {
+            string type = cast.Stage == RelationStage.Lover || cast.Stage == RelationStage.Married ? "couple" : "pair";
+            var usable = new List<Script>();
+            int total = 0;
+            for (int i = 0; i < _scripts.Count; i++)
+            {
+                var s = _scripts[i];
+                if (s.SeasonId != seasonId || s.Cast != type || !Matches(s.Condition, cast)) continue;
+                usable.Add(s);
+                total += s.Weight;
+            }
+
+            if (total <= 0) return null;
+            int roll = random.Next(total);
+            for (int i = 0; i < usable.Count; i++)
+            {
+                roll -= usable[i].Weight;
+                if (roll < 0) return usable[i];
+            }
+
+            return usable[usable.Count - 1];
+        }
+
         static List<Cast> Candidates(Script s, List<Player> solos, List<Cast> pairs, List<Cast> couples)
         {
             var result = new List<Cast>();
@@ -157,6 +219,8 @@ namespace SoccerClub.Data
                 case "":
                 case "any": return true;
                 case "young": return a.Age <= 21 && (b == null || b.Age <= 21);
+                case "stranger": return b != null && c.Stage == RelationStage.None;
+                case "friend": return b != null && c.Stage == RelationStage.Friend;
                 case "veteran": return a.Phase == GrowthPhase.Veteran;
                 case "married": return c.Stage == RelationStage.Married || (b == null && a.Married);
                 case "lover": return c.Stage == RelationStage.Lover;
@@ -206,7 +270,7 @@ namespace SoccerClub.Data
             _seasons.Clear();
             _scripts.Clear();
 
-            // 列: id, month, day, banner, title, background
+            // 列: id, month, day, banner, title, background, theme, affinity
             var rows = MasterCsv.Rows("Seasons.csv");
             for (int i = 0; i < rows.Count; i++)
             {
@@ -227,7 +291,9 @@ namespace SoccerClub.Data
                     Day = day,
                     Banner = (row[3] ?? "").Trim(),
                     Title = (row[4] ?? "").Trim(),
-                    Background = row.Length > 5 ? (row[5] ?? "").Trim() : ""
+                    Background = row.Length > 5 ? (row[5] ?? "").Trim() : "",
+                    Theme = ParseTheme(row.Length > 6 ? row[6] : null),
+                    Affinity = ParseAffinity(row.Length > 7 ? row[7] : null)
                 });
             }
 
@@ -260,30 +326,40 @@ namespace SoccerClub.Data
                 });
             }
 
-            // 会話が1つも無い季節には、1人の会話を組み込みで足す（CSV が無くても止まらない）。
-            for (int i = 0; i < _seasons.Count; i++)
-            {
-                var s = _seasons[i];
-                bool has = false;
-                for (int j = 0; j < _scripts.Count; j++)
-                {
-                    if (_scripts[j].SeasonId == s.Id) has = true;
-                }
+            // 合う行が無い組のための組み込みの会話（CSV が無くても止まらない）。
+            AddBuiltIn("pair", "stranger", "{nameB}、ちょっといい？", "うん、どうしたの？", "前から、話してみたかったんだ。");
+            AddBuiltIn("pair", "friend", "今日、楽しかったね。", "うん。{nameA}と一緒だと、時間がたつのが早いよ。", "");
+            AddBuiltIn("pair", "best_friend", "やっぱり{nameB}といると落ち着くな。", "{meB}も。これからもよろしくね。", "");
+            AddBuiltIn("pair", "any", "今日はありがとう。", "こちらこそ。また話そうね。", "");
+            AddBuiltIn("couple", "any", "今日はずっと一緒にいられたね。", "うん。……また来年も、二人で。", "");
+        }
 
-                if (has) continue;
-                string title = string.IsNullOrEmpty(s.Title) ? "今日" : s.Title;
-                _scripts.Add(new Script
-                {
-                    Index = _scripts.Count,
-                    SeasonId = s.Id,
-                    Cast = "solo",
-                    Condition = "any",
-                    Weight = 1,
-                    Line1 = "今日は" + title + "ですね！",
-                    Line2 = "{meA}も楽しみにしていました。",
-                    Line3 = ""
-                });
-            }
+        static void AddBuiltIn(string cast, string condition, string line1, string line2, string line3)
+        {
+            _scripts.Add(new Script
+            {
+                Index = _scripts.Count,
+                SeasonId = AnySeason,
+                Cast = cast,
+                Condition = condition,
+                Weight = 1,
+                Line1 = line1,
+                Line2 = line2,
+                Line3 = line3
+            });
+        }
+
+        static string ParseTheme(string text)
+        {
+            string theme = (text ?? "").Trim().ToLowerInvariant();
+            return theme == ThemeLove || theme == ThemeTeam ? theme : ThemeFriend;
+        }
+
+        static int ParseAffinity(string text)
+        {
+            int value;
+            if (!int.TryParse((text ?? "").Trim(), out value)) return DefaultAffinity;
+            return Math.Max(0, Math.Min(100, value));
         }
     }
 }

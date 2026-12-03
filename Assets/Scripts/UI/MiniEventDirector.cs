@@ -48,6 +48,9 @@ namespace SoccerClub.UI
             /// <summary>関係イベント。最後の吹き出しが出たら A と B の段階を Next に進める。</summary>
             public bool Relation;
             public RelationStage Next;
+
+            /// <summary>立ち絵の画面の背景（Resources のパス）。空ならメイン画面の上に重ねる（版 1.90、日常イベント）。</summary>
+            public string Background;
             public readonly string[] Id = new string[MaxBeats];
             public readonly string[] Name = new string[MaxBeats];
             public readonly string[] Line = new string[MaxBeats];
@@ -60,6 +63,7 @@ namespace SoccerClub.UI
                 BeatCount = 0;
                 Relation = false;
                 Next = RelationStage.None;
+                Background = null;
                 for (int i = 0; i < MaxBeats; i++)
                 {
                     Id[i] = null;
@@ -93,6 +97,7 @@ namespace SoccerClub.UI
         float _friendCheck;
         bool _talkFriend;
         RelationStage _talkNext;
+        string _talkBackground;
         bool _friendDone;
         string _friendA;
         string _friendB;
@@ -140,6 +145,9 @@ namespace SoccerClub.UI
             public string RightLine;
             public string Result;
             public int Beat;
+
+            /// <summary>全画面の背景（Resources のパス）。空ならメイン画面の上に重ねる。</summary>
+            public string Background;
         }
 
         readonly SpotlightCue _spotlight = new SpotlightCue();
@@ -157,6 +165,7 @@ namespace SoccerClub.UI
                 _spotlight.RightLine = _beatLine[1];
                 _spotlight.Result = _beatCount > 2 ? _beatLine[2] : null;
                 _spotlight.Beat = _beat;
+                _spotlight.Background = _talkBackground;
                 return _spotlight;
             }
         }
@@ -226,6 +235,7 @@ namespace SoccerClub.UI
             if (AutoPlayPending && canShow && !Active && !_gathering)
             {
                 if (ExtraPracticeWaiting(session)) PlayExtraPractice(session, crowd);
+                else if (DailyTalkWaiting(session)) PlayDailyTalk(session, crowd);
                 else if (session.PendingRelation != null) PlayPendingRelation(session, crowd);
             }
 
@@ -347,6 +357,7 @@ namespace SoccerClub.UI
             ReleaseExcept(crowd, _play, _next);
             _play.Clear();
             _talkFriend = false;
+            _talkBackground = null;
             _speakerId = null;
             _speakerName = null;
             _line = null;
@@ -451,6 +462,7 @@ namespace SoccerClub.UI
             _beatCount = _play.BeatCount;
             _talkFriend = _play.Relation;
             _talkNext = _play.Next;
+            _talkBackground = _play.Background;
             _friendDone = false;
             _friendA = _play.A;
             _friendB = _play.B;
@@ -493,7 +505,18 @@ namespace SoccerClub.UI
             GUI.Label(new Rect(left + MessageX, top + bubbleTop + (MessageY - BubbleY), MessageWidth, MessageHeight), _line, _messageStyle);
         }
 
+        /// <summary>
+        /// 版 1.89：喋るだけのミニイベント（誕生日・ゴール・生活・出場・パーソナル・雑談など）は廃止した。
+        /// ここでは関係イベントのアイコンを出す抽選（TryRelation）だけ行い、普通の話は始めない（常に false）。
+        /// 選手同士の日常の会話は、日常の親密度イベント（PlayDailyTalk）で見せる。下の TryStartOld 以降は使っていない（動作確認後に消す）。
+        /// </summary>
         bool TryStart(GameSession session, GroundCrowd crowd)
+        {
+            TryRelation(session, crowd);
+            return false;
+        }
+
+        bool TryStartOld(GameSession session, GroundCrowd crowd)
         {
             var today = session.Time.CurrentDate.Date;
             if (TryPairBirthday(session, today, crowd)) return true;
@@ -800,6 +823,86 @@ namespace SoccerClub.UI
             if (!BeginRelation(_crowd, a.Id, NameOf(a, null), lineA, b.Id, NameOf(b, null), lineB, result, RelationStage.None))
                 return false;
             _seen.Add(ExtraPracticeKey(info));
+            return true;
+        }
+
+        /// <summary>
+        /// 日常の親密度イベント（版 1.89）の吹き出しアイコンを出すか（今日の日常イベントがあり、まだ見せていない）。
+        /// その場で始めず、アイコンのタップ（PlayDailyTalk）で始める。タップしなくても親密度は日の締めで上がる。
+        /// </summary>
+        public bool DailyTalkOffered(GameSession session)
+        {
+            return session != null && DailyTalkWaiting(session);
+        }
+
+        /// <summary>日常イベントのアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
+        public bool PlayDailyTalk(GameSession session, GroundCrowd crowd)
+        {
+            if (session == null || crowd == null || !DailyTalkWaiting(session)) return false;
+            if (Active && _talkFriend) return false;
+            ReleaseCues(crowd);
+            End();
+            _crowd = crowd;
+            crowd.CopyVisibleIds(_visible);
+            _fill = _play;
+            _play.Clear();
+            bool begun = TryDailyTalk(session);
+            _fill = null;
+            if (!begun || !_play.Armed)
+            {
+                _play.Clear();
+                return false;
+            }
+
+            _gathering = true;
+            _gatherTime = 0f;
+            _meetPause = -1f;
+            _nextAttempted = false;
+            _idle = 0f;
+            _retry = 0f;
+            return true;
+        }
+
+        /// <summary>今日の日常イベントがあり、まだ見せていない（日の締めの前）。</summary>
+        bool DailyTalkWaiting(GameSession session)
+        {
+            var info = session.TodayDailyTalk;
+            return info != null && !info.Applied && !_seen.Contains(DailyTalkKey(info));
+        }
+
+        static string DailyTalkKey(GameSession.DailyTalkInfo info)
+        {
+            return PairKey(info.PlayerIdA, info.PlayerIdB, "daily_talk", info.Date);
+        }
+
+        /// <summary>
+        /// 日常の親密度イベント。2人が画面に映っていれば、関係イベントと同じ立ち絵の画面（mini_event_sp）で見せる。
+        /// 親密度は日の締めで反映する。台詞は Resources/Master/DailyTalk.csv。
+        /// </summary>
+        bool TryDailyTalk(GameSession session)
+        {
+            if (_visible.Count < 2 || !DailyTalkWaiting(session)) return false;
+            if ((_fill != _play && _play.Relation) || (_fill != _next && _next.Relation)) return false;
+            var info = session.TodayDailyTalk;
+            if (!_visible.Contains(info.PlayerIdA) || !_visible.Contains(info.PlayerIdB)) return false;
+            if (!Free(info.PlayerIdA) || !Free(info.PlayerIdB)) return false;
+            Player a;
+            Player b;
+            StaffMember unused;
+            if (!session.TryClubPerson(info.PlayerIdA, out a, out unused) || a == null) return false;
+            if (!session.TryClubPerson(info.PlayerIdB, out b, out unused) || b == null) return false;
+
+            string lineA;
+            string lineB;
+            string result;
+            string background;
+            var stage = session.Relations.StageBetween(a.Id, b.Id);
+            if (!DailyTalkCatalog.TryPick(stage, info.Trigger, a, b, n => UnityEngine.Random.Range(0, n), out lineA, out lineB, out result, out background))
+                return false;
+            if (!BeginRelation(_crowd, a.Id, NameOf(a, null), lineA, b.Id, NameOf(b, null), lineB, result, RelationStage.None))
+                return false;
+            _fill.Background = background;
+            _seen.Add(DailyTalkKey(info));
             return true;
         }
 
@@ -1116,6 +1219,7 @@ namespace SoccerClub.UI
             _beat = 0;
             _beatCount = 0;
             _talkFriend = false;
+            _talkBackground = null;
             _friendDone = false;
             _friendA = null;
             _friendB = null;

@@ -1,0 +1,36 @@
+﻿# 日常の親密度イベントの台詞（版 1.89）。週に2日、ランダムな2人に起きる。1行=1パターン。Aが話しかけ、Bが答える。3つ目の吹き出しが result（空欄なら「AとBの距離が、少し縮まった。」）。
+# stage: 2人の今の関係。any（どれでも）/ stranger（まだ友達でない）/ friend（友達）/ best_friend（親友）/ partner（恋人か夫婦）
+# condition: RelationEvents.csv と同じ（any / food / hobby / hobby_movie / country / movie / birth_month / position / age_close / veteran / young / fallback）
+# weight: 選ばれやすさ（1が標準。0で無効）
+# 使える差し込み: {nameA} {nameB} {meA} {meB}（一人称）{food} {hobby} {country} {activity} {movie} {month}（Aの値）
+# background: 背景（Resources からのパス、拡張子なし。例 Daily/bg_daily_lunch）。空欄ならメイン画面の上で話す。背景があると全画面で見せる（版 1.90）
+# trigger: きっかけ（版 1.91）。空欄（none）＝ランダムな2人の雑談 / assist＝A のアシストで B がゴール / rating＝試合で評価が一番だった B を A がたたえる / loss＝負けた翌日に A が B を励ます
+# 台詞の中では半角カンマを使わない（読点「、」を使う）
+stage,condition,weight,line_a,line_b,result,background,trigger
+stranger,any,2,お昼、一緒に食べてもいい？,もちろん。{nameA}とはあまり話したことなかったね。,{nameA}と{nameB}が、一緒にお昼を食べた。,Daily/bg_daily_lunch,
+stranger,any,1,帰り道、同じ方向だったんだね。,本当だ。……よかったら駅まで一緒に行こう。,{nameA}と{nameB}が、並んで帰った。,Daily/bg_daily_way_home,
+stranger,any,1,さっきのパス、ありがとう。合わせやすかった。,{meB}も。{nameA}の動き、見てて分かりやすいんだ。,,Daily/bg_daily_bench,
+stranger,food,2,それ、{food}？　{meA}もそれ大好きなんだ！,え、本当？　おいしいよね！,好物の話で、{nameA}と{nameB}が盛り上がった。,Daily/bg_daily_lunch,
+stranger,hobby,1,もしかして、{hobby}が趣味？,そうだけど……もしかして{nameA}も？,,,
+stranger,position,1,同じポジションだし、今度動き方を教えてよ。,{meB}でよければ。おたがい学べるところがありそう。,,Daily/bg_daily_bench,
+stranger,young,1,寮のごはん、もう慣れた？,まだかな……。でも{nameA}がいてくれて心強いよ。,,Daily/bg_daily_lunch,
+stranger,veteran,1,最近、ひざがきしむんだよね……。,分かる。おたがい、体は大事にしよう。,,Daily/bg_daily_bench,
+friend,any,2,今日の練習、きつかったね。,ほんとに。でも{nameA}と一緒だと、なんとか乗り切れるよ。,,Daily/bg_daily_bench,
+friend,any,1,休みの日、何してるの？,だいたい寝てる。……今度、どこか出かけない？,,Daily/bg_daily_way_home,
+friend,food,1,今日のお昼、{food}にしない？,賛成！　{nameA}とはやっぱり好みが合うね。,,Daily/bg_daily_lunch,
+friend,movie,1,{movie}映画の新作、もう観た？,まだ！　次のオフに一緒に行こう。,,,
+friend,country,1,いつか{country}で{activity}してみたいんだ。,いいね。そのときは{meB}も連れてって。,,,
+best_friend,any,2,なんか、{nameB}といるとほっとするんだよね。,{meB}も。言わなくても分かってくれるから。,,,
+best_friend,any,1,次の試合、絶対勝とうね。,当たり前でしょ。{nameA}の分まで走るよ。,,Daily/bg_daily_bench,
+partner,any,2,今日、帰りにごはん食べていかない？,うん。{nameA}が好きな店にしよう。,,Daily/bg_daily_way_home,
+partner,any,1,最近、疲れてない？,ちょっとだけ。……でも、{nameA}の顔を見たら元気出た。,,Daily/bg_daily_way_home,
+partner,food,1,今夜は{food}にしようか。,やった。二人の好物だもんね。,,,
+any,fallback,1,{nameB}、ちょっと話さない？,いいよ。どうしたの？,,,
+any,any,2,ナイスゴール！　あそこに走ってくれると思ってた。,{nameA}のパスがよかったからだよ。次も頼むね。,{nameA}のパスで{nameB}がゴール。2人の息が合ってきた！,Daily/bg_daily_bench,assist
+any,any,1,あのパス、通ると思った？,{nameA}なら出してくれるって信じてた。,{nameA}と{nameB}のホットラインが生まれそうだ。,Daily/bg_daily_bench,assist
+partner,any,1,さっきのゴール、かっこよかったよ。,{nameA}のパスのおかげ。……ありがとう。,{nameA}のパスで{nameB}がゴール。2人の息はぴったりだ。,Daily/bg_daily_bench,assist
+any,any,2,今日の{nameB}、すごかったね。あの動きで助かったよ。,ほんと？　{nameA}にそう言われると、うれしいな。,{nameB}の活躍を、{nameA}が自分のことのように喜んでいる。,Daily/bg_daily_bench,rating
+any,any,1,今日のいちばんは、まちがいなく{nameB}だね。,やめてよ、照れるって。……でも、ありがとう。,{nameB}の活躍を、{nameA}がたたえた。,Daily/bg_daily_bench,rating
+any,any,2,昨日の試合、気にしてる？,……ちょっとね。もっとやれた気がして。,{nameA}の言葉で、{nameB}の顔が少し明るくなった。,Daily/bg_daily_way_home,loss
+any,any,1,切りかえていこう。次は勝とう。,うん。{nameA}がいてくれて助かるよ。,{nameA}に励まされて、{nameB}は前を向いた。,Daily/bg_daily_way_home,loss
+partner,any,1,昨日のこと、ずっと考えてたでしょ。,……バレてた？　でも、話したら楽になった。,{nameA}がそばにいて、{nameB}は少し元気になった。,Daily/bg_daily_way_home,loss

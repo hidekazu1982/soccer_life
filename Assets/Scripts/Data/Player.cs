@@ -141,6 +141,15 @@ namespace SoccerClub.Data
         /// <summary>特訓をしているコーチの id。</summary>
         public string TrainingCoachId;
 
+        /// <summary>
+        /// 版 1.86：顔のパーツ（FaceCatalog の番号）。FaceHead が 0 なら古いセーブの選手で、今までの顔のまま（髪型は id から決まる）。
+        /// FaceEyes 0 は今の目（男女別）、FaceBrows 0 は眉なし、FaceMouth 0 は今の口。
+        /// </summary>
+        public int FaceHead;
+        public int FaceEyes;
+        public int FaceBrows;
+        public int FaceMouth;
+
         public double Overall => Offense + Defense + StaminaMax;
 
         /// <summary>画面表示用。内部値を四捨五入して整数にする。</summary>

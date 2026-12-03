@@ -159,8 +159,13 @@ namespace SoccerClub.UI
         {
             int index;
             var script = SeasonalScript(story, out index);
-            return SeasonalTimeline(script != null ? script.LineCount : 2);
+            var marks = SeasonalTimeline(script != null ? script.LineCount : 2);
+            marks.End = marks.ResultEnd + SeasonalResultSeconds + 0.4f;
+            return marks;
         }
+
+        /// <summary>季節のイベントで、会話のあとに親密度の結果を出す秒数（版 1.88）。</summary>
+        const float SeasonalResultSeconds = 4.0f;
 
         /// <summary>季節のパーティの区切り。会話は季節イベントと同じで、そのあと結果を出して End。</summary>
         public static Marks PartyTimeline(ClubStory story)
@@ -271,7 +276,7 @@ namespace SoccerClub.UI
         {
             int season;
             var script = SeasonalScript(story, out season);
-            return SeasonalTimeline(script != null ? script.LineCount : 2).End;
+            return SeasonalTimeline(script != null ? script.LineCount : 2).ResultEnd + SeasonalResultSeconds + 0.4f;
         }
 
         /// <summary>WindowKey「季節の id|会話の番号|B の id」から会話を引く。</summary>
@@ -282,7 +287,7 @@ namespace SoccerClub.UI
             var parts = story.WindowKey.Split('|');
             if (parts.Length < 2 || !int.TryParse(parts[1], out index)) return null;
             var script = SeasonalCatalog.ScriptAt(index);
-            return script != null && script.SeasonId == parts[0] ? script : null;
+            return script != null && (script.SeasonId == parts[0] || script.SeasonId == SeasonalCatalog.AnySeason) ? script : null;
         }
 
         static string SeasonalSeasonId(ClubStory story)
@@ -948,6 +953,9 @@ namespace SoccerClub.UI
                 DrawBubble(solo ? LeftBubble : RightBubble, PlayerDepartment, solo ? nameA : nameB, lines[1]);
             else if (lines.Length > 2 && time >= marks.GmGreetEnd && time < marks.ResultEnd)
                 DrawBubble(LeftBubble, PlayerDepartment, nameA, lines[2]);
+            string result = story.Pages != null && story.Pages.Length > 1 ? story.Pages[1] : null;
+            if (!string.IsNullOrEmpty(result) && time >= marks.ResultEnd)
+                DrawBubble(LeftBubble, "結果", season != null && !string.IsNullOrEmpty(season.Title) ? season.Title : "季節のイベント", result);
             if (season != null && !string.IsNullOrEmpty(season.Banner))
                 DrawBanner(season.Banner);
         }

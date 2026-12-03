@@ -26,9 +26,9 @@ namespace SoccerClub.Core
         StaffChange,
         /// <summary>契約満了。GM が会議室に選手を呼んで伝える（MeetingRoomView）。</summary>
         ContractExpiry,
-        /// <summary>季節のイベント（Seasons.csv）。秘書と選手1人が会議室で話す。WindowKey に季節の id。</summary>
+        /// <summary>季節のイベント（Seasons.csv）。主役の選手2人が季節の背景で話し、親密度が上がる。WindowKey に季節の id。</summary>
         Seasonal,
-        /// <summary>季節のパーティ（Parties.csv）。Step 0 で招待を選び、Step 1 でパーティの場面。</summary>
+        /// <summary>季節のパーティ（Parties.csv）。版 1.88 で廃止（開かない）。値はセーブ互換のために残す。</summary>
         Party
     }
 
@@ -179,9 +179,7 @@ namespace SoccerClub.Core
                 return true;
             }
 
-            if (TryOpenParty(today))
-                return true;
-
+            // 季節のパーティ（TryOpenParty）は版 1.88 で廃止。お花見・バーベキュー・ハロウィン・クリスマスは季節のイベントになった。
             if (TryOpenSeasonal(today))
                 return true;
 
@@ -796,73 +794,7 @@ namespace SoccerClub.Core
             return true;
         }
 
-        /// <summary>
-        /// 季節のイベント。その日が Seasons.csv の日付で、所属選手がいれば開く。
-        /// 会話（SeasonTalk.csv）と出る選手は、年と季節から作った乱数で決める（ゲームの乱数の並びを変えない）。
-        /// WindowKey は「季節の id|会話の番号|B の id」、PlayerId は A。
-        /// </summary>
-        bool TryOpenSeasonal(DateTime today)
-        {
-            var season = SeasonalCatalog.On(today);
-            if (season == null || PlayerClub == null || PlayerClub.Squad == null) return false;
-            string key = today.Year.ToString(CultureInfo.InvariantCulture) + ":" + season.Id;
-            if (_seasonalKey == key) return false;
-            _seasonalKey = key;
-
-            var solos = new List<Player>();
-            var members = new Dictionary<string, Player>();
-            for (int i = 0; i < PlayerClub.Squad.Count; i++)
-            {
-                var p = PlayerClub.Squad[i];
-                if (p == null || string.IsNullOrEmpty(p.Id)) continue;
-                solos.Add(p);
-                members[p.Id] = p;
-            }
-
-            if (solos.Count == 0) return false;
-            solos.Sort((x, y) => string.CompareOrdinal(x.Id, y.Id));
-            var pairs = new List<SeasonalCatalog.Cast>();
-            var couples = new List<SeasonalCatalog.Cast>();
-            var relations = _relations.All;
-            for (int i = 0; i < relations.Count; i++)
-            {
-                var rel = relations[i];
-                Player a;
-                Player b;
-                if (!members.TryGetValue(rel.PlayerIdA, out a) || !members.TryGetValue(rel.PlayerIdB, out b)) continue;
-                var cast = new SeasonalCatalog.Cast { A = a, B = b, Stage = rel.Stage };
-                if (RelationshipService.IsPartner(rel.Stage)) couples.Add(cast);
-                else if (rel.Stage == RelationStage.Friend || rel.Stage == RelationStage.BestFriend) pairs.Add(cast);
-            }
-
-            int seed = today.Year * 397;
-            for (int i = 0; i < season.Id.Length; i++)
-                seed = unchecked(seed * 31 + season.Id[i]);
-            var random = new Random(seed & int.MaxValue);
-            SeasonalCatalog.Script script;
-            SeasonalCatalog.Cast chosen;
-            if (!SeasonalCatalog.TryChoose(season, solos, pairs, couples, random, out script, out chosen)) return false;
-
-            // 左右はランダムに入れ替える（会話の A が毎回同じ側の人にならないように）。
-            if (chosen.B != null && random.Next(2) == 0)
-            {
-                var swap = chosen.A;
-                chosen.A = chosen.B;
-                chosen.B = swap;
-            }
-
-            var story = new ClubStory
-            {
-                Kind = ClubStoryKind.Seasonal,
-                PlayerId = chosen.A.Id,
-                WindowKey = season.Id + "|" + script.Index.ToString(CultureInfo.InvariantCulture) + "|" + (chosen.B != null ? chosen.B.Id : "")
-            };
-            story.Titles[0] = string.IsNullOrEmpty(season.Title) ? "季節のイベント" : season.Title;
-            story.Pages[0] = story.Titles[0];
-            ShowStoryStep(story);
-            _story = story;
-            return true;
-        }
+        // 季節のイベント（TryOpenSeasonal）は GameSession.Seasonal.cs。
 
         ClubStory MakeRenewal(string body)
         {
@@ -1211,6 +1143,17 @@ namespace SoccerClub.Core
             bestDays = days;
         }
 
+        /// <summary>
+        /// 交代の候補の性別。名前を前もって決めている（_staffOfferName）ときは、その名前に合う性別にする
+        /// （名前は "offer-…" の id、人物は "chg-…" の id で決めているため、id の性別だと男性の名前の女性ができることがある）。
+        /// </summary>
+        Gender OfferStaffGender(string id)
+        {
+            var gender = PlayerTraits.GenderForId(id);
+            if (string.IsNullOrEmpty(_staffOfferName) || NameCatalog.Fits(_staffOfferName, gender)) return gender;
+            return gender == Gender.Male ? Gender.Female : Gender.Male;
+        }
+
         StaffMember CreateOfferStaff(Club club, TeamStaffRole role, DateTime today)
         {
             int level = _staffOfferLevel;
@@ -1221,7 +1164,7 @@ namespace SoccerClub.Core
             {
                 Id = id,
                 Name = string.IsNullOrEmpty(_staffOfferName) ? NameCatalog.ForId(id) : _staffOfferName,
-                Gender = PlayerTraits.GenderForId(id),
+                Gender = OfferStaffGender(id),
                 Age = 26 + _random.Next(39),
                 Level = level,
                 IsFrontOffice = false,

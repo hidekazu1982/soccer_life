@@ -350,6 +350,8 @@ namespace SoccerClub.World
             FillSuitabilities(player, position, random);
             // 版 1.71：タイプを決め、攻撃をシュート・ドリブル・パスに分ける（id から決めるので乱数の並びは変わらない）。
             PlayerTypeCatalog.Assign(player);
+            // 版 1.86：顔のパーツを決める（性別に合う髪型など。id から決めるので乱数の並びは変わらない）。
+            FaceCatalog.Assign(player);
             return player;
         }
 

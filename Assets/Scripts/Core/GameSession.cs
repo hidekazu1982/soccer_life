@@ -236,6 +236,32 @@ namespace SoccerClub.Core
             return CompleteRelationEvent(pick.Rel.PlayerIdA, pick.Rel.PlayerIdB, pick.Next);
         }
 
+        /// <summary>版 1.86：id の選手（所属・アカデミー・無所属）。いなければ null。顔の絵を作るときに使う。</summary>
+        public Player PlayerById(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            for (int c = 0; c < Clubs.Count; c++)
+            {
+                var club = Clubs[c];
+                if (club == null) continue;
+                var hit = FindIn(club.Squad, id) ?? FindIn(club.Academy, id);
+                if (hit != null) return hit;
+            }
+
+            return FindIn(_freeAgents, id);
+        }
+
+        static Player FindIn(List<Player> list, string id)
+        {
+            if (list == null) return null;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] != null && list[i].Id == id) return list[i];
+            }
+
+            return null;
+        }
+
         /// <summary>全クラブの所属・アカデミーと無所属の選手。</summary>
         public List<Player> AllPlayers()
         {
@@ -681,6 +707,7 @@ namespace SoccerClub.Core
 
             FinishGrowth();
             ApplyExtraPractice();
+            ApplyDailyTalk();
             EnsureContracts();
             var fixtures = Calendar.PlayDate(Time.CurrentDate);
             ApplyMatchConsequences(fixtures);
@@ -1306,6 +1333,7 @@ namespace SoccerClub.Core
                 CountAppearances(fixture.Away, result.AwayAppeared, fixture.Date);
                 NoteGoals(result, fixture.Date);
                 NoteSeasonRatings(fixture);
+                NoteDailyTriggers(fixture);
                 fixture.ConsequencesApplied = true;
             }
         }
@@ -1886,6 +1914,11 @@ namespace SoccerClub.Core
             player.Married = false;
             player.Children = 0;
             player.ContractSalary = 0;
+            // 版 1.86：別人なので、新しい顔にする。
+            player.FaceHead = fresh.FaceHead;
+            player.FaceEyes = fresh.FaceEyes;
+            player.FaceBrows = fresh.FaceBrows;
+            player.FaceMouth = fresh.FaceMouth;
         }
 
         /// <summary>

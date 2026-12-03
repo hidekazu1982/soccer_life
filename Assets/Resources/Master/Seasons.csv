@@ -1,10 +1,16 @@
-﻿# 季節のイベントの日付。その日の朝に、季節の背景の上で選手1〜2人が話す（1年に1回ずつ）。会話は SeasonTalk.csv。
+﻿# 季節のイベント（親密度イベント）。その日の朝、季節の背景の上で自クラブの選手2人（主役の1組）が話し、2人の親密度が上がる（1年に1回ずつ）。会話は SeasonTalk.csv。
 # id: 会話の season 列に使う名前（半角英数）/ month・day: 日付（1月1日は新年あいさつなので使えない）
 # banner: 上に大きく出す文字（空欄なら出さない）/ title: 見出し
 # background: 背景画像の Resources からのパス（拡張子なし。1920×1080）。画像が無ければ会議室の背景を使う
-id,month,day,banner,title,background
-setsubun,2,3,鬼は外！,節分,Seasonal/bg_setsubun
-valentine,2,14,ハッピーバレンタイン,バレンタインデー,Seasonal/bg_valentine
-tanabata,7,7,七夕,七夕,Seasonal/bg_tanabata
-summer,8,15,夏祭り,夏祭り,Seasonal/bg_summer
-newyearseve,12,31,大みそか,大みそか,Seasonal/bg_newyearseve
+# theme: 主役の選び方。love＝異性の友達→恋人・恋人→夫婦の手前の組 / friend＝まだ友達でない組・同性の友達→親友の手前の組 / team＝まだ友達でない組
+# affinity: 主役2人の親密度の上がり量
+id,month,day,banner,title,background,theme,affinity
+setsubun,2,3,鬼は外！,節分,Seasonal/bg_setsubun,team,8
+valentine,2,14,ハッピーバレンタイン,バレンタインデー,Seasonal/bg_valentine,love,12
+hanami,4,5,お花見,お花見,Seasonal/bg_hanami,friend,8
+tanabata,7,7,七夕,七夕,Seasonal/bg_tanabata,love,12
+summer,8,15,夏祭り,夏祭り,Seasonal/bg_summer,friend,8
+bbq,8,28,バーベキュー,バーベキュー,Seasonal/bg_bbq,friend,8
+halloween,10,31,ハッピーハロウィン,ハロウィン,Seasonal/bg_halloween,friend,8
+christmas,12,24,メリークリスマス,クリスマスイブ,Seasonal/bg_christmas,love,12
+newyearseve,12,31,大みそか,大みそか,Seasonal/bg_newyearseve,team,8

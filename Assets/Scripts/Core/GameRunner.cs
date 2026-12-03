@@ -313,6 +313,8 @@ namespace SoccerClub.Core
             EnsureWorldUi();
             if (Session != null) Session.StateChanged -= OnSessionChanged;
             Session = session;
+            // 版 1.86：アバターを作るとき、選手の顔のパーツを id から引けるようにする。
+            AvatarLibrary.FaceLookup = id => Session != null ? Session.PlayerById(id) : null;
             CloseSupport();
             CloseSponsorOffer();
             _growthLog.Clear();
@@ -1532,13 +1534,13 @@ namespace SoccerClub.Core
             _debugMenu.Add("スキル", "コーチの特訓の提案", skill, DebugOpenTraining);
             _debugMenu.Add("スキル", "潜在スキルの目覚め", skill, () => Session != null && Session.DebugAwakenOne());
 
-            // パーティは Parties.csv に並んでいる分だけ出す（行を足せばメニューにも増える）。
-            var party = new Color(0.70f, 0.30f, 0.42f, 1f);
-            var parties = SoccerClub.Data.PartyCatalog.All;
-            for (int i = 0; i < parties.Count; i++)
+            // 季節のイベントは Seasons.csv に並んでいる分だけ出す（行を足せばメニューにも増える）。パーティは版 1.88 で廃止。
+            var seasonal = new Color(0.70f, 0.30f, 0.42f, 1f);
+            var seasons = SoccerClub.Data.SeasonalCatalog.All;
+            for (int i = 0; i < seasons.Count; i++)
             {
-                string id = parties[i].Id;
-                _debugMenu.Add("パーティ", parties[i].Title, party, () => DebugOpenParty(id));
+                string id = seasons[i].Id;
+                _debugMenu.Add("季節", seasons[i].Title, seasonal, () => DebugOpenSeasonal(id));
             }
         }
 
@@ -1571,9 +1573,9 @@ namespace SoccerClub.Core
             return true;
         }
 
-        bool DebugOpenParty(string partyId)
+        bool DebugOpenSeasonal(string seasonId)
         {
-            if (!Session.DebugOpenParty(partyId)) return false;
+            if (!Session.DebugOpenSeasonal(seasonId)) return false;
             if (_crowd != null) _crowd.ClearSelection();
             OpenStoryPhase();
             return true;
@@ -2546,6 +2548,18 @@ namespace SoccerClub.Core
                 {
                     _crowd.ClearSelection();
                     if (!_miniEvents.PlayExtraPractice(Session, _crowd))
+                        _status = "2人がそろっていません。少し待ってから、もう一度タップしてください。";
+                }
+            }
+
+            // 版 1.89：日常の親密度イベント。その日のうちだけ出す。タップしなくても親密度は日の締めで上がる。
+            var daily = Session.TodayDailyTalk;
+            if (!opened && castShown && daily != null && _miniEvents.DailyTalkOffered(Session))
+            {
+                if (DrawHeadBubble(daily.PlayerIdA, HeadBubbleKind.DailyTalk, now, index++))
+                {
+                    _crowd.ClearSelection();
+                    if (!_miniEvents.PlayDailyTalk(Session, _crowd))
                         _status = "2人がそろっていません。少し待ってから、もう一度タップしてください。";
                 }
             }

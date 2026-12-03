@@ -51,6 +51,15 @@ namespace SoccerClub.UI
         public const int WalkFrames = 6;
         const int MaxHeads = 99;
 
+        /// <summary>
+        /// 版 1.86：顔のパーツを持たない人（古いセーブの選手、スタッフ、フロント）は、今までどおり最初の 11 種の髪型から id で選ぶ。
+        /// 髪型の部品を増やしても、この人たちの髪型が変わらないようにするため。
+        /// </summary>
+        const int LegacyHeadCount = 11;
+
+        /// <summary>版 1.86：id から選手を引く（顔のパーツ Player.FaceHead などを読む）。GameRunner がセッションを付けたときに入れる。</summary>
+        public static Func<string, Player> FaceLookup;
+
         const string Folder = "Character3/";
 
         /// <summary>肌の色。skin_color の部品（頭と体）を塗る。ID から 1 色に決まる。</summary>
@@ -118,6 +127,8 @@ namespace SoccerClub.UI
         Pose _suitStand;
         Pose[] _suitFront = new Pose[0];
         Pose[] _suitSide = new Pose[0];
+        // 版 1.86：FaceParts.csv の目・眉・口（部品名 → 部品）。
+        readonly Dictionary<string, Part> _faceParts = new Dictionary<string, Part>();
 
         readonly Dictionary<int, Scaled> _scaled = new Dictionary<int, Scaled>();
         int _displayWidth;
@@ -136,6 +147,7 @@ namespace SoccerClub.UI
             _eyesFemale = layout.ContainsKey("eyes_woman") ? LoadPart(layout, "eyes_woman", false) : null;
             _mouthTalkMale = layout.ContainsKey("mouth_talk_men") ? LoadPart(layout, "mouth_talk_men", false) : null;
             _mouthTalkFemale = layout.ContainsKey("mouth_talk_woman") ? LoadPart(layout, "mouth_talk_woman", false) : null;
+            LoadFaceParts(layout);
             _stand = LoadPose(layout, "stand");
             _front = LoadSeries(layout, "front_");
             _side = LoadSeries(layout, "side_");
@@ -198,11 +210,82 @@ namespace SoccerClub.UI
             return NaturalHairColors[Hash(id + "#hair") % NaturalHairColors.Length];
         }
 
-        /// <summary>髪型の番号（0 から）。スパイクの色とは別の種で選ぶので、両者は連動しない。</summary>
+        /// <summary>
+        /// 今までの髪型の番号（0 から）。スパイクの色とは別の種で選ぶので、両者は連動しない。
+        /// 版 1.86：最初の LegacyHeadCount 種だけから選ぶ（髪型を増やしても変わらない）。
+        /// </summary>
         int HeadIndex(string id)
         {
-            if (_heads.Length <= 1 || string.IsNullOrEmpty(id)) return 0;
-            return Hash(id + "#head") % _heads.Length;
+            int count = Math.Min(_heads.Length, LegacyHeadCount);
+            if (count <= 1 || string.IsNullOrEmpty(id)) return 0;
+            return Hash(id + "#head") % count;
+        }
+
+        /// <summary>版 1.86：1 人分の顔。部品が null なら今までの部品を使う。</summary>
+        sealed class FaceSet
+        {
+            public ScaledHead Head;
+            public ScaledPart Eyes;
+            public ScaledPart Brows;
+            public ScaledPart Mouth;
+            /// <summary>開いた口なら、口パクでは今の閉じた口と交互に出す。</summary>
+            public bool MouthOpen;
+        }
+
+        /// <summary>版 1.86：顔のパーツを持つ選手は FaceParts.csv の部品、持たない人は今までの顔。</summary>
+        FaceSet ResolveFace(Scaled set, string id)
+        {
+            var face = new FaceSet { Head = set.Heads[HeadIndex(id)] };
+            Player player = null;
+            if (FaceLookup != null && !string.IsNullOrEmpty(id))
+            {
+                try
+                {
+                    player = FaceLookup(id);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogException(exception);
+                }
+            }
+
+            if (player == null || player.FaceHead <= 0 || player.FaceHead > set.Heads.Length) return face;
+            face.Head = set.Heads[player.FaceHead - 1];
+            face.Eyes = FacePart(set, FaceCatalog.KindEyes, player.FaceEyes);
+            face.Brows = FacePart(set, FaceCatalog.KindBrows, player.FaceBrows);
+            var mouth = FaceCatalog.Find(FaceCatalog.KindMouth, player.FaceMouth);
+            face.Mouth = FacePart(set, FaceCatalog.KindMouth, player.FaceMouth);
+            face.MouthOpen = mouth != null && mouth.OpenMouth && face.Mouth != null;
+            return face;
+        }
+
+        static ScaledPart FacePart(Scaled set, string kind, int no)
+        {
+            if (no <= 0 || set.FaceParts == null) return null;
+            var row = FaceCatalog.Find(kind, no);
+            if (row == null || string.IsNullOrEmpty(row.File)) return null;
+            ScaledPart part;
+            return set.FaceParts.TryGetValue(row.File, out part) ? part : null;
+        }
+
+        void LoadFaceParts(Dictionary<string, Vector2Int> layout)
+        {
+            _faceParts.Clear();
+            var rows = FaceCatalog.Rows;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                if (row.Kind == FaceCatalog.KindHead || row.No <= 0 || string.IsNullOrEmpty(row.File)) continue;
+                if (_faceParts.ContainsKey(row.File)) continue;
+                var part = LoadPart(layout, row.File, false);
+                if (part == null)
+                {
+                    Debug.LogWarning("顔のパーツが見つからない: Resources/" + Folder + row.File);
+                    continue;
+                }
+
+                _faceParts[row.File] = part;
+            }
         }
 
         static WorldFactory.ClubIdentity? Identity(int emblemIndex)
@@ -226,7 +309,7 @@ namespace SoccerClub.UI
             var set = ScaledFor(pixelHeight > 0 ? pixelHeight : DisplayHeight);
             bool suit = UsesSuit(outfit);
             var colors = suit ? SuitColorsFor(id, kit, hairColor) : Colors(id, kit, hairColor);
-            var head = set.Heads[HeadIndex(id)];
+            var head = ResolveFace(set, id);
             var sex = gender ?? PlayerTraits.GenderForId(id);
             var front = suit ? set.SuitFront : set.Front;
             var standPose = suit ? set.SuitStand : set.Stand;
@@ -264,7 +347,7 @@ namespace SoccerClub.UI
             if (!Ready || string.IsNullOrEmpty(id)) return null;
             var set = ScaledFor(pixelHeight > 0 ? pixelHeight : DisplayHeight);
             bool suit = UsesSuit(outfit);
-            var head = set.Heads[HeadIndex(id)];
+            var head = ResolveFace(set, id);
             var pose = suit ? set.SuitStand : set.Stand;
             var colors = suit ? SuitColorsFor(id, kit, hairColor) : Colors(id, kit, hairColor);
             var sex = gender ?? PlayerTraits.GenderForId(id);
@@ -364,15 +447,18 @@ namespace SoccerClub.UI
             return new[] { SkinColor(id), SpikeColor(id), kit.Third, kit.Second, kit.First, hair };
         }
 
-        Texture2D Compose(Scaled set, ScaledHead head, ScaledPose pose, Color32[] colors, bool readable, SoccerClub.Core.Gender gender, bool talking)
+        Texture2D Compose(Scaled set, FaceSet face, ScaledPose pose, Color32[] colors, bool readable, SoccerClub.Core.Gender gender, bool talking)
         {
             if (pose == null) return null;
             int dw = set.Width;
             int dh = set.Height;
             var buf = new Color32[dw * dh];
+            var head = face != null ? face.Head : null;
             if (head != null)
             {
                 BlitMask(head.Skin, colors[0], buf, dw);
+                // 版 1.86：眉は髪の下に描く（前髪が眉を隠す）。
+                if (face.Brows != null) BlitLine(face.Brows, buf, dw);
                 BlitMask(head.Hair, colors[5], buf, dw);
                 BlitLine(head.Line, buf, dw);
             }
@@ -382,8 +468,16 @@ namespace SoccerClub.UI
             BlitLine(pose.Line, buf, dw);
             bool female = gender == SoccerClub.Core.Gender.Female;
             var talkMouth = female ? set.MouthTalkFemale : set.MouthTalkMale;
-            BlitLine(talking && talkMouth != null ? talkMouth : set.Mouth, buf, dw);
-            var eyes = female ? set.EyesFemale : set.EyesMale;
+            var mouth = face != null && face.Mouth != null ? face.Mouth : set.Mouth;
+            if (talking)
+            {
+                // 版 1.86：開いた口（歯を見せて笑うなど）は今の閉じた口と、閉じた口は口パク用の口と交互に出す。
+                if (face != null && face.MouthOpen) mouth = set.Mouth ?? mouth;
+                else if (talkMouth != null) mouth = talkMouth;
+            }
+
+            BlitLine(mouth, buf, dw);
+            var eyes = face != null && face.Eyes != null ? face.Eyes : (female ? set.EyesFemale : set.EyesMale);
             BlitLine(eyes ?? set.Eyes, buf, dw);
 
             var raw = new Color32[buf.Length];
@@ -476,6 +570,7 @@ namespace SoccerClub.UI
                 EyesFemale = map.Scale(_eyesFemale),
                 MouthTalkMale = map.Scale(_mouthTalkMale),
                 MouthTalkFemale = map.Scale(_mouthTalkFemale),
+                FaceParts = map.Scale(_faceParts),
                 Stand = map.Scale(_stand),
                 Front = map.Scale(_front),
                 Side = map.Scale(_side),
@@ -523,6 +618,18 @@ namespace SoccerClub.UI
                 for (int i = 0; i < poses.Length; i++)
                     list[i] = Scale(poses[i]);
                 return list;
+            }
+
+            public Dictionary<string, ScaledPart> Scale(Dictionary<string, Part> parts)
+            {
+                var result = new Dictionary<string, ScaledPart>();
+                foreach (var pair in parts)
+                {
+                    var scaled = Scale(pair.Value);
+                    if (scaled != null) result[pair.Key] = scaled;
+                }
+
+                return result;
             }
 
             public ScaledHead[] Scale(Head[] heads)
@@ -808,6 +915,7 @@ namespace SoccerClub.UI
             public ScaledPart EyesFemale;
             public ScaledPart MouthTalkMale;
             public ScaledPart MouthTalkFemale;
+            public Dictionary<string, ScaledPart> FaceParts;
             public ScaledPose Stand;
             public ScaledPose[] Front;
             public ScaledPose[] Side;

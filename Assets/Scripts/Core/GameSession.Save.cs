@@ -510,7 +510,11 @@ namespace SoccerClub.Core
                     Skills = player.Skills != null ? (string[])player.Skills.Clone() : null,
                     LatentRevealed = player.LatentRevealed,
                     TrainingDays = player.TrainingDays,
-                    TrainingCoachId = player.TrainingCoachId
+                    TrainingCoachId = player.TrainingCoachId,
+                    FaceHead = player.FaceHead,
+                    FaceEyes = player.FaceEyes,
+                    FaceBrows = player.FaceBrows,
+                    FaceMouth = player.FaceMouth
                 });
             }
 
@@ -561,7 +565,12 @@ namespace SoccerClub.Core
                     Skills = save.Skills != null ? (string[])save.Skills.Clone() : null,
                     LatentRevealed = save.LatentRevealed,
                     TrainingDays = save.TrainingDays,
-                    TrainingCoachId = save.TrainingCoachId
+                    TrainingCoachId = save.TrainingCoachId,
+                    // 版 1.86：古いセーブは 0（今までの顔のまま）。
+                    FaceHead = save.FaceHead,
+                    FaceEyes = save.FaceEyes,
+                    FaceBrows = save.FaceBrows,
+                    FaceMouth = save.FaceMouth
                 });
                 ReadAttack(players[players.Count - 1], save);
                 // 版 1.82：古いセーブは潜在スキルをここで決める（id から決めるので毎回同じ）。

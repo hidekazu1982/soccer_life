@@ -298,6 +298,11 @@ namespace SoccerClub.Core
         public bool LatentRevealed;
         public int TrainingDays;
         public string TrainingCoachId;
+        // 版 1.86：顔のパーツ。FaceHead 0 は古いセーブで、今までの顔のまま。
+        public int FaceHead;
+        public int FaceEyes;
+        public int FaceBrows;
+        public int FaceMouth;
     }
 
     [Serializable]

@@ -8,6 +8,7 @@ namespace SoccerClub.UI
     /// メイン画面で強制的に起きるイベント（友達・親友・恋人・夫婦）の見せ方。Figma の main の mini_event_sp。
     /// 歩いているキャラにはズームせず、2人の立ち絵を左右に大きく出して話させる。
     /// 1つ目は左の人の話しかけ、2つ目は右の人の返事（左のセリフは残す）、3つ目は結果を中央の枠に出す。
+    /// 版 1.90：背景のある日常イベントは、全画面の背景（メイン画面を隠す）の上に立ち絵を出す。
     /// </summary>
     public sealed class MiniEventSpotlight
     {
@@ -51,6 +52,10 @@ namespace SoccerClub.UI
         string _leftKey;
         string _rightKey;
 
+        // 版 1.90：日常イベントの背景（Resources から読む。読めなければメイン画面の上に重ねる）。
+        Texture2D _background;
+        string _backgroundPath;
+
         Font _font;
         GUIStyle _message;
         GUIStyle _name;
@@ -75,6 +80,9 @@ namespace SoccerClub.UI
 
             var previous = GUI.color;
             GUI.color = Color.white;
+            var background = BackgroundFor(cue.Background);
+            if (background != null)
+                GUI.DrawTexture(new Rect(0f, 0f, GameRunner.ReferenceWidth, GameRunner.ReferenceHeight), background, ScaleMode.ScaleAndCrop, false);
             bool result = cue.Beat >= 2;
             if (_left != null)
                 GUI.DrawTexture(TalkMotion.Apply(LeftCharacter, cue.Beat == 0 || result), AvatarLibrary.Face(_left, cue.Beat == 0 || result), ScaleMode.StretchToFill, true);
@@ -101,6 +109,27 @@ namespace SoccerClub.UI
         {
             Release(ref _left, ref _leftKey);
             Release(ref _right, ref _rightKey);
+            _background = null;
+            _backgroundPath = null;
+        }
+
+        /// <summary>Resources の背景。同じパスなら読み直さない。Resources の画像なので Destroy はしない。</summary>
+        Texture2D BackgroundFor(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                _background = null;
+                _backgroundPath = null;
+                return null;
+            }
+
+            if (_backgroundPath != path)
+            {
+                _backgroundPath = path;
+                _background = Resources.Load<Texture2D>(path);
+            }
+
+            return _background;
         }
 
         void DrawBox(float x, string name, string department, string line)

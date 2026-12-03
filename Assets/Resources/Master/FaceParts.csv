@@ -1,0 +1,28 @@
+# 顔のパーツ（版 1.86）。新しく作る選手だけがこの表から顔を選ぶ（古いセーブの選手は今までの顔のまま）。
+# kind: head / eyes / brows / mouth。no: 番号（head は Resources/Character3 の head_NN の NN）。eyes・brows・mouth の 0 は「今の目（男女別）」「眉なし」「今の口」。
+# file: Resources/Character3 の部品名（head と番号 0 は空）。gender: M=男 F=女 A=共通。weight: 出やすさ。
+# brows（目のみ）: 1=眉と組める 0=組めない（目の上に線がある目）。talk（口のみ）: closed=口パク用の口と交互 open=今の閉じた口(mouth)と交互。
+kind,no,file,gender,weight,brows,talk,label
+head,1,,A,10,,,ウルフ気味ショート
+head,2,,F,10,,,お団子2つ
+head,3,,F,10,,,ロングウェーブ
+head,4,,F,10,,,ツインテール
+head,5,,F,10,,,三つ編み2本
+head,6,,F,10,,,お団子＋おろし髪
+head,7,,A,10,,,マッシュ
+head,8,,F,10,,,サイドポニー
+head,9,,F,10,,,ボブ外ハネ
+head,10,,F,10,,,サイド三つ編み
+head,11,,M,10,,,ツンツンショート
+head,12,,M,10,,,アップバング
+head,13,,M,10,,,ソフトモヒカン
+head,14,,M,10,,,ツーブロック
+eyes,0,,A,20,1,,今の目（男女別）
+eyes,1,eyes_01_tare,A,10,0,,たれ目
+eyes,2,eyes_02_tsuri,M,10,0,,つり目
+brows,0,,A,30,,,眉なし
+brows,1,brows_01_futo,A,10,,,太くて短い眉
+brows,2,brows_02_komari,A,10,,,困り眉
+mouth,0,mouth,A,20,,closed,今の口
+mouth,1,mouth_01_henoji,A,10,,closed,への字
+mouth,2,mouth_02_niko,A,10,,open,歯を見せて笑う
