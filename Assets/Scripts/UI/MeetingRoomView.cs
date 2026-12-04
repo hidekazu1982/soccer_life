@@ -8,7 +8,7 @@ namespace SoccerClub.UI
     /// 会議室での補強と移籍。Figma の meeting_event。GMは右に立ち、強化部と選手が左から入る。
     /// 立ち絵は character3（1218 角）を左 -97,0 / 右 820,0 に置き、セリフは立ち絵の下の枠に出す。
     /// </summary>
-    public sealed class MeetingRoomView
+    public sealed partial class MeetingRoomView
     {
         public const float SlideSeconds = 0.6f;
         public const float ScoutLineSeconds = 2.6f;
@@ -311,7 +311,8 @@ namespace SoccerClub.UI
         /// <summary>会議室で見せるお知らせの種類か。</summary>
         public static bool IsNoticeKind(ClubStoryKind kind)
         {
-            return kind == ClubStoryKind.WinterBreak || kind == ClubStoryKind.Camp || kind == ClubStoryKind.Ticket;
+            return kind == ClubStoryKind.WinterBreak || kind == ClubStoryKind.Camp || kind == ClubStoryKind.Ticket
+                || kind == ClubStoryKind.PromiseBroken;
         }
 
         /// <summary>お知らせを話す人。ウィンターブレイクは秘書、キャンプは監督、チケット代は事業部（いちばんレベルの高い人）。</summary>
@@ -328,6 +329,9 @@ namespace SoccerClub.UI
                 case ClubStoryKind.Camp:
                     department = "監督";
                     return club.Team != null ? club.Team.Manager : null;
+                case ClubStoryKind.PromiseBroken:
+                    department = "GM";
+                    return club.Front != null ? club.Front.GeneralManager : null;
                 case ClubStoryKind.Ticket:
                     department = "事業部";
                     StaffMember best = null;
@@ -360,7 +364,7 @@ namespace SoccerClub.UI
 
         static readonly RoleLineCatalog NoticeLines = new RoleLineCatalog(
             "MeetingNotice.csv",
-            new[] { "winter.1", "winter.2", "camp.1", "camp.2", "ticket.1", "ticket.2" },
+            new[] { "winter.1", "winter.2", "camp.1", "camp.2", "ticket.1", "ticket.2", "promise.1", "promise.2" },
             new System.Collections.Generic.Dictionary<string, string>
             {
                 { "winter.1", "オーナー、ウィンターブレイクに入りました。" },
@@ -368,7 +372,9 @@ namespace SoccerClub.UI
                 { "camp.1", "オーナー、開幕に向けたキャンプが始まりました。" },
                 { "camp.2", "1週間、しっかり鍛えて開幕を迎えます。" },
                 { "ticket.1", "オーナー、今シーズンのチケット代を決めました。" },
-                { "ticket.2", "{price}にしました。" }
+                { "ticket.2", "{price}にしました。" },
+                { "promise.1", "オーナー、{player}が「出場機会の約束が守られていない」と不満を漏らしています。" },
+                { "promise.2", "気持ちが落ちて、コンディションが{down}下がってしまいました。" }
             });
 
         StaffMember _noticeSpeaker;
@@ -397,6 +403,9 @@ namespace SoccerClub.UI
                 case ClubStoryKind.Camp:
                     DrawBanner("キャンプ");
                     break;
+                case ClubStoryKind.PromiseBroken:
+                    DrawBanner("不満");
+                    break;
                 case ClubStoryKind.Ticket:
                     DrawBanner("チケット代");
                     // 金額は 2 つ目の台詞のあいだ、右側に 1 段で出す。
@@ -408,7 +417,8 @@ namespace SoccerClub.UI
 
         static string[] BuildNoticeLines(ClubStoryKind kind, GameSession session, string speaker)
         {
-            string prefix = kind == ClubStoryKind.WinterBreak ? "winter" : kind == ClubStoryKind.Camp ? "camp" : "ticket";
+            string prefix = kind == ClubStoryKind.WinterBreak ? "winter" : kind == ClubStoryKind.Camp ? "camp"
+                : kind == ClubStoryKind.PromiseBroken ? "promise" : "ticket";
             var club = session != null ? session.PlayerClub : null;
             int rank = 0;
             int teams = 0;
@@ -438,6 +448,8 @@ namespace SoccerClub.UI
                 { "start", start },
                 { "end", end },
                 { "price", club != null ? MoneyText.Format(club.TicketPrice) : "" },
+                { "player", PromisePlayerName(session) },
+                { "down", GameSession.PromiseConditionPenalty.ToString(System.Globalization.CultureInfo.InvariantCulture) },
                 { "rank", rank.ToString() }
             };
             System.Func<string, bool> matches = condition =>
@@ -750,10 +762,22 @@ namespace SoccerClub.UI
 
             var marks = transfer ? TransferTimeline(outcome) : Timeline(outcome);
             DrawFigures(time, marks, transfer ? outcome : !outcome);
-            if (transfer)
+            // 版 1.98：交渉の選択肢を出している間は、GM が問いかける（台詞の時計は ChoiceAt で止まっている）。
+            float choiceAt = ChoiceAt(transfer);
+            bool negotiating = session != null && session.NegotiationOpen && time >= choiceAt - 0.01f;
+            if (negotiating)
+            {
+                string gmName = _gm != null && !string.IsNullOrEmpty(_gm.Name) ? _gm.Name : "GM";
+                DrawBubble(RightBubble, GmDepartment, gmName, transfer ? "どう引き留めようか..." : "どんな条件で話をしようか...");
+            }
+            else if (transfer)
                 DrawTransferLines(time, marks, outcome);
             else
                 DrawLines(story, time, marks, outcome);
+
+            // 版 1.98：「交渉中...」から結果まで、ゲージの上を針が走って止まる。
+            if (!negotiating && time >= choiceAt && time < marks.ResultEnd + LineSeconds)
+                DrawNegotiationResult(story, time, choiceAt, marks.NegotiateEnd);
             if (transfer && outcome && time >= marks.PlayerReactEnd)
             {
                 DrawBanner("移籍決定");

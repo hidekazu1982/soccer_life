@@ -338,6 +338,13 @@ namespace SoccerClub.UI
             }
         }
 
+        /// <summary>画面から出ていく途中か（版 1.96、カメラの追い先を替える判定）。</summary>
+        public bool IsLeaving(string id)
+        {
+            Walker walker;
+            return TryWalker(id, out walker) && walker.Leaving;
+        }
+
         public string RandomVisibleId()
         {
             int count = 0;

@@ -146,6 +146,18 @@ namespace SoccerClub.Core
 
         /// <summary>パーティに招待する選手。</summary>
         public string[] Invited;
+
+        // 版 1.98：移籍・補強の交渉。HasNegotiation が false なら古いセーブ。
+        public bool HasNegotiation;
+        public double Chance;
+        public double BaseChance;
+        public double Roll;
+        public int Round;
+        public bool NegotiationDone;
+        public bool Forced;
+        public int RaisePercent;
+        public bool PlayPromise;
+        public string[] Chosen;
     }
 
     [Serializable]
@@ -298,6 +310,11 @@ namespace SoccerClub.Core
         public bool LatentRevealed;
         public int TrainingDays;
         public string TrainingCoachId;
+        // 版 1.98：出場機会の約束（0 なし、1 約束中、2 守れなかった・不満の知らせ待ち）と、約束からの試合数・出場数・休んだ数。
+        public int PromiseState;
+        public int PromiseMatches;
+        public int PromisePlayed;
+        public int PromiseExcused;
         // 版 1.86：顔のパーツ。FaceHead 0 は古いセーブで、今までの顔のまま。
         public int FaceHead;
         public int FaceEyes;

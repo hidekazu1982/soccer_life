@@ -229,7 +229,7 @@ namespace SoccerClub.UI
 
         public Kind Current => _kind;
         public bool IsOpen => _kind != Kind.None;
-        public Rect ActiveBounds => _kind == Kind.Stadium ? NcDialog : _kind != Kind.Clubhouse ? Bounds : UsesNewClubhouse ? NcSplitBounds : ClubhouseHitBounds;
+        public Rect ActiveBounds => _kind == Kind.Stadium || _kind == Kind.Training ? NcDialog : _kind != Kind.Clubhouse ? Bounds : UsesNewClubhouse ? NcSplitBounds : ClubhouseHitBounds;
 
         public void Load()
         {
@@ -321,6 +321,13 @@ namespace SoccerClub.UI
             if (_kind == Kind.Stadium)
             {
                 DrawNewStadium(session, session.PlayerClub);
+                return;
+            }
+
+            // 練習場は Figma の main_training_ground_dialog（ClubDialogView.NewTraining.cs、版 1.97）。特訓中の選手を見せる。
+            if (_kind == Kind.Training)
+            {
+                DrawNewTraining(session, session.PlayerClub);
                 return;
             }
 

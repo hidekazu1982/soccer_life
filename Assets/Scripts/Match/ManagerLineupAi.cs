@@ -113,6 +113,8 @@ namespace SoccerClub.Match
 
         static int CompareBench(Player a, Player b, bool conditionFirst)
         {
+            // 版 1.98：出場機会を約束した選手（コンディション不良とけがを除く）は、必ずベンチの先頭に入れる。
+            if (a.PlayPromised != b.PlayPromised) return a.PlayPromised ? -1 : 1;
             if (conditionFirst)
             {
                 int byCondition = b.Condition.CompareTo(a.Condition);

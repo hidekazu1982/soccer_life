@@ -29,7 +29,9 @@ namespace SoccerClub.Core
         /// <summary>季節のイベント（Seasons.csv）。主役の選手2人が季節の背景で話し、親密度が上がる。WindowKey に季節の id。</summary>
         Seasonal,
         /// <summary>季節のパーティ（Parties.csv）。版 1.88 で廃止（開かない）。値はセーブ互換のために残す。</summary>
-        Party
+        Party,
+        /// <summary>版 1.98：出場機会の約束を守れなかった選手の不満。GM が会議室で知らせる。</summary>
+        PromiseBroken
     }
 
     /// <summary>休日と移籍期間に出す、クリックで進むイベント。</summary>
@@ -61,6 +63,26 @@ namespace SoccerClub.Core
 
         /// <summary>パーティに招待する選手の id。</summary>
         public readonly List<string> Invited = new List<string>();
+
+        // ---- 版 1.98：移籍・補強の交渉。
+        /// <summary>移籍の見込み（移籍のイベント）、または獲得の見込み（補強のイベント）。0〜1。</summary>
+        public double Chance;
+        /// <summary>結果を決める乱数（イベントを作るときに引く）。Roll ＜ Chance で移籍する／獲得できる。</summary>
+        public double Roll;
+        /// <summary>最初の見込み（ゲージの比較用）。</summary>
+        public double BaseChance;
+        /// <summary>選んだ回数。</summary>
+        public int Round;
+        /// <summary>交渉を終えた（結果を決めた）。</summary>
+        public bool NegotiationDone;
+        /// <summary>送り出す・打ち切るで結果が決まった。</summary>
+        public bool Forced;
+        /// <summary>残留したときの年俸アップ（%）。</summary>
+        public int RaisePercent;
+        /// <summary>出場機会を約束した。</summary>
+        public bool PlayPromise;
+        /// <summary>選んだ選択肢の id。</summary>
+        public readonly List<string> Chosen = new List<string>();
     }
 
     public sealed partial class GameSession
@@ -160,6 +182,10 @@ namespace SoccerClub.Core
             }
 
             if (TryOpenContractExpiry())
+                return true;
+
+            // 版 1.98：出場機会の約束を守れなかった選手の不満。
+            if (TryOpenPromiseComplaint())
                 return true;
 
             EnsurePersonnelWindow(today);
@@ -1289,13 +1315,17 @@ namespace SoccerClub.Core
             if (spouse != null) leave *= RelationshipService.SpouseLeaveFactor;
             // パーティに招待した選手は、そのシーズンの終わりまで移籍しにくい。
             leave *= PartyLeaveMultiplier(player.Id, Time.CurrentDate.Date);
-            bool leaves = _random.NextDouble() < leave;
+            double roll = _random.NextDouble();
+            bool leaves = roll < leave;
             var story = new ClubStory
             {
                 Kind = ClubStoryKind.Transfer,
                 StepCount = 4,
                 ApplyStep = 3,
                 Leaves = leaves,
+                Chance = leave,
+                BaseChance = leave,
+                Roll = roll,
                 PlayerId = player.Id,
                 Fee = fee,
                 Retain = retain,
@@ -1339,13 +1369,18 @@ namespace SoccerClub.Core
             player.Age = 22;
             var fee = new BigInteger(1000000);
             var salary = new BigInteger(500000);
+            double chance = ClubMath.NegotiationChance(GmLevel(PlayerClub));
+            double roll = _random.NextDouble();
             var story = new ClubStory
             {
                 Kind = ClubStoryKind.Signing,
                 StepCount = 4,
                 ApplyStep = 3,
                 Negotiates = true,
-                Signs = _random.NextDouble() < ClubMath.NegotiationChance(GmLevel(PlayerClub)),
+                Signs = roll < chance,
+                Chance = chance,
+                BaseChance = chance,
+                Roll = roll,
                 Incoming = player,
                 Fee = fee,
                 Salary = salary
@@ -1447,13 +1482,18 @@ namespace SoccerClub.Core
             var spouse = _relations.SpouseIn(PlayerClub, player);
             if (spouse != null)
                 salary = ClubMath.RoundCoins(ClubMath.ToDouble(salary) * (1d - RelationshipService.SpouseSalaryDiscount));
+            double chance = ClubMath.NegotiationChance(GmLevel(PlayerClub));
+            double roll = _random.NextDouble();
             var story = new ClubStory
             {
                 Kind = ClubStoryKind.Signing,
                 StepCount = 4,
                 ApplyStep = 3,
                 Negotiates = true,
-                Signs = _random.NextDouble() < ClubMath.NegotiationChance(GmLevel(PlayerClub)),
+                Signs = roll < chance,
+                Chance = chance,
+                BaseChance = chance,
+                Roll = roll,
                 Incoming = player,
                 Fee = fee,
                 Salary = salary
@@ -1480,6 +1520,9 @@ namespace SoccerClub.Core
         void ApplyStory()
         {
             if (_story == null || _story.Applied) return;
+            // 版 1.98：選択肢を出さずに確定するとき（フルオート・シミュレーターなど）は、ここで交渉を終える。
+            if (_story.Kind == ClubStoryKind.Transfer || _story.Kind == ClubStoryKind.Signing)
+                EndNegotiation();
             _story.Applied = true;
             if (_story.Kind == ClubStoryKind.Signing)
                 ApplySigning();
@@ -1520,6 +1563,19 @@ namespace SoccerClub.Core
             string paid = _story.Retain > 0
                 ? "\n年俸の" + _story.RetainPercent + "%にあたる " + StoryMoney(_story.Retain) + " を支払いました。"
                 : "";
+            // 版 1.98：交渉で約束したこと。
+            if (_story.RaisePercent > 0)
+            {
+                player.ContractSalary = Scale(player.AnnualSalary, _story.RaisePercent);
+                paid += "\n約束どおり、年俸を" + _story.RaisePercent.ToString(CultureInfo.InvariantCulture) + "%上げました（" + StoryMoney(player.ContractSalary) + "）。";
+            }
+
+            if (_story.PlayPromise)
+            {
+                StartPromise(player);
+                paid += "\n出場機会を約束しました（" + PromiseMatches.ToString(CultureInfo.InvariantCulture) + "試合）。";
+            }
+
             _story.Pages[3] = (player.Name ?? "選手") + "は残留することになりました。" + paid;
         }
 
@@ -1554,6 +1610,7 @@ namespace SoccerClub.Core
             }
 
             player.ContractSalary = _story.Salary;
+            if (_story.PlayPromise) StartPromise(player);
             PlayerClub.Squad.Add(player);
             DetachSignedFreeAgents();
             _story.Pages[page] = (player.Name ?? "選手") + "の加入が決まりました。\n移籍金と年俸、合計 "
@@ -1952,7 +2009,17 @@ namespace SoccerClub.Core
                 Page2 = At(story.Pages, 2),
                 Page3 = At(story.Pages, 3),
                 Incoming = WriteOnePlayer(story.Incoming),
-                Invited = story.Invited.Count > 0 ? story.Invited.ToArray() : null
+                Invited = story.Invited.Count > 0 ? story.Invited.ToArray() : null,
+                HasNegotiation = true,
+                Chance = story.Chance,
+                BaseChance = story.BaseChance,
+                Roll = story.Roll,
+                Round = story.Round,
+                NegotiationDone = story.NegotiationDone,
+                Forced = story.Forced,
+                RaisePercent = story.RaisePercent,
+                PlayPromise = story.PlayPromise,
+                Chosen = story.Chosen.Count > 0 ? story.Chosen.ToArray() : null
             };
         }
 
@@ -1986,6 +2053,29 @@ namespace SoccerClub.Core
                 {
                     if (!string.IsNullOrEmpty(save.Invited[i])) story.Invited.Add(save.Invited[i]);
                 }
+            }
+
+            // 版 1.98：交渉。古いセーブは交渉を終えた扱い（Leaves / Signs のまま）。
+            if (save.HasNegotiation)
+            {
+                story.Chance = save.Chance;
+                story.BaseChance = save.BaseChance;
+                story.Roll = save.Roll;
+                story.Round = save.Round;
+                story.NegotiationDone = save.NegotiationDone;
+                story.Forced = save.Forced;
+                story.RaisePercent = save.RaisePercent;
+                story.PlayPromise = save.PlayPromise;
+                if (save.Chosen != null)
+                    story.Chosen.AddRange(save.Chosen);
+            }
+            else
+            {
+                story.NegotiationDone = true;
+                bool hit = story.Kind == ClubStoryKind.Transfer ? story.Leaves : story.Signs;
+                story.Chance = hit ? 1d : 0d;
+                story.BaseChance = story.Chance;
+                story.Roll = 0.5d;
             }
 
             story.Titles[0] = save.Title0;

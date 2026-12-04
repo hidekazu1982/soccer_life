@@ -179,6 +179,11 @@ namespace SoccerClub.Core
         readonly MeetingRoomView _meeting = new MeetingRoomView();
         bool _meetingClock;
         bool _meetingSuccess;
+        // 版 1.98：交渉の選択肢を出している秒数（AUTO で待つ）。
+        float _negotiationWait;
+        // 版 1.98：交渉中に選手詳細を左に出しているか。
+        bool _negotiationDetail;
+        const float NegotiationAutoSeconds = 4f;
         int _storyStepFrame = -1;
         readonly ClubDialogView _dialogs = new ClubDialogView();
         bool _suppressOwnerOpen;
@@ -491,6 +496,7 @@ namespace SoccerClub.Core
                     bool held = Input.GetMouseButton(0);
                     bool up = Input.GetMouseButtonUp(0);
                     UpdateFocusTap(chrome, down, up);
+                    UpdateZoomRelease(chrome, down, up);
                     if (down)
                         _suppressOwnerOpen = ShouldSuppressOwnerOpen(chrome, world);
                     else if (!held && !up)
@@ -530,7 +536,8 @@ namespace SoccerClub.Core
                 if (IsMeetingRoom())
                 {
                     BeginMeetingClock();
-                    _dayElapsed += UnityEngine.Time.deltaTime;
+                    if (!HoldForNegotiation())
+                        _dayElapsed += UnityEngine.Time.deltaTime;
                     if (_dayElapsed >= MeetingResultAt())
                     {
                         Session.ApplyOpenStory();
@@ -582,7 +589,8 @@ namespace SoccerClub.Core
             }
             else if (_phase == DayPhase.Advancing && _dayElapsed >= 0f)
             {
-                _dayElapsed += UnityEngine.Time.deltaTime;
+                // 版 1.96：メイン画面でイベントやメニュー類を開いている間は、進行ゲージ（と成長）を止める。
+                if (!DayGaugePaused) _dayElapsed += UnityEngine.Time.deltaTime;
                 float progressed = Mathf.Clamp01(_dayElapsed / AdvanceSeconds());
                 float slice = progressed - _growthCursor;
                 if (slice > 0f)
@@ -624,9 +632,24 @@ namespace SoccerClub.Core
             // 関係イベント（友達・親友・恋人・夫婦）の再生中は、ほかのイベントを割り込ませない。
             if (_phase == DayPhase.Idle && Session != null && Session.CurrentStory != null && !_dialogs.IsOpen && !_miniEvents.HoldsDay)
                 OpenStoryPhase();
-            else if (_autoPlay && _phase == DayPhase.Idle && _dayElapsed < 0f && !holdDialog && !holdNotice && !_miniEvents.HoldsDay)
+            // 版 1.100：潜在スキルが目覚めた選手がいれば、次の日を始めずに目覚めの画面を先に出す
+            // （以前は AUTO だと同じフレームで次の日が始まり、何も止まらない日が来るまで出なかった）。
+            else if (_autoPlay && _phase == DayPhase.Idle && _dayElapsed < 0f && !holdDialog && !holdNotice && !_miniEvents.HoldsDay
+                     && !CanOpenAwakening())
                 BeginDayAdvance();
         }
+
+        /// <summary>
+        /// メイン画面の 1 日の進行を止めるとき（版 1.96）。ダイアログ（メニュー・施設・クラブハウスなど）、
+        /// 関係イベント・日常の会話・居残り練習（立ち絵の画面と、2 人が歩み寄る間）、キャラの詳細を開いている間。
+        /// 施設・人事・スポンサー・特訓の提案は、開いている間 Update の先頭で止めている。試合画面は止めない。
+        /// </summary>
+        bool DayGaugePaused =>
+            !_matchScreen
+            && (_dialogs.IsOpen
+                || _miniEvents.Spotlight
+                || _miniEvents.HoldsDay
+                || (_crowd != null && _crowd.SelectedId != null));
 
         bool CoveringScreen =>
             _phase == DayPhase.Lineup || _phase == DayPhase.Stats || _phase == DayPhase.Ranking || _phase == DayPhase.Settlement || _phase == DayPhase.MonthReport
@@ -707,7 +730,7 @@ namespace SoccerClub.Core
             if (Session == null)
             {
                 UseUiScreen();
-                if (_clubSelect.Draw(_font, out int chosen))
+                if (_dialogs.DrawClubSelect(_font, _clubSelect.EmblemTexture, out int chosen))
                     BeginGame(chosen);
                 GUI.matrix = previousMatrix;
                 GUI.color = previousColor;
@@ -846,6 +869,28 @@ namespace SoccerClub.Core
                     float elapsed = _dayElapsed < 0f ? 0f : _dayElapsed;
                     bool outcome = _meetingClock ? _meetingSuccess : PredictedMeetingOutcome();
                     _meeting.Draw(Session.CurrentStory, Session, _font, elapsed, outcome);
+                    // 版 1.98：移籍・補強の交渉。選択肢を出している間は、画面のタップで台詞を飛ばさない。
+                    bool negotiating = NegotiationShowing(elapsed);
+                    if (negotiating)
+                    {
+                        float autoLeft = _autoPlay && !_fullAuto ? Mathf.Max(0f, NegotiationAutoSeconds - _negotiationWait) : -1f;
+                        if (_negotiationDetail)
+                            DrawNegotiationDetail();
+                        string pick = _meeting.DrawNegotiation(Session.CurrentStory, Session, _font, autoLeft, _negotiationDetail);
+                        if (pick == MeetingRoomView.NegotiationDetailId)
+                            _negotiationDetail = !_negotiationDetail;
+                        else if (pick == MeetingRoomView.NegotiationEndId)
+                            Session.EndNegotiation();
+                        else if (pick != null)
+                            Session.ChooseNegotiation(pick);
+                        if (pick != null && pick != MeetingRoomView.NegotiationDetailId)
+                        {
+                            _negotiationWait = 0f;
+                            _negotiationDetail = false;
+                            _meetingSuccess = PredictedMeetingOutcome();
+                        }
+                    }
+
                     float duration = IsPartyMeeting()
                         ? MeetingRoomView.PartyDuration(Session.CurrentStory)
                         : IsNoticeMeeting()
@@ -866,7 +911,7 @@ namespace SoccerClub.Core
                     if (IsPartyMeeting() && !_autoPlay && _dialogs.DrawPostMatchNext(RankingNextRect, _font))
                         FinishMeeting();
                     // 版 1.66：ボタン以外をタップしたら、台詞を待たずに次へ。
-                    else if (TakeScreenTap())
+                    else if (TakeScreenTap() && !negotiating)
                         SkipMeetingLine();
                     GUI.matrix = previousMatrix;
                     GUI.color = previousColor;
@@ -1155,7 +1200,77 @@ namespace SoccerClub.Core
         void SkipMeetingLine()
         {
             BeginMeetingClock();
-            _dayElapsed = MeetingRoomView.NextMark(MeetingMarks(), _dayElapsed < 0f ? 0f : _dayElapsed);
+            float next = MeetingRoomView.NextMark(MeetingMarks(), _dayElapsed < 0f ? 0f : _dayElapsed);
+            // 版 1.98：交渉の選択肢より先へは飛ばさない。
+            if (Session != null && Session.NegotiationOpen && (IsTransferMeeting() || IsSigningMeeting()))
+                next = Mathf.Min(next, MeetingRoomView.ChoiceAt(IsTransferMeeting()));
+            _dayElapsed = next;
+        }
+
+        /// <summary>版 1.98：交渉中の選手詳細。メイン画面の詳細と同じ枠を左に出す。✕ で閉じる。</summary>
+        void DrawNegotiationDetail()
+        {
+            var story = Session != null ? Session.CurrentStory : null;
+            if (story == null) return;
+            var club = Session.PlayerClub;
+            var player = story.Kind == ClubStoryKind.Signing ? story.Incoming : FindPlayer(club, story.PlayerId);
+            if (player == null)
+            {
+                _negotiationDetail = false;
+                return;
+            }
+
+            var rect = DetailRect;
+            bool close;
+            bool acted;
+            _dialogs.DrawMainDetail(Session, _font, club, player, null, new Vector2(rect.x, rect.y + DetailPanelTop), null, out close, out acted);
+            if (close) _negotiationDetail = false;
+        }
+
+        /// <summary>交渉の選択肢を出す場面か（移籍・補強で、時計が ChoiceAt に着いていて、まだ交渉を終えていない）。</summary>
+        bool NegotiationShowing(float elapsed)
+        {
+            if (Session == null || !Session.NegotiationOpen) return false;
+            if (!IsTransferMeeting() && !IsSigningMeeting()) return false;
+            return elapsed >= MeetingRoomView.ChoiceAt(IsTransferMeeting()) - 0.001f;
+        }
+
+        /// <summary>
+        /// 版 1.98：交渉の選択肢のところで時計を止める。フルオートは選ばずに結果へ。
+        /// AUTO は NegotiationAutoSeconds 待って、選ばれなければそのまま結果へ（おまかせ）。止めているあいだは true。
+        /// </summary>
+        bool HoldForNegotiation()
+        {
+            if (Session == null || !Session.NegotiationOpen) return false;
+            if (!IsTransferMeeting() && !IsSigningMeeting()) return false;
+            float choiceAt = MeetingRoomView.ChoiceAt(IsTransferMeeting());
+            if (_dayElapsed < choiceAt) return false;
+            if (_fullAuto)
+            {
+                Session.EndNegotiation();
+                _meetingSuccess = PredictedMeetingOutcome();
+                return false;
+            }
+
+            _dayElapsed = choiceAt;
+            // 選手詳細を見ている間は、AUTO でも待つ。
+            if (_autoPlay && !_negotiationDetail)
+            {
+                _negotiationWait += UnityEngine.Time.deltaTime;
+                if (_negotiationWait >= NegotiationAutoSeconds)
+                {
+                    _negotiationWait = 0f;
+                    Session.EndNegotiation();
+                    _meetingSuccess = PredictedMeetingOutcome();
+                    return false;
+                }
+            }
+            else
+            {
+                _negotiationWait = 0f;
+            }
+
+            return true;
         }
 
         void DrawCharacterMessage(Club club)
@@ -1763,6 +1878,7 @@ namespace SoccerClub.Core
             _dayElapsed = _autoPlay ? 0f : -1f;
             _growthCursor = 0f;
             _matchScreen = false;
+            ResetViewCamera();
             _lineupSheet = new ManagerLineupAi().BuildSheet(Session.PlayerClub);
             var fixture = PlayerFixtureToday();
             var opponent = fixture == null ? null : fixture.Home == Session.PlayerClub ? fixture.Away : fixture.Home;
@@ -1794,6 +1910,7 @@ namespace SoccerClub.Core
             _matchScreen = _liveFixture != null && _liveFixture.Result != null;
             // 自クラブの試合を挟んだら、メイン画面のログは空から始める。
             if (_matchScreen) _growthLog.Clear();
+            if (_matchScreen) ResetViewCamera();
             if (_crowd != null) _crowd.SetGrowthDeltas(_dayDeltas, AdvanceSeconds());
             QueueGrowthLog();
             _status = _matchScreen ? "試合が行われています。" : "1日を進めています。";
@@ -2093,6 +2210,8 @@ namespace SoccerClub.Core
         {
             if (_meetingClock) return;
             _meetingClock = true;
+            _negotiationWait = 0f;
+            _negotiationDetail = false;
             _meetingSuccess = PredictedMeetingOutcome();
             if (_dayElapsed < 0f) _dayElapsed = 0f;
         }
@@ -2242,6 +2361,16 @@ namespace SoccerClub.Core
         bool _focusTapArmed;
         bool _focusTapFire;
 
+        // 版 1.94：寄ったら、次に注視するキャラが決まるまで寄ったままにする（寄る・引くを繰り返さない）。
+        // 注視が終わったあとは、最後に注視したキャラを追い続ける。イベントがないときに画面をタップすると引く。
+        bool _zoomHold;
+        string _zoomHoldId;
+        Vector2 _zoomHoldPoint;
+        bool _zoomReleaseArmed;
+        Vector2 _zoomReleaseDown;
+        /// <summary>この距離（基準座標）以上指が動いたら、引くタップとみなさない。</summary>
+        const float ZoomReleaseSlop = 24f;
+
         // 版 1.66：友達・親友・恋人・夫婦と居残り練習の吹き出しでも寄る（いったん外したが戻した）。
         static bool FocusesCamera(HeadBubbleKind kind) => true;
 
@@ -2318,6 +2447,100 @@ namespace SoccerClub.Core
             }
         }
 
+        /// <summary>
+        /// 寄ったまま待っている間（注視中のキャラがいないとき）の画面タップでカメラを引く（版 1.94）。
+        /// UI のボタン・吹き出し・キャラ詳細の上は除く。版 1.96 から、寄っている間のタップはキャラや建物に渡さない（引くだけ）。
+        /// </summary>
+        void UpdateZoomRelease(Vector2 chrome, bool down, bool up)
+        {
+            if (!_zoomHold || _hasBubbleFocus)
+            {
+                _zoomReleaseArmed = false;
+                return;
+            }
+
+            if (down)
+            {
+                _zoomReleaseArmed = !HitsMainControls(chrome)
+                    && !HitsBubbleRect(chrome)
+                    && !(_crowd != null && _crowd.SelectedId != null && DetailRect.Contains(chrome));
+                _zoomReleaseDown = chrome;
+            }
+
+            if (up && _zoomReleaseArmed)
+            {
+                _zoomReleaseArmed = false;
+                if ((chrome - _zoomReleaseDown).sqrMagnitude <= ZoomReleaseSlop * ZoomReleaseSlop)
+                    ReleaseZoomHold();
+            }
+        }
+
+        bool HitsBubbleRect(Vector2 chrome)
+        {
+            for (int i = 0; i < _bubbleRects.Count; i++)
+                if (_bubbleRects[i].Contains(chrome)) return true;
+            return false;
+        }
+
+        readonly List<string> _holdCandidates = new List<string>();
+
+        /// <summary>今カメラに映っている範囲（ワールド座標）に入っているか。</summary>
+        bool InHoldView(Vector2 point)
+        {
+            float zoom = Mathf.Max(1f, _viewZoom);
+            var view = new Rect(_viewOrigin.x, _viewOrigin.y, ReferenceWidth / zoom, ReferenceHeight / zoom);
+            return view.Contains(point);
+        }
+
+        /// <summary>
+        /// 寄ったまま待っている間の、次の追い先（版 1.96）。吹き出しの有無は問わない。
+        /// 映っている範囲にいるキャラを優先し、その中で最後に映していた位置に近いキャラを選ぶ（カメラの移動を小さくする）。
+        /// </summary>
+        bool TryPickHoldTarget(out string id, out Vector2 point)
+        {
+            id = null;
+            point = default;
+            if (_crowd == null) return false;
+            _crowd.CopyVisibleIds(_holdCandidates);
+            bool bestInView = false;
+            float bestDistance = float.MaxValue;
+            for (int i = 0; i < _holdCandidates.Count; i++)
+            {
+                string candidate = _holdCandidates[i];
+                if (candidate == _zoomHoldId || _crowd.IsLeaving(candidate)) continue;
+                Vector2 at;
+                if (!_crowd.TryFocusPoint(candidate, out at)) continue;
+                bool inView = InHoldView(at);
+                float distance = (at - _zoomHoldPoint).sqrMagnitude;
+                if ((inView && !bestInView) || (inView == bestInView && distance < bestDistance))
+                {
+                    id = candidate;
+                    point = at;
+                    bestInView = inView;
+                    bestDistance = distance;
+                }
+            }
+
+            return id != null;
+        }
+
+        /// <summary>試合（スタメン紹介・試合画面）に入るとき、カメラを 1 倍に戻す（版 1.96）。</summary>
+        void ResetViewCamera()
+        {
+            ReleaseZoomHold();
+            _viewZoom = 1f;
+            _viewOrigin = Vector2.zero;
+            _focusTapReady = false;
+            _focusTapArmed = false;
+        }
+
+        void ReleaseZoomHold()
+        {
+            _zoomHold = false;
+            _zoomHoldId = null;
+            _zoomReleaseArmed = false;
+        }
+
         /// <summary>寄っている間、その位置のタップを吹き出しのタップとして受けるか。</summary>
         bool FocusTapCovers(Vector2 chrome)
         {
@@ -2380,6 +2603,10 @@ namespace SoccerClub.Core
                     if (!collected && _crowd.TryFocusPoint(_bubbleFocus.Id, out live)) _bubbleFocusPoint = live;
                     _bubbleFocusLeft -= deltaTime;
                     focus = _bubbleFocusPoint;
+                    // 版 1.94：注視が終わってもこのキャラに寄ったまま待つ。
+                    _zoomHold = true;
+                    _zoomHoldId = _bubbleFocus.Id;
+                    _zoomHoldPoint = _bubbleFocusPoint;
                     return true;
                 }
 
@@ -2864,8 +3091,45 @@ namespace SoccerClub.Core
             // 版 1.66：喋るだけのミニイベントではカメラを寄せない。寄るのは頭上の吹き出しと、
             // お金・能力の拾えるアイコンが出たキャラだけ。関係イベント（立ち絵の画面）の間は待つ。
             Vector2 focus = default;
-            bool follow = canShow && TryBubbleFocus(deltaTime, _miniEvents.Spotlight || _miniEvents.HoldsDay, out focus);
-            _focusTapReady = follow && _viewZoom >= FocusTapZoom;
+            bool focusing = canShow && TryBubbleFocus(deltaTime, _miniEvents.Spotlight || _miniEvents.HoldsDay, out focus);
+            // 画面のタップを吹き出しのタップとみなすのは、注視中のキャラがいるときだけ。
+            _focusTapReady = focusing && _viewZoom >= FocusTapZoom;
+
+            // 版 1.94：注視が終わっても、次の注視が決まるか画面タップで引くまで寄ったままにする。
+            // 選手がいない期間（オフなど）とフルオートでは寄ったままにしない。
+            if (!castPresent || _fullAuto) ReleaseZoomHold();
+            bool holding = !focusing && _zoomHold;
+            if (holding)
+            {
+                // 最後に注視したキャラを追う。
+                // 版 1.96：そのキャラが画面（寄っている範囲）の外に出たり、退場し始めたりしたら、
+                // 吹き出しが無くても画面に近いほかのキャラへ追い先を替える。誰もいなければ最後の位置で止まる。
+                if (canShow && _crowd != null)
+                {
+                    Vector2 live = default;
+                    bool keep = !string.IsNullOrEmpty(_zoomHoldId)
+                        && !_crowd.IsLeaving(_zoomHoldId)
+                        && _crowd.TryFocusPoint(_zoomHoldId, out live)
+                        && InHoldView(live);
+                    if (keep)
+                    {
+                        _zoomHoldPoint = live;
+                    }
+                    else
+                    {
+                        string next;
+                        if (TryPickHoldTarget(out next, out live))
+                        {
+                            _zoomHoldId = next;
+                            _zoomHoldPoint = live;
+                        }
+                    }
+                }
+
+                focus = _zoomHoldPoint;
+            }
+
+            bool follow = focusing || holding;
             if (!_focusTapReady) _focusTapArmed = false;
             // 版 1.68：注視しているキャラは立ち止まり、アイコンは時間切れで消さない（画面が覆われて待っている間も同じ）。
             string held = _hasBubbleFocus ? _bubbleFocus.Id : null;
@@ -2903,9 +3167,12 @@ namespace SoccerClub.Core
         /// <summary>友達系のイベント（立ち絵の画面）の間は、背景の施設とキャラに触れないようにする（版 1.62）。</summary>
         bool MiniEventBlocksWorld => _miniEvents.Spotlight || _miniEvents.HoldsDay;
 
+        /// <summary>版 1.96：寄っている間（1 倍でないとき）は、キャラの詳細や施設を選べない（タップは引くか吹き出しだけ）。</summary>
+        bool ZoomedIn => _viewZoom > 1.001f;
+
         bool PointerBlocked(Vector2 chrome, Vector2 world)
         {
-            if (_dialogs.IsOpen || MiniEventBlocksWorld) return true;
+            if (_dialogs.IsOpen || MiniEventBlocksWorld || ZoomedIn) return true;
             if (EmblemRect.Contains(chrome) || HitsInfoPlate(chrome) || MenuButtonRect.Contains(chrome) || HitsMainDayButton(chrome) || HitsMainAutoButton(chrome) || HitsMainFullAutoButton(chrome))
                 return true;
             if (HitsMainDayGauge(chrome)) return true;
@@ -2921,7 +3188,7 @@ namespace SoccerClub.Core
         /// </summary>
         bool ShouldSuppressOwnerOpen(Vector2 chrome, Vector2 world)
         {
-            if (_dialogs.IsOpen || MiniEventBlocksWorld) return true;
+            if (_dialogs.IsOpen || MiniEventBlocksWorld || ZoomedIn) return true;
             if (EmblemRect.Contains(chrome) || MenuButtonRect.Contains(chrome) || HitsInfoPlate(chrome) || HitsMainAutoButton(chrome) || HitsMainFullAutoButton(chrome) || HitsMainDayButton(chrome)) return true;
             if (HitsSupportCallout(chrome)) return true;
             if (_crowd == null) return false;

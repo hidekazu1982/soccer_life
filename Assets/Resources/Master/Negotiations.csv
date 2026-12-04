@@ -1,0 +1,18 @@
+﻿# 移籍・補強の交渉の選択肢（版 1.98）。会議室で GM のあいさつのあとに出し、2 回まで選べる（2 回目に同じものは選べない）。
+# kind: transfer（他クラブからオファーが来た選手を引き留める）/ signing（補強候補を獲りに行く）
+# effect: 見込みを動かす点数（%）。transfer は残留の見込み、signing は獲得の見込みを上げる。見込みは 5〜95% に収める
+# cost: none（払うものなし）/ salary（年俸を cost_value% 上げる。transfer は残留したときに上げる）/ fee（移籍金を cost_value% 上げる）
+#       promise（出場機会の約束。10 試合で出場が半分に届かなければ不満が出てコンディションが下がる）
+#       send（送り出す。移籍が決まり、移籍金が cost_value% 上がる）/ quit（交渉を打ち切る。獲得しない）
+# condition: 空 / partner（親友・恋人・配偶者が同じクラブにいる選手だけ出す）/ vacancy（そのポジションの人数が少なければ effect +5）
+# note: 選択肢の右下に出す説明
+# 文の中では半角カンマを使わない（読点「、」を使う）
+id,kind,label,effect,cost,cost_value,condition,note
+t_raise,transfer,年俸アップを約束,15,salary,10,,残留したら年俸 +10%
+t_promise,transfer,出場機会を約束,10,promise,0,,守れないと不満が出る
+t_partner,transfer,親友・恋人に説得してもらう,15,none,0,partner,親友・恋人・配偶者がいる選手だけ
+t_send,transfer,送り出す,0,send,10,,移籍金 +10%
+s_salary,signing,年俸を上積み,15,salary,10,,年俸 +10%
+s_fee,signing,移籍金を上積み,15,fee,20,,移籍金 +20%
+s_promise,signing,出場機会を約束,5,promise,0,vacancy,空きのあるポジションなら +10%・守れないと不満が出る
+s_quit,signing,交渉を打ち切る,0,quit,0,,獲得しない

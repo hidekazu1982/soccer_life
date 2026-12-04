@@ -811,6 +811,8 @@ namespace SoccerClub.Match
                 if (!PositionUtility.IsPlayable(candidate.SuitabilityAt(targetSlot))) continue;
                 if (candidate.StaminaRatio() < 0.6d) continue;
                 double score = candidate.EffectiveOffense(targetSlot) + candidate.EffectiveDefense(targetSlot);
+                // 版 1.98：出場機会を約束した選手を優先して出す。
+                if (candidate.PlayPromised) score += 1e9;
                 if (score > best)
                 {
                     best = score;

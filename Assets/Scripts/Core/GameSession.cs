@@ -1331,6 +1331,9 @@ namespace SoccerClub.Core
                 RollInjuries(fixture.Away, result.AwayAppeared);
                 CountAppearances(fixture.Home, result.HomeAppeared, fixture.Date);
                 CountAppearances(fixture.Away, result.AwayAppeared, fixture.Date);
+                // 版 1.98：出場機会の約束。
+                TrackPromises(fixture.Home, result.HomeAppeared);
+                TrackPromises(fixture.Away, result.AwayAppeared);
                 NoteGoals(result, fixture.Date);
                 NoteSeasonRatings(fixture);
                 NoteDailyTriggers(fixture);

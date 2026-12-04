@@ -310,6 +310,59 @@ namespace SoccerClub.Core
                 if (team.Coaches[i] != null) yield return team.Coaches[i];
         }
 
+        /// <summary>自クラブで特訓をするコーチ（ヘッドコーチと 2 人のコーチ）。練習場のダイアログ用（版 1.97）。</summary>
+        public void CopyTrainingCoaches(List<StaffMember> dest)
+        {
+            if (dest == null) return;
+            dest.Clear();
+            foreach (var coach in Coaches(PlayerClub))
+                dest.Add(coach);
+        }
+
+        /// <summary>コーチが自クラブで特訓している選手。いなければ null。</summary>
+        public Player TrainingPlayerOf(StaffMember coach)
+        {
+            var club = PlayerClub;
+            if (coach == null || club == null || club.Squad == null) return null;
+            for (int i = 0; i < club.Squad.Count; i++)
+            {
+                var player = club.Squad[i];
+                if (player != null && player.TrainingDays > 0 && player.TrainingCoachId == coach.Id) return player;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 特訓の全体の日数（進み具合のバー用）。始めた日の日数は保存していないので、今のコーチのレベルで数え直す。
+        /// コーチのレベルが上がって残りより短くなったときは、残りの日数にそろえる。
+        /// </summary>
+        public int TrainingTotalDays(StaffMember coach, Player player)
+        {
+            if (player == null) return 1;
+            return Math.Max(player.TrainingDays, SkillCatalog.TrainingDays(coach, player));
+        }
+
+        /// <summary>特訓が終わる予定の日。営業日の終わりに 1 日ずつ減るので、今日から営業日を残りの数だけ数える。</summary>
+        public DateTime TrainingFinishDate(Player player)
+        {
+            var date = Time.CurrentDate.Date;
+            if (player == null || player.TrainingDays <= 0) return date;
+            int left = player.TrainingDays;
+            for (int guard = 0; guard < 3660; guard++)
+            {
+                if (!IsHoliday(date))
+                {
+                    left--;
+                    if (left <= 0) return date;
+                }
+
+                date = date.AddDays(1);
+            }
+
+            return date;
+        }
+
         /// <summary>選手を特訓しているコーチ（自クラブのスタッフから探す）。</summary>
         public StaffMember TrainingCoachOf(Player player)
         {

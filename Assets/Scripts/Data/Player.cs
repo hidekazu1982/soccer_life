@@ -141,6 +141,17 @@ namespace SoccerClub.Data
         /// <summary>特訓をしているコーチの id。</summary>
         public string TrainingCoachId;
 
+        /// <summary>版 1.98：出場機会の約束。0 なし、1 約束中、2 守れなかった（不満の知らせ待ち）。</summary>
+        public int PromiseState;
+
+        /// <summary>約束してからの自クラブの試合数・出場数・休んだ数（けが・コンディション不良）。</summary>
+        public int PromiseMatches;
+        public int PromisePlayed;
+        public int PromiseExcused;
+
+        /// <summary>出場機会を約束していて、コンディション不良（40 未満）でない。ベンチ以上に入れ、交代でも優先する。</summary>
+        public bool PlayPromised => PromiseState == 1 && InjuryDays <= 0 && Condition >= 40;
+
         /// <summary>
         /// 版 1.86：顔のパーツ（FaceCatalog の番号）。FaceHead が 0 なら古いセーブの選手で、今までの顔のまま（髪型は id から決まる）。
         /// FaceEyes 0 は今の目（男女別）、FaceBrows 0 は眉なし、FaceMouth 0 は今の口。

@@ -25,6 +25,7 @@ namespace SoccerClub.UI
 
     /// <summary>
     /// 頭上の吹き出しアイコン。丸い吹き出し（縁は種類の色）に記号を 1 つ出し、上下にゆっくり揺らす。
+    /// 版 1.95：Resources/Bubble/bubble_*.png の絵があれば、記号の代わりに絵を出す（無い種類は記号のまま）。
     /// タップされたら Draw が true を返す。座標はメイン画面の chrome 座標。
     /// </summary>
     public sealed class HeadBubbleView
@@ -38,6 +39,11 @@ namespace SoccerClub.UI
         const float BobSpeed = 3f;
         const float Border = 7f;
         const float HitPad = 24f;
+        /// <summary>絵は白い丸（内側）のこの割合の正方形に収める。</summary>
+        const float IconFill = 0.8f;
+
+        static readonly Texture2D[] Icons = new Texture2D[System.Enum.GetValues(typeof(HeadBubbleKind)).Length];
+        static readonly bool[] IconLoaded = new bool[Icons.Length];
 
         Texture2D _disc;
         Texture2D _tail;
@@ -73,11 +79,52 @@ namespace SoccerClub.UI
             GUI.DrawTexture(inner, _disc);
             GUI.DrawTexture(new Rect(cx - 9f, disc.yMax - Border - 6f, 18f, TailHeight - 3f), _tail);
 
-            _glyph.normal.textColor = edge;
-            GUI.Label(inner, Glyph(kind), _glyph);
+            var icon = Icon(kind);
+            if (icon != null)
+            {
+                float side = inner.width * IconFill;
+                GUI.DrawTexture(new Rect(inner.center.x - side * 0.5f, inner.center.y - side * 0.5f, side, side), icon, ScaleMode.ScaleToFit, true);
+            }
+            else
+            {
+                _glyph.normal.textColor = edge;
+                GUI.Label(inner, Glyph(kind), _glyph);
+            }
             GUI.color = previous;
             var hit = new Rect(bounds.x - HitPad, bounds.y - HitPad, bounds.width + HitPad * 2f, bounds.height + HitPad * 2f);
             return GUI.Button(hit, GUIContent.none, _hit);
+        }
+
+        /// <summary>種類の絵（Resources/Bubble/bubble_*）。無ければ null で、記号を出す。読むのは種類ごとに 1 回。</summary>
+        static Texture2D Icon(HeadBubbleKind kind)
+        {
+            int i = (int)kind;
+            if (i < 0 || i >= Icons.Length) return null;
+            if (!IconLoaded[i])
+            {
+                IconLoaded[i] = true;
+                string name = IconName(kind);
+                if (name != null) Icons[i] = Resources.Load<Texture2D>("Bubble/" + name);
+            }
+
+            return Icons[i];
+        }
+
+        static string IconName(HeadBubbleKind kind)
+        {
+            switch (kind)
+            {
+                case HeadBubbleKind.Facility: return "bubble_facility";
+                case HeadBubbleKind.Personnel: return "bubble_personnel";
+                case HeadBubbleKind.Sponsor: return "bubble_sponsor";
+                case HeadBubbleKind.Friend: return "bubble_friend";
+                case HeadBubbleKind.BestFriend: return "bubble_bestfriend";
+                case HeadBubbleKind.Lover: return "bubble_lover";
+                case HeadBubbleKind.Spouse: return "bubble_spouse";
+                case HeadBubbleKind.DailyTalk: return "bubble_dailytalk";
+                case HeadBubbleKind.ExtraPractice: return "bubble_extrapractice";
+                default: return null;
+            }
         }
 
         static string Glyph(HeadBubbleKind kind)

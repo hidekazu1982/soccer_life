@@ -1,8 +1,8 @@
 ﻿# 会議イベントにした、情報の少ないお知らせの台詞。担当者が1人で、会議室で2つ話す。
-# role: winter.1 / winter.2（ウィンターブレイク・秘書）、camp.1 / camp.2（キャンプ・監督）、ticket.1 / ticket.2（チケット代・事業部）
+# role: winter.1 / winter.2（ウィンターブレイク・秘書）、camp.1 / camp.2（キャンプ・監督）、ticket.1 / ticket.2（チケット代・事業部）、promise.1 / promise.2（出場機会の約束を守れなかった不満・GM。版 1.98）
 # condition: any / first_season（1年目）/ champion（前のシーズンに優勝）/ top3（いまリーグ3位以内）/ lower（いまリーグ下位半分）/ fallback
 # weight: 選ばれやすさ（1が標準。0で無効）
-# 使える差し込み: {speaker}（話す人）{club} {start} {end}（ウィンターブレイクの期間 MM/dd）{price}（チケット代）{rank}（いまの順位）
+# 使える差し込み: {speaker}（話す人）{club} {start} {end}（ウィンターブレイクの期間 MM/dd）{price}（チケット代）{rank}（いまの順位）{player}（不満の選手）{down}（下がったコンディション）
 # 台詞の中では半角カンマを使わない（読点「、」を使う）
 role,condition,weight,text
 winter.1,any,1,オーナー、ウィンターブレイクに入りました。
@@ -17,3 +17,5 @@ camp.2,any,1,選手たちの仕上がりは順調です。開幕を楽しみに�
 ticket.1,any,1,オーナー、今シーズンのチケット代を決めました。
 ticket.2,any,1,スタジアムがいっぱいになるように、{price}にしました。
 ticket.2,first_season,1,最初のシーズンなので、{price}で多くの方に来ていただきます。
+promise.1,any,1,オーナー、{player}が「出場機会の約束が守られていない」と不満を漏らしています。
+promise.2,any,1,気持ちが落ちて、コンディションが{down}下がってしまいました。
