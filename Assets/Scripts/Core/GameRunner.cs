@@ -36,7 +36,9 @@ namespace SoccerClub.Core
             MonthReport,
             SponsorCut,
             SponsorOffer,
-            Story
+            Story,
+            // 版 2.09：試合前のロッカールーム（中継のオープニングの前）。
+            LockerRoom
         }
 
         // 版 1.73：エンブレムはヘッダーの一番左に置く（293×220 の比のまま）。
@@ -143,6 +145,12 @@ namespace SoccerClub.Core
         readonly MatchScreenView _matchScreenView = new MatchScreenView();
         readonly MatchPreparationView _lineupView = new MatchPreparationView();
         TeamSheet _lineupSheet;
+        // 版 2.02：試合前の中継オープニングの経過（秒）と、手動のときに「キックオフ」を押したか。
+        float _openingTime;
+        bool _openingReleased;
+        // 版 2.05：試合後の中継（選手評価・ヒーローインタビュー・監督インタビュー・順位表）の場面と経過（秒）。
+        int _postStep;
+        float _postTime;
         // 試合前の画面で相手のスタメン総合力を出すための、相手の監督が組むスタメン。
         TeamSheet _opponentSheet;
         readonly MonthReportView _monthReportView = new MonthReportView();
@@ -269,6 +277,9 @@ namespace SoccerClub.Core
                     _status = "前回の続きから始めます。";
                     Debug.Log("SoccerClub: restored " + Session.PlayerClub.Name + "  coins=" + Session.PlayerClub.Coins);
                 }
+
+                // 版 2.10：メイン画面（またはクラブ選択）の前面にタイトル画面を出す。
+                OpenTitle();
             }
             catch (Exception exception)
             {
@@ -367,8 +378,15 @@ namespace SoccerClub.Core
                 return;
             }
 
+            ResetRunState();
+        }
+
+        /// <summary>今のセッションを外し、日送りの状態を最初に戻す（セーブは触らない）。</summary>
+        void ResetRunState()
+        {
             if (Session != null) Session.StateChanged -= OnSessionChanged;
             Session = null;
+            _choosingNewClub = false;
             _crowd = null;
             _squadDepartureDate = DateTime.MinValue;
             _dayElapsed = -1f;
@@ -430,7 +448,7 @@ namespace SoccerClub.Core
             _dialogs.Bgm = _bgm;
             // スタッツを挟んでも、試合の再生からリザルトまで同じ曲を止めない。
             bool match = Session != null
-                && (_phase == DayPhase.Lineup
+                && (_phase == DayPhase.Lineup || _phase == DayPhase.LockerRoom
                     || (_liveFixture != null
                         && ((_matchScreen && _phase == DayPhase.Advancing)
                             || _phase == DayPhase.Stats
@@ -450,6 +468,10 @@ namespace SoccerClub.Core
         void Update()
         {
             UpdateBgm();
+            // 版 2.10：タイトル画面を出している間は、日送りとメイン画面の操作を止める。
+            if (UpdateTitle()) return;
+            // 版 2.10：はじめからのクラブ選択中は、裏の（前のセーブの）メイン画面を止めておく。
+            if (_choosingNewClub) return;
             UpdateDayOff();
             UpdateViewCamera(UnityEngine.Time.deltaTime);
             // support_event を開いている間は、日送り（オートも含む）と成長を止めて待つ。
@@ -487,7 +509,7 @@ namespace SoccerClub.Core
             {
                 TickCrowd(UnityEngine.Time.deltaTime);
                 bool hideCast = Session.IsClosedPeriod(Session.Time.CurrentDate);
-                if (!CoveringScreen && !hideCast)
+                if (!CoveringScreen && !hideCast && !_title.Active)
                 {
                     _pinChrome = false;
                     var world = ScreenTo(MainViewMatrix(), Input.mousePosition);
@@ -521,13 +543,25 @@ namespace SoccerClub.Core
             if (_fullAuto && _dialogs.IsOpen)
                 _dialogs.Close();
 
-            if (_phase == DayPhase.Lineup)
+            if (_phase == DayPhase.LockerRoom)
             {
-                if (_autoPlay)
+                UpdateLockerRoom();
+            }
+            else if (_phase == DayPhase.Lineup)
+            {
+                // 版 2.02：中継オープニング。手動のときはスタメンで止まり、「キックオフ」で先へ進む。フルオートは見せない。
+                float before = _openingTime;
+                // 版 2.08：試合前の画面を作った直後のフレームは重く、deltaTime が大きくなって対戦カードを飛ばしていた。1 フレームで進めるのは 1/20 秒まで。
+                _openingTime += Mathf.Min(UnityEngine.Time.deltaTime, 0.05f);
+                if (_fullAuto)
                 {
-                    if (_dayElapsed < 0f) _dayElapsed = 0f;
-                    _dayElapsed += UnityEngine.Time.deltaTime;
-                    if (_dayElapsed >= NextSeconds(ReviewSeconds))
+                    if (_openingTime >= FullAutoNextSeconds) ConfirmLineup();
+                }
+                else
+                {
+                    if (!_autoPlay && !_openingReleased && before <= MatchScreenView.OpeningHoldAt)
+                        _openingTime = Mathf.Min(_openingTime, MatchScreenView.OpeningHoldAt);
+                    if (_openingTime >= MatchScreenView.OpeningLength)
                         ConfirmLineup();
                 }
             }
@@ -567,7 +601,22 @@ namespace SoccerClub.Core
                     }
                 }
             }
-            else if (_phase == DayPhase.Stats || _phase == DayPhase.Ranking || _phase == DayPhase.Settlement)
+            else if (_phase == DayPhase.Stats)
+            {
+                // 版 2.05：試合後の中継。手動のときは場面の最後で止まり「次へ」を待つ。
+                _postTime += UnityEngine.Time.deltaTime;
+                float length = MatchScreenView.PostShowLength(_postStep);
+                if (_autoPlay)
+                {
+                    if (_postTime >= (_fullAuto ? FullAutoNextSeconds : length + 0.6f))
+                        ContinuePostMatch();
+                }
+                else if (_postTime > length)
+                {
+                    _postTime = length;
+                }
+            }
+            else if (_phase == DayPhase.Ranking || _phase == DayPhase.Settlement)
             {
                 if (_autoPlay)
                 {
@@ -652,7 +701,7 @@ namespace SoccerClub.Core
                 || (_crowd != null && _crowd.SelectedId != null));
 
         bool CoveringScreen =>
-            _phase == DayPhase.Lineup || _phase == DayPhase.Stats || _phase == DayPhase.Ranking || _phase == DayPhase.Settlement || _phase == DayPhase.MonthReport
+            _phase == DayPhase.Lineup || _phase == DayPhase.LockerRoom || _phase == DayPhase.Stats || _phase == DayPhase.Ranking || _phase == DayPhase.Settlement || _phase == DayPhase.MonthReport
             || _phase == DayPhase.SponsorCut || _phase == DayPhase.Story || _matchScreen
             || _supportOpen || _sponsorOpen || _trainingOpen || _awakeOpen;
 
@@ -710,7 +759,8 @@ namespace SoccerClub.Core
             AdvanceOpenStory();
         }
 
-        void OnGUI()
+        // 版 2.10：OnGUI はタイトル画面（GameRunner.Title.cs）が受け、ゲームの画面はここで描く。
+        void DrawGameGui()
         {
             if (_bootError != null)
             {
@@ -727,11 +777,15 @@ namespace SoccerClub.Core
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            if (Session == null)
+            // 版 2.10：タイトルの「はじめから」では、セーブを残したままクラブ選択を出す（Session は前のセーブのまま）。
+            if (Session == null || _choosingNewClub)
             {
                 UseUiScreen();
-                if (_dialogs.DrawClubSelect(_font, _clubSelect.EmblemTexture, out int chosen))
-                    BeginGame(chosen);
+                var action = _dialogs.DrawClubSelect(_font, _clubSelect.EmblemTexture, TitleSaveInfo(), out int chosen);
+                if (action == ClubDialogView.ClubSelectAction.Start)
+                    StartChosenClub(chosen);
+                else if (action == ClubDialogView.ClubSelectAction.BackToTitle)
+                    _title.Reopen();
                 GUI.matrix = previousMatrix;
                 GUI.color = previousColor;
                 return;
@@ -789,11 +843,22 @@ namespace SoccerClub.Core
                 return;
             }
 
+            if (_phase == DayPhase.LockerRoom)
+            {
+                UseUiScreen();
+                DrawLockerRoom(club);
+                GUI.matrix = previousMatrix;
+                GUI.color = previousColor;
+                return;
+            }
+
             if (_phase == DayPhase.Lineup)
             {
                 UseUiScreen();
-                // 版 1.65 から Figma の match_preparation_redesign（試合後の画面と同じ枠）。
-                _dialogs.DrawMatchPreparation(Session, PlayerFixtureToday(), club, _lineupSheet, _opponentSheet, _crowd, _font);
+                // 版 2.02 から試合前の中継オープニング（MatchScreenView.Opening.cs）。以前は match_preparation_redesign の枠。
+                var openingFixture = PlayerFixtureToday();
+                // フルオートではオープニングを見せない（0.45 秒で試合に入るので、帯などが一瞬だけ見えないよう t=0 のまま描く）。
+                _matchScreenView.DrawOpening(openingFixture, club, _lineupSheet, _opponentSheet, _crowd, OpeningInfo(openingFixture, club), _fullAuto ? 0f : _openingTime, _font);
                 DrawLineupChrome();
                 GUI.matrix = previousMatrix;
                 GUI.color = previousColor;
@@ -803,8 +868,9 @@ namespace SoccerClub.Core
             if (_phase == DayPhase.Stats && _liveFixture != null)
             {
                 UseUiScreen();
-                _dialogs.DrawPostMatchResult(Session, _liveFixture, club, _font);
-                DrawRankingChrome();
+                // 版 2.05：試合後の中継（MatchScreenView.PostShow.cs）。以前は試合結果（評価）と順位表の 2 画面。
+                _matchScreenView.DrawPostShow(Session, _liveFixture, club, _crowd, _postStep, _postTime, _font);
+                DrawPostShowChrome();
                 GUI.matrix = previousMatrix;
                 GUI.color = previousColor;
                 return;
@@ -937,7 +1003,8 @@ namespace SoccerClub.Core
                 float progress = _dayElapsed <= 0f ? 0f : Mathf.Clamp01(_dayElapsed / AdvanceSeconds());
                 _matchScreenView.Draw(_liveFixture, progress, club, _font);
                 if (_crowd != null)
-                    _crowd.DrawGrowthRow(new Rect(48f, 900f, 1120f, 150f), _dayElapsed);
+                    // 版 2.04：下の他会場の途中経過（y 1032〜）に重ならないよう 20 上げた。
+                    _crowd.DrawGrowthRow(new Rect(48f, 880f, 1120f, 150f), _dayElapsed);
                 DrawDayGauge(MatchGaugeRect, Mathf.Clamp01(_dayElapsed / AdvanceSeconds()));
                 DrawAutoButton(MatchAutoRect);
                 DrawFullAutoButton(MatchAutoRect);
@@ -1789,19 +1856,40 @@ namespace SoccerClub.Core
 
         void DrawLineupChrome()
         {
-            float progress = _dayElapsed < 0f ? 0f : Mathf.Clamp01(_dayElapsed / NextSeconds(ReviewSeconds));
+            float progress = Mathf.Clamp01(_openingTime / MatchScreenView.OpeningLength);
             DrawDayGauge(LineupGaugeRect, progress);
-            // 版 1.84：AUTO 中も「キックオフ」を押せる（ゲージを待たずに進む）。
-            DrawDayPill(LineupDayButtonRect, null, 1f, "キックオフ", null, false);
             DrawAutoButton(LineupAutoRect);
             DrawFullAutoButton(LineupAutoRect);
+            // 版 2.02：「キックオフ」はスタメンの場面だけ出す（AUTO 中も押せる）。押すと注目選手・入場・キックオフへ進む。
+            bool kickoff = MatchScreenView.OpeningShowsLineup(_openingTime);
+            if (kickoff)
+                DrawDayPill(LineupDayButtonRect, null, 1f, "キックオフ", null, false);
 
             var click = Event.current;
-            if (click.type == EventType.MouseUp && click.button == 0 && InCapsule(LineupDayButtonRect, MouseInReference()))
+            if (click.type != EventType.MouseUp || click.button != 0) return;
+            if (kickoff && InCapsule(LineupDayButtonRect, MouseInReference()))
             {
-                ConfirmLineup();
+                _openingReleased = true;
+                _openingTime = Mathf.Max(_openingTime, MatchScreenView.OpeningReleaseAt);
                 click.Use();
+                return;
             }
+
+            // そのほかの場所をタップしたら、スタメンの前ならスタメンへ、スタメンのあとなら試合へ飛ばす。
+            float target = MatchScreenView.OpeningSkipTarget(_openingTime);
+            if (target < 0f) return;
+            _openingTime = Mathf.Max(_openingTime, target);
+            if (_openingTime >= MatchScreenView.OpeningLength) ConfirmLineup();
+            click.Use();
+        }
+
+        /// <summary>対戦カードの下の帯の文字：「リーグ 第12節　12/05　ホームゲーム」。</summary>
+        string OpeningInfo(Fixture fixture, Club club)
+        {
+            if (fixture == null) return "";
+            return ClubDialogView.CompetitionLabel(Session, fixture, club) + "　"
+                   + fixture.Date.ToString("MM/dd", System.Globalization.CultureInfo.InvariantCulture) + "　"
+                   + (fixture.Home == club ? "ホームゲーム" : "アウェイゲーム");
         }
 
         static bool HitsAutoButton(Vector2 mouse)
@@ -1865,11 +1953,148 @@ namespace SoccerClub.Core
             var today = PlayerFixtureToday();
             if (today != null && today.Result == null)
             {
-                OpenLineup();
+                // 版 2.09：中継のオープニングの前に、ロッカールームで作戦を決める。
+                OpenLockerRoom();
                 return;
             }
 
             StartDayAdvance();
+        }
+
+        // ---- 版 2.09：試合前のロッカールーム（MatchScreenView.Locker.cs）。
+
+        LockerTalk _locker;
+        int[] _lockerSequence;
+        int _lockerIndex;
+        float _lockerTime;
+        PlayingStyle? _lockerChoice;
+
+        int LockerStep => _lockerSequence != null && _lockerIndex < _lockerSequence.Length ? _lockerSequence[_lockerIndex] : MatchScreenView.LockerTeam;
+
+        void OpenLockerRoom()
+        {
+            var fixture = PlayerFixtureToday();
+            var club = Session.PlayerClub;
+            var opponent = fixture == null ? null : fixture.Home == club ? fixture.Away : fixture.Home;
+            var own = new ManagerLineupAi().BuildSheet(club);
+            var other = opponent != null ? new ManagerLineupAi().BuildSheet(opponent) : null;
+            _locker = LockerTalk.Build(Session, fixture, club, own, other);
+            _lockerChoice = null;
+            // フルオートでは見せず、おすすめの作戦で進める。
+            if (_fullAuto)
+            {
+                Session.SetTodayTactic(_locker.Recommended);
+                OpenLineup();
+                return;
+            }
+
+            _phase = DayPhase.LockerRoom;
+            _dayElapsed = -1f;
+            _lockerSequence = MatchScreenView.LockerSequence(_autoPlay);
+            _lockerIndex = 0;
+            _lockerTime = 0f;
+            _status = "ロッカールーム";
+        }
+
+        void UpdateLockerRoom()
+        {
+            if (_locker == null)
+            {
+                OpenLineup();
+                return;
+            }
+
+            _lockerTime += Mathf.Min(UnityEngine.Time.deltaTime, 0.05f);
+            int step = LockerStep;
+            if (_fullAuto)
+            {
+                if (!_lockerChoice.HasValue) ChooseTactic(_locker.Recommended);
+                FinishLockerRoom();
+                return;
+            }
+
+            if (!_autoPlay) return;
+            string text = _locker.Line(step, _lockerChoice);
+            if (step == MatchScreenView.LockerAsk && !_lockerChoice.HasValue)
+            {
+                if (_lockerTime >= MatchScreenView.LockerTyped(text) + MatchScreenView.LockerAutoPick)
+                    ChooseTactic(_locker.Recommended);
+                return;
+            }
+
+            if (_lockerTime >= MatchScreenView.LockerLineLength(text))
+                NextLockerLine();
+        }
+
+        void ChooseTactic(PlayingStyle style)
+        {
+            _lockerChoice = style;
+            Session.SetTodayTactic(style);
+            NextLockerLine();
+        }
+
+        void NextLockerLine()
+        {
+            _lockerIndex++;
+            _lockerTime = 0f;
+            // AUTO を切り替えたら、残りの台詞の順もそれに合わせる（今の台詞の次から）。
+            var sequence = MatchScreenView.LockerSequence(_autoPlay);
+            if (sequence != _lockerSequence && _lockerIndex > 0)
+            {
+                int last = _lockerSequence[Mathf.Min(_lockerIndex - 1, _lockerSequence.Length - 1)];
+                int next = 0;
+                while (next < sequence.Length && sequence[next] <= last) next++;
+                _lockerSequence = sequence;
+                _lockerIndex = next;
+            }
+
+            if (_lockerIndex >= _lockerSequence.Length) FinishLockerRoom();
+        }
+
+        void FinishLockerRoom()
+        {
+            if (!_lockerChoice.HasValue && _locker != null) Session.SetTodayTactic(_locker.Recommended);
+            _locker = null;
+            OpenLineup();
+        }
+
+        void DrawLockerRoom(Club club)
+        {
+            int step = LockerStep;
+            var fixture = PlayerFixtureToday();
+            _matchScreenView.DrawLocker(_locker, step, _lockerTime, _lockerChoice, _autoPlay, OpeningInfo(fixture, club), MouseInReference(), _font);
+            DrawAutoButton(LineupAutoRect);
+            DrawFullAutoButton(LineupAutoRect);
+            if (_locker == null || _phase != DayPhase.LockerRoom) return;
+
+            var click = Event.current;
+            if (click.type != EventType.MouseUp || click.button != 0) return;
+            var mouse = MouseInReference();
+            if (MatchScreenView.LockerOptionsReady(_locker, step, _lockerTime, _lockerChoice))
+            {
+                for (int i = 0; i < _locker.Options.Length; i++)
+                {
+                    if (!MatchScreenView.LockerOptionRect(i).Contains(mouse)) continue;
+                    click.Use();
+                    ChooseTactic(_locker.Options[i]);
+                    return;
+                }
+
+                // 作戦を選ぶまでは、ほかの場所をタップしても進めない。
+                click.Use();
+                return;
+            }
+
+            // 打っている途中なら全部出し、出しきっていれば次の台詞へ。作戦の札が出る前のタップは札を出すだけ。
+            click.Use();
+            string text = _locker.Line(step, _lockerChoice);
+            float typed = MatchScreenView.LockerTyped(text);
+            if (_lockerTime < typed)
+                _lockerTime = typed;
+            else if (step == MatchScreenView.LockerAsk && !_lockerChoice.HasValue)
+                _lockerTime = typed + 0.45f;
+            else
+                NextLockerLine();
         }
 
         void OpenLineup()
@@ -1883,7 +2108,9 @@ namespace SoccerClub.Core
             var fixture = PlayerFixtureToday();
             var opponent = fixture == null ? null : fixture.Home == Session.PlayerClub ? fixture.Away : fixture.Home;
             _opponentSheet = opponent != null ? new ManagerLineupAi().BuildSheet(opponent) : null;
-            _status = "スタメン紹介";
+            _openingTime = 0f;
+            _openingReleased = false;
+            _status = "試合前の中継";
         }
 
         void ConfirmLineup()
@@ -1899,6 +2126,8 @@ namespace SoccerClub.Core
         {
             if (Session == null || Session.GameOver || _phase != DayPhase.Idle || _dayElapsed >= 0f) return;
             Session.ClearSeasonNotice();
+            // 版 2.03：ゴールのリプレイはフルオートでは見せない。試合の長さに効くので、日を進める頭でだけ決める。
+            MatchScreenView.ReplayEnabled = !_fullAuto;
             _payrollBeforeGrowth = ClubMath.RenewalAnnual(Session.PlayerClub);
             _holdPayroll = true;
             _dayElapsed = 0f;
@@ -1907,6 +2136,8 @@ namespace SoccerClub.Core
             Session.RollDailyGrowth();
             Session.CopyDailyDeltas(_dayDeltas);
             _liveFixture = Session.ResolveTodayMatches();
+            // 版 2.04：試合画面の下の他会場の途中経過に、同じ日のほかの試合を渡す。
+            _matchScreenView.SetTickerFixtures(_liveFixture != null ? Session.Calendar.FixturesOn(Session.Time.CurrentDate) : null, _liveFixture);
             _matchScreen = _liveFixture != null && _liveFixture.Result != null;
             // 自クラブの試合を挟んだら、メイン画面のログは空から始める。
             if (_matchScreen) _growthLog.Clear();
@@ -1923,7 +2154,9 @@ namespace SoccerClub.Core
             _matchScreenView.ResetStatsScroll();
             _dialogs.ResetPostMatch();
             _dayElapsed = _autoPlay ? 0f : -1f;
-            _status = "試合スタッツ";
+            _postStep = 0;
+            _postTime = 0f;
+            _status = "試合後の中継";
         }
 
         void ContinuePostMatch()
@@ -1932,11 +2165,19 @@ namespace SoccerClub.Core
             _postMatchStepFrame = UnityEngine.Time.frameCount;
             if (_phase == DayPhase.Stats)
             {
-                // 選手の評価のあとに、日程と順位表を挟む。
-                _phase = DayPhase.Ranking;
-                _rankingView.Reset();
+                // 版 2.05：試合後の中継の次の場面へ。最後（順位表と日程）のあとは試合運営結果（試合リザルト）へ。
+                if (_postStep < MatchScreenView.PostShowSteps - 1)
+                {
+                    _postStep++;
+                    _postTime = 0f;
+                    _dayElapsed = _autoPlay ? 0f : -1f;
+                    return;
+                }
+
+                CaptureSupporters();
+                _phase = DayPhase.Settlement;
                 _dayElapsed = _autoPlay ? 0f : -1f;
-                _status = "順位表";
+                _status = "試合リザルト";
                 return;
             }
 
@@ -3015,6 +3256,28 @@ namespace SoccerClub.Core
             // 版 1.84：AUTO 中も「次へ」を出して押せるようにする（評価・ランキング・開催結果）。
             if (_dialogs.DrawPostMatchNext(RankingNextRect, _font))
                 ContinuePostMatch();
+        }
+
+        /// <summary>
+        /// 版 2.05：試合後の中継のゲージ・AUTO・「次へ」。ゲージはその場面の進み。
+        /// 「次へ」で次の場面へ。ほかの場所をタップしたら、インタビューは次の問いへ、ほかは場面の最後へ飛ばす。
+        /// </summary>
+        void DrawPostShowChrome()
+        {
+            float length = MatchScreenView.PostShowLength(_postStep);
+            DrawDayGauge(SponsorGaugeRect, Mathf.Clamp01(_postTime / length));
+            DrawAutoButton(SponsorAutoRect);
+            DrawFullAutoButton(SponsorFullAutoAnchor);
+            if (_dialogs.DrawPostMatchNext(RankingNextRect, _font))
+            {
+                ContinuePostMatch();
+                return;
+            }
+
+            var click = Event.current;
+            if (click.type != EventType.MouseUp || click.button != 0) return;
+            _postTime = Mathf.Max(_postTime, MatchScreenView.PostShowSkip(_postStep, _postTime));
+            click.Use();
         }
 
         /// <summary>収支報告のゲージ・AUTO・「次へ」（試合後の画面と同じ並び）。</summary>

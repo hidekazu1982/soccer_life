@@ -12,6 +12,8 @@ namespace SoccerClub.UI
     /// 右：「選んだクラブ」（小さいエンブレムとクラブ名、選んだクラブのユニフォームを着た正面の立ち絵、
     /// スタート時の戦力「中堅」、説明）。右下の黄色いボタン「このクラブで始める ▶」で開始。
     /// カードのダブルクリックでも開始する。
+    /// 版 2.10：左下に「◀ タイトルへ」（セーブは消さずにタイトルへ戻る）。開始の前に最終確認の枠を出し、
+    /// セーブがあるときは上書きされることを赤字で警告する。
     /// </summary>
     public sealed partial class ClubDialogView
     {
@@ -31,6 +33,22 @@ namespace SoccerClub.UI
         static readonly Rect CsStrength = new Rect(1296f, 724f, 398f, 65f);
         static readonly Rect CsNote = new Rect(1296f, 807f, 398f, 90f);
         static readonly Rect CsStart = new Rect(1468f, 966f, 420f, 84f);
+        // 版 2.10：タイトルへ戻るボタンと、開始の最終確認（Figma の clubselect_confirm）。
+        static readonly Rect CsBack = new Rect(32f, 966f, 340f, 84f);
+        static readonly Rect CsConfirm = new Rect(530f, 250f, 860f, 520f);
+        static readonly Rect CsConfirmCancel = new Rect(620f, 646f, 320f, 96f);
+        static readonly Rect CsConfirmOk = new Rect(980f, 646f, 320f, 96f);
+        static readonly Color CsWarning = Hex(0xB0412E);
+
+        /// <summary>クラブ選択で選ばれた操作。</summary>
+        public enum ClubSelectAction
+        {
+            None,
+            Start,
+            BackToTitle
+        }
+
+        bool _csConfirm;
 
         static readonly Color CsSelectedFill = Hex(0xFFF4D6);
         static readonly Color CsNoteText = Hex(0x5A4632);
@@ -42,8 +60,11 @@ namespace SoccerClub.UI
         int _csStandClub = -1;
         GUIStyle _csNote;
 
-        /// <summary>開始が確定したフレームだけ true。clubIndex は 0〜19。emblem は 0 始まりの番号で画像を返す。</summary>
-        public bool DrawClubSelect(Font font, Func<int, Texture2D> emblem, out int clubIndex)
+        /// <summary>
+        /// クラブ選択を描く。最終確認で「始める」を押したフレームだけ Start、「◀ タイトルへ」で BackToTitle。clubIndex は 0〜19。
+        /// emblem は 0 始まりの番号で画像を返す。saveInfo はいまのセーブ（クラブ名と日付）。null ならセーブなし（上書きの警告を出さない）。
+        /// </summary>
+        public ClubSelectAction DrawClubSelect(Font font, Func<int, Texture2D> emblem, string saveInfo, out int clubIndex)
         {
             EnsurePmStyles(font);
             if (_csNote == null || _csNote.font != _font)
@@ -60,23 +81,135 @@ namespace SoccerClub.UI
 
             int count = WorldFactory.ClubNames.Length;
             _csSelected = Mathf.Clamp(_csSelected, 0, Mathf.Max(0, count - 1));
+            clubIndex = _csSelected;
 
             MatchBackdrop.Draw(new Color(0f, 0f, 0f, 0.35f));
-            DrawCsFrame();
 
+            // 最終確認を出している間は、下の画面のボタンを押せなくする。
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = wasEnabled && !_csConfirm;
+            DrawCsFrame();
             bool start = DrawCsCards(emblem, count);
             DrawCsInfo(emblem, count);
             if (DrawCsStart()) start = true;
-
+            bool back = DrawCsBack();
+            GUI.enabled = wasEnabled;
             GUI.color = Color.white;
-            clubIndex = _csSelected;
-            if (start && count > 0)
+
+            if (!_csConfirm)
             {
-                ReleaseCsStand();
-                return true;
+                if (back)
+                {
+                    ReleaseCsStand();
+                    return ClubSelectAction.BackToTitle;
+                }
+
+                if (start && count > 0) _csConfirm = true;
+                return ClubSelectAction.None;
             }
 
-            return false;
+            var answer = DrawCsConfirm(emblem, saveInfo);
+            GUI.color = Color.white;
+            clubIndex = _csSelected;
+            if (answer > 0)
+            {
+                _csConfirm = false;
+                ReleaseCsStand();
+                return ClubSelectAction.Start;
+            }
+
+            if (answer < 0) _csConfirm = false;
+            return ClubSelectAction.None;
+        }
+
+        /// <summary>クラブ選択を開き直すとき、最終確認を閉じた状態にする。</summary>
+        public void ResetClubSelect()
+        {
+            _csConfirm = false;
+        }
+
+        bool DrawCsBack()
+        {
+            var rect = CsBack;
+            NcRound(new Rect(rect.x, rect.y + 5f, rect.width, rect.height), NcShade(0.4f), rect.height * 0.5f);
+            NcBox(rect, NcCream, NcDarkBrown, 5f, rect.height * 0.5f);
+            int previous = _ncBold.fontSize;
+            _ncBold.fontSize = 32;
+            NcLabel(rect, "◀ タイトルへ", _ncBold, NcDarkBrown);
+            _ncBold.fontSize = previous;
+            return GUI.Button(rect, GUIContent.none, _pmHit);
+        }
+
+        /// <summary>開始の最終確認。1＝始める、-1＝やめる（枠の外のタップも）、0＝まだ。</summary>
+        int DrawCsConfirm(Func<int, Texture2D> emblem, string saveInfo)
+        {
+            GUI.color = new Color(0f, 0f, 0f, 0.5f);
+            GUI.DrawTexture(new Rect(-2000f, -2000f, 1920f + 4000f, 1080f + 4000f), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            var box = CsConfirm;
+            NcRound(new Rect(box.x, box.y + 10f, box.width, box.height), NcShade(0.35f), 30f);
+            NcBox(box, NcCream, NcDarkBrown, 6f, 30f);
+
+            var plank = new Rect(box.center.x - 270f, box.y - 34f, 540f, 76f);
+            NcRound(new Rect(plank.x, plank.y + 5f, plank.width, plank.height), NcShade(0.4f), 38f);
+            GUI.DrawTexture(plank, NcPlankTexture(), ScaleMode.StretchToFill, true, 0f, Color.white, 0f, 38f);
+            NcOutline(plank, NcDarkBrown, 5f, 38f);
+            GUI.Label(plank, "最終確認", _ncTitle);
+
+            // 選んだクラブ（エンブレムとクラブ名）。
+            string name = WorldFactory.ClubNames.Length > 0 ? WorldFactory.ClubNames[_csSelected] ?? "" : "";
+            var row = new Rect(box.x + 60f, box.y + 70f, box.width - 120f, 110f);
+            NcBox(row, NcListRow, NcRowLine, 2f, 16f);
+            var texture = emblem != null ? emblem(_csSelected) : null;
+            if (texture != null)
+                GUI.DrawTexture(new Rect(row.x + 24f, row.y + 9f, 124f, 92f), texture, ScaleMode.ScaleToFit, true);
+            PmSmall(new Rect(row.x + 168f, row.y, row.width - 190f, row.height), name, NcDarkBrown, 38);
+
+            CsCenter(new Rect(box.x + 60f, box.y + 200f, box.width - 120f, 48f), "このクラブで新しいゲームを始めますか？", NcDarkBrown, 30);
+            if (!string.IsNullOrEmpty(saveInfo))
+            {
+                NcRound(new Rect(box.x + 60f, box.y + 262f, box.width - 120f, 104f), new Color(CsWarning.r, CsWarning.g, CsWarning.b, 0.1f), 14f);
+                CsCenter(new Rect(box.x + 84f, box.y + 270f, box.width - 168f, 44f), "⚠ セーブデータは上書きされます", CsWarning, 28);
+                CsCenter(new Rect(box.x + 84f, box.y + 314f, box.width - 168f, 44f), "いまのクラブ（" + saveInfo + "）は元に戻せません", CsWarning, 22);
+            }
+            else
+            {
+                CsCenter(new Rect(box.x + 60f, box.y + 262f, box.width - 120f, 104f), "スタート時の戦力はどのクラブでも同じです。", NcHeadBrown, 22);
+            }
+
+            int answer = 0;
+            if (CsPill(CsConfirmCancel, "やめる", NcCream)) answer = -1;
+            if (CsPill(CsConfirmOk, "始める", NcYellow)) answer = 1;
+
+            var click = Event.current;
+            if (answer == 0 && click != null && click.type == EventType.MouseUp && click.button == 0 && !box.Contains(click.mousePosition))
+            {
+                answer = -1;
+                click.Use();
+            }
+
+            return answer;
+        }
+
+        void CsCenter(Rect rect, string text, Color color, int size)
+        {
+            var style = _ncCell;
+            var previous = style.normal.textColor;
+            style.normal.textColor = color;
+            FitNcLabel(rect, text, style, size);
+            style.normal.textColor = previous;
+        }
+
+        bool CsPill(Rect rect, string text, Color fill)
+        {
+            NcRound(new Rect(rect.x, rect.y + 5f, rect.width, rect.height), NcShade(0.4f), rect.height * 0.5f);
+            NcBox(rect, fill, NcDarkBrown, 5f, rect.height * 0.5f);
+            int previous = _ncBold.fontSize;
+            _ncBold.fontSize = 34;
+            NcLabel(rect, text, _ncBold, NcDarkBrown);
+            _ncBold.fontSize = previous;
+            return GUI.Button(rect, GUIContent.none, _pmHit);
         }
 
         void DrawCsFrame()

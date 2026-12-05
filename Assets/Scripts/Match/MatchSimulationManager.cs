@@ -48,6 +48,17 @@ namespace SoccerClub.Match
         /// <summary>クラブごとの試合での強さの倍率（攻撃・守備にかける）。null なら 1。GameSession が設定する。</summary>
         public Func<Club, double> ClubStrengthModifier { get; set; }
 
+        /// <summary>版 2.09：クラブのその試合の作戦（ロッカールームで選ぶ）。null を返せば作戦なし。GameSession が設定する。</summary>
+        public Func<Club, TacticPlan?> TacticLookup { get; set; }
+
+        double Tactic(Club club, TacticStat stat)
+        {
+            var lookup = TacticLookup;
+            if (lookup == null || club == null) return 1d;
+            var plan = lookup(club);
+            return plan.HasValue ? MatchTactics.Factor(plan.Value, stat, _round >= DrawCount / 2) : 1d;
+        }
+
         readonly Dictionary<Player, double> _teamFactor = new Dictionary<Player, double>();
 
         // 版 1.82：味方に効くスキル（ピッチにいる選手の分）。開始時と交代のたびに作り直す。
@@ -153,8 +164,8 @@ namespace SoccerClub.Match
 
         bool RollAttacker(MatchTeamState home, MatchTeamState away)
         {
-            double h = TeamPower(home);
-            double a = TeamPower(away);
+            double h = TeamPower(home) * Tactic(home.Club, TacticStat.Attack);
+            double a = TeamPower(away) * Tactic(away.Club, TacticStat.Attack);
             double total = h + a;
             if (total <= 0d) return _random.NextDouble() < 0.5d;
             return _random.NextDouble() < h / total;
@@ -211,12 +222,12 @@ namespace SoccerClub.Match
                 double off;
                 if (shot)
                 {
-                    off = Shoot(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Shoot, SkillAction.Shoot, attack, defense, justReceived);
+                    off = Shoot(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Shoot, SkillAction.Shoot, attack, defense, justReceived) * Tactic(attack.Club, TacticStat.Shoot);
                 }
                 else
                 {
-                    double dribble = Dribble(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Dribble, SkillAction.Dribble, attack, defense, justReceived);
-                    double passing = Passing(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Pass, SkillAction.Pass, attack, defense, justReceived);
+                    double dribble = Dribble(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Dribble, SkillAction.Dribble, attack, defense, justReceived) * Tactic(attack.Club, TacticStat.Dribble);
+                    double passing = Passing(ball, ballSlot) * Skill(ball, ballSlot, SkillStat.Pass, SkillAction.Pass, attack, defense, justReceived) * Tactic(attack.Club, TacticStat.Pass);
                     double total = dribble + passing;
                     if (total > 0d && _random.NextDouble() < passing / total)
                         receiver = PickReceiver(attack.Sheet, attackers);
@@ -225,7 +236,7 @@ namespace SoccerClub.Match
                 }
 
                 var stop = shot ? SkillAction.StopShot : (pass ? SkillAction.StopPass : SkillAction.StopDribble);
-                double def = Defense(defensePlayers[d], defenseSlots[d]) * Skill(defensePlayers[d], defenseSlots[d], SkillStat.Defense, stop, defense, attack, false);
+                double def = Defense(defensePlayers[d], defenseSlots[d]) * Skill(defensePlayers[d], defenseSlots[d], SkillStat.Defense, stop, defense, attack, false) * Tactic(defense.Club, TacticStat.Defense);
                 stepHolder.Add(holder);
                 stepPass.Add(pass);
                 if (Roll(off, def))

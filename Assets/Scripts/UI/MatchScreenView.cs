@@ -81,8 +81,10 @@ namespace SoccerClub.UI
         const float StandsHaze = 0.30f;
 
         const float WalkFrameSeconds = 0.1f;
-        const float MatchLengthScale = 2f;
-        const float GoalRoundWeight = 2f;
+        // 版 2.07：テンポが速すぎたので 2 → 3（試合の動き・演出がすべて 1.5 倍の長さになる。1 単位はおよそ 3 秒）。
+        const float MatchLengthScale = 3f;
+        // 版 2.00：ゴール速報と得点者テロップを入れるため 2 → 2.6 に延ばした（ゴール 1 本で約 1.2 秒長くなる）。
+        const float GoalRoundWeight = 2.6f;
 
         // 1 回の抽選の中の時間割（単位は「回」。ゴールの回は 2 回分の長さがある）。
         const float BuildUpEnd = 0.30f;
@@ -130,7 +132,7 @@ namespace SoccerClub.UI
             if (events == null || events.Count == 0) return daySeconds * MatchLengthScale;
             float weight = 0f;
             for (int i = 0; i < events.Count; i++)
-                weight += RoundWeight(events[i]);
+                weight += RoundWeight(events, i);
             // PK 戦があれば、その長さ（回の単位）を足す。
             weight += PenaltyWeight(fixture.Result);
             return daySeconds * MatchLengthScale * (weight / Mathf.Max(1, events.Count));
@@ -140,6 +142,7 @@ namespace SoccerClub.UI
         {
             EnsureStyles(font);
             EnsureArt();
+            _bcReplay = false;
             if (fixture != null) RememberFixture(fixture);
             if (fixture != null && fixture.Home != null) _standsKit = AvatarLibrary.Kit(fixture.Home.EmblemIndex);
             GUI.color = Color.white;
@@ -150,7 +153,6 @@ namespace SoccerClub.UI
             {
                 DrawField(true);
                 DrawHeader(fixture, 0, 0, false, false, 0f);
-                DrawEleven(result, viewer, 0, false, 0f);
                 return;
             }
 
@@ -160,7 +162,7 @@ namespace SoccerClub.UI
             {
                 float matchWeight = 0f;
                 for (int i = 0; i < events.Count; i++)
-                    matchWeight += RoundWeight(events[i]);
+                    matchWeight += RoundWeight(events, i);
                 float share = matchWeight / (matchWeight + penaltyWeight);
                 if (progress >= share)
                 {
@@ -187,9 +189,17 @@ namespace SoccerClub.UI
 
             var duel = events[round];
             bool attackLeft = duel.AttackClub == fixture.Home;
-            float units = local * RoundWeight(duel);
+            float units = local * RoundWeight(events, round);
+            // 版 2.03：ゴールの回の得点者テロップのあとはリプレイ。選手とボールはシュートの直前からゆっくりもう一度動かす。
+            float playUnits;
+            float replayLocal;
+            _bcReplay = ReplayUnits(duel, units, out playUnits, out replayLocal);
+            // 版 2.03：リプレイ中はカメラをゴールの場面へ寄せる（ピッチと選手とボールだけ。テロップは寄せない）。
+            var cameraMatrix = GUI.matrix;
+            if (_bcReplay) ApplyReplayCamera(attackLeft, replayLocal);
             DrawField(attackLeft);
-            DrawPlay(duel, attackLeft, units);
+            DrawPlay(duel, attackLeft, playUnits);
+            GUI.matrix = cameraMatrix;
 
             int homeGoals = GoalsBefore(result, round);
             int awayGoals = GoalsBefore(result, round, false);
@@ -208,14 +218,23 @@ namespace SoccerClub.UI
 
             float pop = scored ? Mathf.Clamp01((units - ShotEnd) / ScorePopLength) : 1f;
             bool popping = scored && pop < 1f;
-            DrawHeader(fixture, homeGoals, awayGoals, popping && attackLeft, popping && !attackLeft, pop);
-            DrawEleven(result, viewer, round, progress >= 1f, units);
-            DrawClock(fixture, events, round);
-            DrawGoalLists(fixture, result, round, scored);
-            DrawSubstitutions(fixture, result, round, units);
-            DrawGoalEffect(fixture, result, round, duel, units);
-            // 版 1.62 から幕はいちばん上に描き、覆っている間はエンブレム以外（上部のカード・スコア・時計など）をすべて隠す。
-            DrawTransition(events, round, units, progress);
+            // 版 2.00：テレビ中継風（MatchScreenView.Broadcast.cs）。上部の 11 人のカードと、エンブレムの下のゴールの記録は出さない。
+            // 版 2.05：リプレイ中はスコアバグ・時間タブ・ロゴ・他会場を出さない（シネマの黒帯の下から時間タブがはみ出していた）。
+            if (!_bcReplay)
+            {
+                DrawHeader(fixture, homeGoals, awayGoals, popping && attackLeft, popping && !attackLeft, pop);
+                DrawBroadcastClock(fixture, events, round);
+            }
+            // 版 2.04：いちばん下に他会場の途中経過（MatchScreenView.Ticker.cs）。リプレイの黒帯・ボード・切り替わりの帯はこの上に重なる。
+            if (!_bcReplay) DrawBroadcastTicker(events, round, units);
+            // 版 2.01：勝負テロップ（下の真ん中）と、ハーフタイム・試合終了のボード（MatchScreenView.Board.cs）。
+            DrawBroadcastDuel(result, duel, round, units);
+            DrawBroadcastSubstitutions(fixture, result, round, units);
+            DrawBroadcastGoal(fixture, result, round, duel, units);
+            if (_bcReplay) DrawReplayFrame(replayLocal);
+            DrawBroadcastBoard(fixture, result, events, round, units);
+            // 版 1.62 から幕はいちばん上に描き、覆っている間はエンブレム以外（スコア・時計など）をすべて隠す。
+            DrawBroadcastTransition(events, round, units, progress);
             GUI.color = Color.white;
         }
 
@@ -227,7 +246,7 @@ namespace SoccerClub.UI
         void DrawTransition(List<DuelEvent> events, int round, float units, float progress)
         {
             if (events == null || events.Count < 2 || progress <= 0f || progress >= 1f) return;
-            float weight = RoundWeight(events[round]);
+            float weight = RoundWeight(events, round);
             float cover;
             bool closing;
             Club club;
@@ -312,6 +331,16 @@ namespace SoccerClub.UI
             float x = GameRunner.HorizontalEdgeInset;
             float y = GameRunner.VerticalEdgeInset;
             var canvas = new Rect(-x, -y, GameRunner.ReferenceWidth + x * 2f, GameRunner.ReferenceHeight + y * 2f);
+            // 版 2.05：ピッチの絵は画面いっぱいに切り抜いて伸ばすので、横長のスマホでは 1920×1080 のときより大きく写り、
+            // ゴールが外へずれる。その倍率を覚えておき、ゴールの的と GK の位置を絵に合わせる（OnField）。
+            s_fieldScale = 1f;
+            if (_field != null && _field.width > 0 && _field.height > 0)
+            {
+                float fit = Mathf.Max(canvas.width / _field.width, canvas.height / _field.height);
+                float design = Mathf.Max(GameRunner.ReferenceWidth / (float)_field.width, GameRunner.ReferenceHeight / (float)_field.height);
+                s_fieldScale = design > 0f ? fit / design : 1f;
+            }
+
             DrawStands(canvas);
             if (_field == null)
             {
@@ -356,20 +385,8 @@ namespace SoccerClub.UI
 
         void DrawHeader(Fixture fixture, int home, int away, bool homePop, bool awayPop, float pop)
         {
-            // スコアの後ろの枠（版 1.60。観客席の上でも読めるように）。
-            DrawScoreFrame();
-            if (fixture != null)
-            {
-                var homeEmblem = Emblem(fixture.Home);
-                var awayEmblem = Emblem(fixture.Away);
-                if (homeEmblem != null) GUI.DrawTexture(HomeEmblem, homeEmblem, ScaleMode.ScaleToFit, true);
-                if (awayEmblem != null) GUI.DrawTexture(AwayEmblem, awayEmblem, ScaleMode.ScaleToFit, true);
-            }
-
-            float top = ScoreCenterY - ScoreHeight * 0.5f;
-            DrawScoreFigure(new Rect(630f, top, 300f, ScoreHeight), home, homePop, pop, _bigScoreRight);
-            GUI.Label(new Rect(930f, top, 60f, ScoreHeight), "-", _bigScore);
-            DrawScoreFigure(new Rect(990f, top, 300f, ScoreHeight), away, awayPop, pop, _bigScoreLeft);
+            // 版 2.00：中央のスコア札と左右のエンブレムをやめ、左上のスコアバグと右上のロゴ・LIVE にした。
+            DrawBroadcastHeader(fixture, home, away, homePop, awayPop, pop);
         }
 
         void DrawScoreFigure(Rect rect, int value, bool pop, float t, GUIStyle style)
@@ -850,12 +867,26 @@ namespace SoccerClub.UI
             GUI.matrix = matrix;
         }
 
-        /// <summary>ゴールの到達点。GK の体の中心から、ボール 1 個分ほど奥（ゴール側）。</summary>
+        /// <summary>
+        /// ゴールの到達点。1920×1080 のときの GK の体の中心から、ボール 1 個分ほど奥（ゴール側）を、
+        /// 版 2.05 からピッチの絵の写り方（OnField）に合わせる。以前は横長のスマホでネットの手前に落ちていた。
+        /// </summary>
         static Vector2 GoalTarget(bool attackLeft)
         {
-            var keeper = SlotOrigin(GoalkeeperSlot, attackLeft) + BodyCenter;
+            var keeper = DesignSlotOrigin(GoalkeeperSlot, attackLeft) + BodyCenter;
             float side = attackLeft ? 1f : -1f;
-            return new Vector2(keeper.x + side * (70f + BallSize), keeper.y + 10f);
+            return OnField(new Vector2(keeper.x + side * (70f + BallSize), keeper.y + 10f));
+        }
+
+        /// <summary>ピッチの絵の倍率（1920×1080 のときを 1）。DrawField が毎回決める。</summary>
+        static float s_fieldScale = 1f;
+
+        /// <summary>1920×1080 のときのピッチの絵の上の点を、今の画面での位置にする（絵は画面の真ん中を中心に伸びる）。</summary>
+        static Vector2 OnField(Vector2 point)
+        {
+            float cx = GameRunner.ReferenceWidth * 0.5f;
+            float cy = GameRunner.ReferenceHeight * 0.5f;
+            return new Vector2(cx + (point.x - cx) * s_fieldScale, cy + (point.y - cy) * s_fieldScale);
         }
 
         /// <summary>止めた選手（最後まで残った守備側）の体。</summary>
@@ -900,8 +931,19 @@ namespace SoccerClub.UI
             return new Vector2(x, origin.y + BallAtFeet.y + BallSize * 0.5f);
         }
 
-        /// <summary>攻撃側が右のときは、左右を反転した位置。</summary>
+        /// <summary>
+        /// 攻撃側が右のときは、左右を反転した位置。版 2.05：GK だけはゴールの前に立つよう、横の位置をピッチの絵に合わせる
+        /// （横長のスマホでゴールが外へずれても、GK がゴールから離れないように）。
+        /// </summary>
         static Vector2 SlotOrigin(int slot, bool attackLeft)
+        {
+            var origin = DesignSlotOrigin(slot, attackLeft);
+            if (slot != GoalkeeperSlot) return origin;
+            float center = OnField(new Vector2(origin.x + FrameSize * 0.5f, 0f)).x;
+            return new Vector2(center - FrameSize * 0.5f, origin.y);
+        }
+
+        static Vector2 DesignSlotOrigin(int slot, bool attackLeft)
         {
             var origin = SlotOrigins[Mathf.Clamp(slot, 0, SlotOrigins.Length - 1)];
             if (attackLeft) return origin;
@@ -958,23 +1000,19 @@ namespace SoccerClub.UI
             return goals;
         }
 
-        static float RoundWeight(DuelEvent duel)
-        {
-            // 回の終わりに、トランジションのタメの分を足す（最後の回は試合終了の余韻になる）。
-            return (duel != null && duel.Goal ? GoalRoundWeight : 1f) + TransitionHold;
-        }
+        // 回の長さ RoundWeight(events, round) は MatchScreenView.Board.cs（版 2.01 でハーフタイムと試合終了のボードの分を足した）。
 
         static void Locate(List<DuelEvent> events, float progress, out int round, out float local)
         {
             float weightSum = 0f;
             for (int i = 0; i < events.Count; i++)
-                weightSum += RoundWeight(events[i]);
+                weightSum += RoundWeight(events, i);
             float cursor = Mathf.Clamp01(progress) * weightSum;
             round = events.Count - 1;
             local = 1f;
             for (int i = 0; i < events.Count; i++)
             {
-                float weight = RoundWeight(events[i]);
+                float weight = RoundWeight(events, i);
                 if (cursor < weight || i == events.Count - 1)
                 {
                     round = i;

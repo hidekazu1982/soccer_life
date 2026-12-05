@@ -323,6 +323,7 @@ namespace SoccerClub.Core
             {
                 simulation.RelationLookup = (a, b) => _relations.StageBetween(a.Id, b.Id);
                 simulation.ClubStrengthModifier = ClubMatchFactor;
+                simulation.TacticLookup = ClubTactic;
                 simulation.StaminaBaseline = LeagueStaminaBaseline;
             }
             ReleaseOperatingReserve(playerClub);

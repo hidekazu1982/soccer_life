@@ -531,7 +531,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>「リーグ第N節」（自クラブのリーグ戦を日付順に数える）、カップは「カップN」。</summary>
-        static string CompetitionLabel(GameSession session, Fixture fixture, Club club)
+        internal static string CompetitionLabel(GameSession session, Fixture fixture, Club club)
         {
             if (fixture == null) return "";
             if (!fixture.IsLeague)
