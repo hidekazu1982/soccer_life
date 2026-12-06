@@ -1052,7 +1052,7 @@ namespace SoccerClub.UI
             ReleasePortrait();
             if (!_avatars.Ready) _avatars.Load();
             if (!_avatars.Ready) return null;
-            var stand = _avatars.CreateStand(staff.Id, AvatarLibrary.Kit(club.EmblemIndex), AvatarLibrary.NaturalHair(staff.Id), 0, AvatarLibrary.OutfitOf(staff), gender: staff.Gender);
+            var stand = _avatars.CreateStand(staff.Id, AvatarLibrary.Kit(club.EmblemIndex), AvatarLibrary.NaturalHair(staff.Id), PortraitPixels, AvatarLibrary.OutfitOf(staff), gender: staff.Gender);
             if (stand == null) return null;
             _portrait = stand;
             _portraitId = staff.Id;

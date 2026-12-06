@@ -11,6 +11,8 @@ namespace SoccerClub.UI
     /// ・つづきから（またはボタンの外のタップ）：タイトルを 0.7 秒でフェードアウトし、裏で動いているメイン画面へそのまま移る。
     /// ・はじめから：タイトルを消してクラブ選択へ移る。セーブはクラブを決めるまで消さない（版 2.10。確認はクラブ選択の最終確認で出す）。
     /// ・クラブ選択の「タイトルへ戻る」で、最後のフレームとボタンの状態のタイトルを 0.4 秒でもう一度出す（<see cref="Reopen"/>）。
+    /// ・グリーンバックはシェーダー（Resources/Title/TitleChromaKey）で抜き、裏のメイン画面（キャラが歩く背景）を見せる。
+    ///   止めた絵は抜いた PNG（title_logo_first_key / title_logo_last_key）。シェーダーが使えないときは前の緑の地に戻す。
     /// 座標は 1920×1080 の基準（GameRunner.UiFitMatrix）。描画は IMGUI、入力は Update で GameRunner から渡す。
     /// </summary>
     public sealed class TitleScreenView
@@ -61,6 +63,9 @@ namespace SoccerClub.UI
         RenderTexture _movie;
         Texture2D _firstFrame;
         Texture2D _lastFrame;
+        Texture2D _firstKeyed;
+        Texture2D _lastKeyed;
+        Material _keyMaterial;
         float _stageTime;
         float _waitTime;
         bool _videoFailed;
@@ -86,18 +91,35 @@ namespace SoccerClub.UI
         public void Reopen()
         {
             ReleaseMovie();
-            _firstFrame = Resources.Load<Texture2D>("Title/title_logo_first");
-            _lastFrame = Resources.Load<Texture2D>("Title/title_logo_last");
+            LoadStills();
             _stage = Stage.Entering;
             _stageTime = 0f;
             _pressed = -1;
             _pressInReady = false;
         }
 
-        public void Open(GameObject host)
+        /// <summary>グリーンバックを抜いて描ける（シェーダーと抜いた絵がそろっている）。</summary>
+        bool CanKey => _keyMaterial != null && _firstKeyed != null && _lastKeyed != null;
+
+        void LoadStills()
         {
             _firstFrame = Resources.Load<Texture2D>("Title/title_logo_first");
             _lastFrame = Resources.Load<Texture2D>("Title/title_logo_last");
+            _firstKeyed = Resources.Load<Texture2D>("Title/title_logo_first_key");
+            _lastKeyed = Resources.Load<Texture2D>("Title/title_logo_last_key");
+            if (_keyMaterial == null)
+            {
+                var shader = Resources.Load<Shader>("Title/TitleChromaKey");
+                if (shader != null && shader.isSupported)
+                    _keyMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+                else
+                    Debug.LogWarning("SoccerClub: タイトルのグリーンバックを抜くシェーダーが使えません。緑の地で出します。");
+            }
+        }
+
+        public void Open(GameObject host)
+        {
+            LoadStills();
             _stage = Stage.Playing;
             _stageTime = 0f;
             _waitTime = 0f;
@@ -286,11 +308,19 @@ namespace SoccerClub.UI
             _stage = Stage.Closed;
             _firstFrame = null;
             _lastFrame = null;
+            _firstKeyed = null;
+            _lastKeyed = null;
+            if (_keyMaterial != null)
+            {
+                UnityEngine.Object.Destroy(_keyMaterial);
+                _keyMaterial = null;
+            }
             Resources.UnloadUnusedAssets();
         }
 
         /// <summary>OnGUI で、UiFitMatrix にしてから呼ぶ。画面全体を緑で塗る（フェード中は薄くなる）。</summary>
-        public void Draw(Font font, bool canContinue, string saveInfo)
+        /// <param name="overMain">裏にメイン画面を描いた。true ならグリーンバックを抜いて見せる（抜けないときは緑の地）。</param>
+        public void Draw(Font font, bool canContinue, string saveInfo, bool overMain)
         {
             if (_stage == Stage.Closed) return;
             EnsureStyles(font);
@@ -312,19 +342,33 @@ namespace SoccerClub.UI
                 alpha = t * t * (3f - 2f * t);
             }
 
-            // 画面いっぱいの地（16:9 以外で出る余白も同じ緑にする）。
+            bool keyed = overMain && CanKey;
             GUI.matrix = Matrix4x4.identity;
-            GUI.color = new Color(Green.r, Green.g, Green.b, alpha);
+            if (keyed)
+            {
+                // メイン画面の上：少しだけ暗くして、ロゴとボタンを浮かせる。
+                GUI.color = new Color(0f, 0f, 0f, 0.18f * alpha);
+            }
+            else
+            {
+                // 画面いっぱいの地（16:9 以外で出る余白も同じ緑にする）。
+                GUI.color = new Color(Green.r, Green.g, Green.b, alpha);
+            }
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.matrix = previousMatrix;
 
             // ロゴ（動画 → 止まったら最後のフレームの絵）。
             var logo = ScaleAround(LogoRect, zoom);
-            Texture logoTexture = LogoTexture();
-            if (logoTexture != null)
+            if (keyed)
+                DrawKeyedLogo(logo, alpha);
+            else
             {
-                GUI.color = new Color(1f, 1f, 1f, alpha);
-                GUI.DrawTexture(logo, logoTexture, ScaleMode.ScaleToFit, false);
+                Texture logoTexture = LogoTexture();
+                if (logoTexture != null)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, alpha);
+                    GUI.DrawTexture(logo, logoTexture, ScaleMode.ScaleToFit, false);
+                }
             }
 
             if (_stage != Stage.Playing)
@@ -336,6 +380,9 @@ namespace SoccerClub.UI
                     DrawButton(ContinueRect, "つづきから", "CONTINUE", Yellow, Dark, Brown, _pressed == 1 && _stage == Stage.Ready, buttons, 42);
                     if (!string.IsNullOrEmpty(saveInfo))
                     {
+                        // メイン画面の上でも読めるよう、暗い帯を敷く。
+                        Round(new Rect(SaveInfoRect.x + 40f, SaveInfoRect.y + 2f, SaveInfoRect.width - 80f, SaveInfoRect.height - 4f),
+                            new Color(0.18f, 0.11f, 0.04f, 0.55f), 18f, buttons);
                         GUI.color = new Color(1f, 1f, 1f, buttons);
                         _sub.normal.textColor = new Color(0.98f, 1f, 0.96f, 1f);
                         _sub.fontSize = 24;
@@ -349,6 +396,23 @@ namespace SoccerClub.UI
             }
 
             GUI.color = previousColor;
+        }
+
+        /// <summary>動画はシェーダーで緑を抜いて描く。止めた絵は抜いた PNG。</summary>
+        void DrawKeyedLogo(Rect logo, float alpha)
+        {
+            bool movie = _stage == Stage.Playing && _player != null && _movie != null && _player.isPlaying && _player.frame > 0;
+            if (movie)
+            {
+                if (Event.current == null || Event.current.type != EventType.Repaint) return;
+                _keyMaterial.SetFloat("_Alpha", alpha);
+                Graphics.DrawTexture(logo, _movie, _keyMaterial);
+                return;
+            }
+
+            var still = _stage == Stage.Playing ? _firstKeyed : _lastKeyed;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.DrawTexture(logo, still, ScaleMode.ScaleToFit, true);
         }
 
         Texture LogoTexture()

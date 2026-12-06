@@ -49,6 +49,9 @@ namespace SoccerClub.UI
             public bool Relation;
             public RelationStage Next;
 
+            /// <summary>居残り練習（版 2.11。見せている間はメイン画面の UI を隠す）。</summary>
+            public bool Practice;
+
             /// <summary>立ち絵の画面の背景（Resources のパス）。空ならメイン画面の上に重ねる（版 1.90、日常イベント）。</summary>
             public string Background;
             public readonly string[] Id = new string[MaxBeats];
@@ -63,6 +66,7 @@ namespace SoccerClub.UI
                 BeatCount = 0;
                 Relation = false;
                 Next = RelationStage.None;
+                Practice = false;
                 Background = null;
                 for (int i = 0; i < MaxBeats; i++)
                 {
@@ -123,6 +127,9 @@ namespace SoccerClub.UI
         /// 歩いているキャラにはズームも吹き出しも出さず、GameRunner が立ち絵の画面を重ねる。
         /// </summary>
         public bool Spotlight => Active && _talkFriend;
+
+        /// <summary>版 2.11：居残り練習を見せている最中（2 人が歩み寄る間と立ち絵の画面）。GameRunner はメイン画面の UI を隠す。</summary>
+        public bool PracticeShowing => _play.Practice && (Active || _gathering);
 
         /// <summary>
         /// 関係イベント・居残り練習（立ち絵の画面）の台詞を、待たずに次へ進める（版 1.66、画面タップ）。
@@ -822,6 +829,7 @@ namespace SoccerClub.UI
                 return false;
             if (!BeginRelation(_crowd, a.Id, NameOf(a, null), lineA, b.Id, NameOf(b, null), lineB, result, RelationStage.None))
                 return false;
+            if (_fill != null) _fill.Practice = true;
             _seen.Add(ExtraPracticeKey(info));
             return true;
         }

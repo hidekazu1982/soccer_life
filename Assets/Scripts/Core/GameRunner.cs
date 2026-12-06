@@ -147,7 +147,8 @@ namespace SoccerClub.Core
         TeamSheet _lineupSheet;
         // 版 2.02：試合前の中継オープニングの経過（秒）と、手動のときに「キックオフ」を押したか。
         float _openingTime;
-        bool _openingReleased;
+        // 版 2.11：手動で止まったスタメンの場面を、ボタンで何回先へ進めたか（0＝自クラブで止まる、1＝相手で止まる、2＝もう止まらない）。
+        int _openingReleases;
         // 版 2.05：試合後の中継（選手評価・ヒーローインタビュー・監督インタビュー・順位表）の場面と経過（秒）。
         int _postStep;
         float _postTime;
@@ -559,8 +560,9 @@ namespace SoccerClub.Core
                 }
                 else
                 {
-                    if (!_autoPlay && !_openingReleased && before <= MatchScreenView.OpeningHoldAt)
-                        _openingTime = Mathf.Min(_openingTime, MatchScreenView.OpeningHoldAt);
+                    float holdAt = MatchScreenView.OpeningHoldAt(_openingReleases);
+                    if (!_autoPlay && holdAt >= 0f && before <= holdAt)
+                        _openingTime = Mathf.Min(_openingTime, holdAt);
                     if (_openingTime >= MatchScreenView.OpeningLength)
                         ConfirmLineup();
                 }
@@ -785,7 +787,11 @@ namespace SoccerClub.Core
                 if (action == ClubDialogView.ClubSelectAction.Start)
                     StartChosenClub(chosen);
                 else if (action == ClubDialogView.ClubSelectAction.BackToTitle)
+                {
+                    // 版 2.10：タイトルの裏はメイン画面に戻す（セーブが無いときは緑の地）。
+                    _choosingNewClub = false;
                     _title.Reopen();
+                }
                 GUI.matrix = previousMatrix;
                 GUI.color = previousColor;
                 return;
@@ -1024,6 +1030,13 @@ namespace SoccerClub.Core
             if (_crowd != null && !hideCast)
                 _crowd.Draw(_dayElapsed, false, talking);
             var worldMouse = MouseInReference();
+            // 版 2.10：タイトルの裏では、キャラと建物だけを見せる。
+            if (TitleHidesMainChrome)
+            {
+                GUI.matrix = previousMatrix;
+                GUI.color = previousColor;
+                return;
+            }
 
             UseMainChrome();
             var chromeMouse = MouseInReference();
@@ -1065,21 +1078,26 @@ namespace SoccerClub.Core
             bool clubhouseDialog = _dialogs.Current == ClubDialogView.Kind.Clubhouse;
             if (Event.current.type == EventType.Repaint)
                 _growthLog.Tick(UnityEngine.Time.unscaledDeltaTime);
-            if (!_dialogs.IsOpen && (_crowd == null || _crowd.SelectedId == null))
-                _growthLog.Draw(GrowthLogOrigin, _font);
-            DrawEmblem(club);
-            DrawDayOff();
-            if (!hideCast)
-                DrawCharacterMessage(club);
-            DrawSupportCallout();
-            DrawPickups();
-            if (!clubhouseDialog)
-                DrawInfoPlates(club);
-            DrawMenuButton();
-            DrawAutoButton(MainAutoRect);
-            DrawFullAutoButton(MainFullAutoAnchor);
-            DrawDebugMenu();
-            DrawDayControl();
+            // 版 2.11：居残り練習を見せている間は、メイン画面の UI（エンブレム・日付などの札・メニュー・AUTO・日送り・成長ログなど）を隠す。
+            bool hideChrome = _miniEvents.PracticeShowing;
+            if (!hideChrome)
+            {
+                if (!_dialogs.IsOpen && (_crowd == null || _crowd.SelectedId == null))
+                    _growthLog.Draw(GrowthLogOrigin, _font);
+                DrawEmblem(club);
+                DrawDayOff();
+                if (!hideCast)
+                    DrawCharacterMessage(club);
+                DrawSupportCallout();
+                DrawPickups();
+                if (!clubhouseDialog)
+                    DrawInfoPlates(club);
+                DrawMenuButton();
+                DrawAutoButton(MainAutoRect);
+                DrawFullAutoButton(MainFullAutoAnchor);
+                DrawDebugMenu();
+                DrawDayControl();
+            }
             if (!hideCast)
                 DrawMiniEventSpotlight();
             if (_dialogs.IsOpen)
@@ -1861,16 +1879,18 @@ namespace SoccerClub.Core
             DrawAutoButton(LineupAutoRect);
             DrawFullAutoButton(LineupAutoRect);
             // 版 2.02：「キックオフ」はスタメンの場面だけ出す（AUTO 中も押せる）。押すと注目選手・入場・キックオフへ進む。
-            bool kickoff = MatchScreenView.OpeningShowsLineup(_openingTime);
+            // 版 2.11：自クラブのスタメンでは「相手のスタメン」（押すと相手のスタメンへ）、相手のスタメンでは「キックオフ」。
+            int lineupIndex = MatchScreenView.OpeningLineupIndex(_openingTime);
+            bool kickoff = lineupIndex >= 0;
             if (kickoff)
-                DrawDayPill(LineupDayButtonRect, null, 1f, "キックオフ", null, false);
+                DrawDayPill(LineupDayButtonRect, null, 1f, MatchScreenView.OpeningButtonLabel(lineupIndex), null, false);
 
             var click = Event.current;
             if (click.type != EventType.MouseUp || click.button != 0) return;
             if (kickoff && InCapsule(LineupDayButtonRect, MouseInReference()))
             {
-                _openingReleased = true;
-                _openingTime = Mathf.Max(_openingTime, MatchScreenView.OpeningReleaseAt);
+                _openingReleases = Mathf.Max(_openingReleases, lineupIndex + 1);
+                _openingTime = Mathf.Max(_openingTime, MatchScreenView.OpeningReleaseAt(lineupIndex));
                 click.Use();
                 return;
             }
@@ -1979,11 +1999,12 @@ namespace SoccerClub.Core
             var own = new ManagerLineupAi().BuildSheet(club);
             var other = opponent != null ? new ManagerLineupAi().BuildSheet(opponent) : null;
             _locker = LockerTalk.Build(Session, fixture, club, own, other);
-            _lockerChoice = null;
-            // フルオートでは見せず、おすすめの作戦で進める。
+            // 版 2.10：作戦はプレイヤーが選ばず、監督が得意戦術で決める。
+            _lockerChoice = _locker.Recommended;
+            Session.SetTodayTactic(_locker.Recommended);
+            // フルオートでは見せない。
             if (_fullAuto)
             {
-                Session.SetTodayTactic(_locker.Recommended);
                 OpenLineup();
                 return;
             }
@@ -2109,7 +2130,7 @@ namespace SoccerClub.Core
             var opponent = fixture == null ? null : fixture.Home == Session.PlayerClub ? fixture.Away : fixture.Home;
             _opponentSheet = opponent != null ? new ManagerLineupAi().BuildSheet(opponent) : null;
             _openingTime = 0f;
-            _openingReleased = false;
+            _openingReleases = 0;
             _status = "試合前の中継";
         }
 

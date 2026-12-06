@@ -42,8 +42,14 @@ namespace SoccerClub.Core
                     break;
             }
 
-            // フェードアウト中は裏の画面を動かす（キャラが歩く）。入力はまだ渡さない。
-            return !_title.Leaving;
+            // 裏のメイン画面のキャラは歩かせる（日は進めない）。フェードアウト中はメインの処理をそのまま動かす。入力はまだ渡さない。
+            if (_title.Leaving) return false;
+            if (TitleOverMain && _crowd != null)
+            {
+                UpdateViewCamera(UnityEngine.Time.deltaTime);
+                TickCrowd(UnityEngine.Time.deltaTime);
+            }
+            return true;
         }
 
         /// <summary>クラブ選択の最終確認で「始める」：前のセッションを外し、新しいゲームを作ってセーブを上書きする。</summary>
@@ -52,6 +58,12 @@ namespace SoccerClub.Core
             ResetRunState();
             BeginGame(clubIndex);
         }
+
+        /// <summary>タイトルの裏にメイン画面を描く（セーブがあり、はじめからのクラブ選択中でない）。</summary>
+        bool TitleOverMain => Session != null && !_choosingNewClub;
+
+        /// <summary>メイン画面をタイトルの裏に描くとき、キャラと建物だけにして上の表示（日付・メニューなど）は出さない。</summary>
+        bool TitleHidesMainChrome => _title.Active && !_title.Leaving;
 
         string TitleSaveInfo()
         {
@@ -70,7 +82,8 @@ namespace SoccerClub.Core
 
             var previousMatrix = GUI.matrix;
             var previousColor = GUI.color;
-            if (_title.Leaving || _title.Entering)
+            bool overMain = TitleOverMain;
+            if (overMain || _title.Leaving || _title.Entering)
             {
                 // 裏の画面（メイン画面かクラブ選択）を描く。タップはまだ通さない。
                 var current = Event.current;
@@ -81,7 +94,7 @@ namespace SoccerClub.Core
 
             if (!_title.Active) return;
             GUI.matrix = UiFitMatrix();
-            _title.Draw(_font != null ? _font : JapaneseFont.Resolve(), Session != null, TitleSaveInfo());
+            _title.Draw(_font != null ? _font : JapaneseFont.Resolve(), Session != null, TitleSaveInfo(), overMain);
             GUI.matrix = previousMatrix;
             GUI.color = previousColor;
         }

@@ -10,10 +10,11 @@ namespace SoccerClub.UI
 {
     /// <summary>
     /// 版 2.09：試合前のロッカールーム（ADV）。試合の日に「試合開始」を押すと、中継のオープニングの前に見せる。
-    /// 監督（スーツ）が左に立ち、相手の話 → 作戦を 3 つから選ぶ → 作戦の説明 → げき → キャプテン → 「おう！！」の順に話す。
-    /// 選んだ作戦は GameSession.SetTodayTactic で今日の試合に効く（MatchTactics）。
-    /// 手動はタップで次の台詞へ。AUTO は作戦を選ぶ・げき・「おう！！」だけの短い形で、作戦はおすすめ（監督の得意）を自動で選ぶ。
-    /// フルオートでは見せない（作戦はおすすめ）。時間は秒（GameRunner が数える）。
+    /// 監督（スーツ）が左に立ち、相手の話 → 今日の作戦 → げき → キャプテン → 「おう！！」の順に話す。
+    /// 版 2.10：作戦はプレイヤーが選ばない。監督が自分の得意戦術（Recommended）で決め、GameSession.SetTodayTactic で今日の試合に効く（MatchTactics）。
+    /// 作戦の札 3 枚から選ぶ台詞（LockerAsk）は流れから外した（札を描く処理は残してある）。
+    /// 手動はタップで次の台詞へ。AUTO は作戦・げき・「おう！！」だけの短い形。
+    /// フルオートでは見せない。時間は秒（GameRunner が数える）。
     /// </summary>
     public sealed partial class MatchScreenView
     {
@@ -24,15 +25,18 @@ namespace SoccerClub.UI
         public const int LockerCaptain = 4;
         public const int LockerTeam = 5;
 
-        static readonly int[] LockerFull = { LockerSituation, LockerAsk, LockerExplain, LockerCheer, LockerCaptain, LockerTeam };
-        static readonly int[] LockerShort = { LockerAsk, LockerCheer, LockerTeam };
+        static readonly int[] LockerFull = { LockerSituation, LockerExplain, LockerCheer, LockerCaptain, LockerTeam };
+        static readonly int[] LockerShort = { LockerExplain, LockerCheer, LockerTeam };
 
         /// <summary>見せる台詞の順。AUTO は短い形。</summary>
         public static int[] LockerSequence(bool auto) => auto ? LockerShort : LockerFull;
 
-        const float LkTypeDelay = 0.2f;
-        const float LkTypeSpeed = 30f;
-        const float LkHold = 1.3f;
+        // 版 2.10：テンポが速くて話を読めなかったので、文字の出る速さを 1 秒 30 → 18 文字に落とし、
+        // AUTO で打ち終わってから次へ進むまでを「2 秒 ＋ 1 文字 0.06 秒」（読む時間）にした（以前は一律 1.3 秒）。
+        const float LkTypeDelay = 0.3f;
+        const float LkTypeSpeed = 18f;
+        const float LkHold = 2f;
+        const float LkReadPerChar = 0.06f;
         /// <summary>AUTO のとき、作戦の札を出してからおすすめを選ぶまで（秒）。</summary>
         public const float LockerAutoPick = 2.2f;
 
@@ -40,7 +44,7 @@ namespace SoccerClub.UI
         public static float LockerTyped(string text) => LkTypeDelay + (text ?? "").Length / LkTypeSpeed;
 
         /// <summary>AUTO のときの 1 台詞の長さ（秒）。</summary>
-        public static float LockerLineLength(string text) => LockerTyped(text) + LkHold;
+        public static float LockerLineLength(string text) => LockerTyped(text) + LkHold + (text ?? "").Length * LkReadPerChar;
 
         // ---- 配置（1920×1080）。Figma にはまだ描いていない。
         static readonly Rect LkManagerFigure = new Rect(29f, 27f, 965f, 1188f);
@@ -285,6 +289,7 @@ namespace SoccerClub.UI
         public string OpponentNote;
         string _situation;
         string _ask;
+        string _opponentLead;
         string _cheer;
 
         public string ManagerName => Manager != null && !string.IsNullOrEmpty(Manager.Name) ? Manager.Name : "監督";
@@ -311,7 +316,9 @@ namespace SoccerClub.UI
 
         string Explain(PlayingStyle style)
         {
-            string head = style == ManagerStyle ? "俺のいちばん好きな形だ。" : "";
+            // 版 2.10：監督が作戦を決めて伝える（相手の得意戦術 → 今日の作戦 → やること）。
+            string head = (_opponentLead ?? "") + "今日は" + MatchTactics.Label(style) + "でいく。"
+                + (style == ManagerStyle ? "俺のいちばん好きな形だ。" : "");
             switch (style)
             {
                 case PlayingStyle.Possession: return head + "ボールを持って、パスで崩すぞ。焦らずにつなげ。";
@@ -370,7 +377,8 @@ namespace SoccerClub.UI
             else
                 talk._situation = "今日の相手は" + name + (rank > 0 ? "、いま " + rank.ToString(CultureInfo.InvariantCulture) + " 位だ。" : "だ。") + "力は互角。最後まで走りきった方が勝つ。";
 
-            talk._ask = (oppStyle != null ? "向こうは" + oppStyle + "で来るだろう。" : "") + "今日の戦い方を決めるぞ。";
+            talk._opponentLead = oppStyle != null ? "向こうは" + oppStyle + "で来るだろう。" : "";
+            talk._ask = talk._opponentLead + "今日の戦い方を決めるぞ。";
 
             if (fixture.IsCup)
                 talk._cheer = pick == 0 ? "一発勝負だ。悔いだけは残すな！" : "次へ進むのは俺たちだ。全部出しきってこい！";

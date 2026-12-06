@@ -82,7 +82,8 @@ namespace SoccerClub.UI
             GUI.color = Color.white;
             var background = BackgroundFor(cue.Background);
             if (background != null)
-                GUI.DrawTexture(new Rect(0f, 0f, GameRunner.ReferenceWidth, GameRunner.ReferenceHeight), background, ScaleMode.ScaleAndCrop, false);
+                // 版 2.11：16:9 の枠ではなく実際の画面全体に広げる（横長の端末で左右が切れていた）。比率を保って覆い、はみ出しは上下を切る。
+                GUI.DrawTexture(MatchBackdrop.FullScreen(), background, ScaleMode.ScaleAndCrop, false);
             bool result = cue.Beat >= 2;
             if (_left != null)
                 GUI.DrawTexture(TalkMotion.Apply(LeftCharacter, cue.Beat == 0 || result), AvatarLibrary.Face(_left, cue.Beat == 0 || result), ScaleMode.StretchToFill, true);

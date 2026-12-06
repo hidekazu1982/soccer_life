@@ -49,7 +49,8 @@ namespace SoccerClub.UI
             }
         }
 
-        static Rect FullScreen()
+        /// <summary>画面全体（16:9 の枠の外の余白も含む）を基準座標（1920×1080）で表した矩形。UiFitMatrix のときに使う。</summary>
+        public static Rect FullScreen()
         {
             float ix = SoccerClub.Core.GameRunner.HorizontalEdgeInset;
             float iy = SoccerClub.Core.GameRunner.VerticalEdgeInset;

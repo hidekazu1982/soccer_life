@@ -11,8 +11,8 @@ namespace SoccerClub.UI
     /// <summary>
     /// 試合前の中継オープニング（版 2.02。今までのスタメン紹介の画面の代わり。Figma「4. 試合」の match_opening_1〜6、
     /// 部品は bc_opening_band・bc_matchup_title・bc_lineup_board・bc_focus_card）。試合と同じピッチの上で、
-    /// ① SL SPORTS の帯 → ② 対戦カード → ③ スタメン（手動のときはここで止まり「キックオフ」を待つ）
-    /// → ④ 注目選手 → ⑤ 両チーム入場（選手が左右から歩いて入る） → ⑥ キックオフ（スコアバグと時間タブが上から入る）
+    /// ① SL SPORTS の帯 → ② 対戦カード → ③ スタメン（手動のときはここで止まり「相手のスタメン」を待つ）
+    /// → ③' 相手のスタメン（版 2.11。手動のときはここで止まり「キックオフ」を待つ）→ ④ 注目選手 → ⑤ 両チーム入場（選手が左右から歩いて入る） → ⑥ キックオフ（スコアバグと時間タブが上から入る）
     /// の順に見せ、そのまま試合の画面につなぐ。時間は秒（GameRunner が数える）。
     /// </summary>
     public sealed partial class MatchScreenView
@@ -22,26 +22,46 @@ namespace SoccerClub.UI
         const float OpLogoEnd = 1.4f;
         const float OpTitleEnd = 4.9f;
         const float OpLineupEnd = 8.9f;
-        const float OpFocusEnd = 10.7f;
-        const float OpEntranceEnd = 12.5f;
+        // 版 2.11：自クラブのスタメンのあとに、相手のスタメン（4 秒）を足した。あとの場面は 4 秒ずつ後ろへ。
+        const float OpOpponentEnd = 12.9f;
+        const float OpFocusEnd = 14.7f;
+        const float OpEntranceEnd = 16.5f;
         /// <summary>オープニングの長さ。ここで試合を始める。</summary>
-        public const float OpeningLength = 13.5f;
-        /// <summary>手動のときに止める時刻（スタメンが出きったところ）。</summary>
-        public const float OpeningHoldAt = OpTitleEnd + 0.5f;
-        /// <summary>「キックオフ」を押したら、ここ（スタメンが引っ込み始めるところ）へ進める。</summary>
-        public const float OpeningReleaseAt = OpLineupEnd - 0.3f;
+        public const float OpeningLength = 17.5f;
+
+        /// <summary>スタメンの場面の番号（0＝自クラブ、1＝相手）。スタメンの場面でなければ -1。</summary>
+        public static int OpeningLineupIndex(float t)
+        {
+            if (t >= OpTitleEnd && t < OpLineupEnd) return 0;
+            if (t >= OpLineupEnd && t < OpOpponentEnd) return 1;
+            return -1;
+        }
+
+        /// <summary>手動のときに止める時刻（index 番目のスタメンが出きったところ）。止める所が残っていなければ -1。</summary>
+        public static float OpeningHoldAt(int index)
+        {
+            if (index == 0) return OpTitleEnd + 0.5f;
+            if (index == 1) return OpLineupEnd + 0.5f;
+            return -1f;
+        }
+
+        /// <summary>止まっているスタメンのボタンを押したら、ここ（そのスタメンが引っ込み始めるところ）へ進める。</summary>
+        public static float OpeningReleaseAt(int index) => index == 0 ? OpLineupEnd - 0.3f : OpOpponentEnd - 0.3f;
+
+        /// <summary>スタメンの場面で出すボタンの文字。</summary>
+        public static string OpeningButtonLabel(int index) => index == 0 ? "相手のスタメン" : "キックオフ";
         const float OpIn = 0.3f;
         const float OpOut = 0.25f;
         const float OpWalk = 1.4f;
 
         /// <summary>今の時刻でスタメン（キックオフのボタンを出す場面）か。</summary>
-        public static bool OpeningShowsLineup(float t) => t >= OpTitleEnd && t < OpLineupEnd;
+        public static bool OpeningShowsLineup(float t) => OpeningLineupIndex(t) >= 0;
 
         /// <summary>画面をタップしたときに進める先。スタメンより前ならスタメンの頭へ、スタメンのあとなら最後へ。スタメン中は進めない（-1）。</summary>
         public static float OpeningSkipTarget(float t)
         {
             if (t < OpTitleEnd) return OpTitleEnd;
-            if (t >= OpLineupEnd) return OpeningLength;
+            if (t >= OpOpponentEnd) return OpeningLength;
             return -1f;
         }
 
@@ -59,6 +79,7 @@ namespace SoccerClub.UI
         Texture2D _opBench;
         Texture2D _opFocus;
         Texture2D _opFocusTag;
+        readonly Texture2D[] _opConditions = new Texture2D[6];
         bool _opLoaded;
         Font _opStyleFont;
         GUIStyle _opTitleName;
@@ -94,6 +115,9 @@ namespace SoccerClub.UI
                 _opBench = Resources.Load<Texture2D>("Broadcast/bc_lineup_bench_mask");
                 _opFocus = Resources.Load<Texture2D>("Broadcast/bc_focus_base");
                 _opFocusTag = Resources.Load<Texture2D>("Broadcast/bc_focus_tag_mask");
+                // 版 2.11：クラブハウスの選手一覧と同じコンディションのアイコン（01〜05＝調子 80 以上から 20 点刻み、06＝怪我）。
+                for (int i = 0; i < _opConditions.Length; i++)
+                    _opConditions[i] = Resources.Load<Texture2D>("MainScreen/condition_" + (i + 1).ToString("00"));
             }
 
             if (_opTitleName != null && _opStyleFont == _font) return;
@@ -141,11 +165,14 @@ namespace SoccerClub.UI
             var homeSheet = viewerHome ? viewerSheet : opponentSheet;
             var awaySheet = viewerHome ? opponentSheet : viewerSheet;
             if (t >= OpFocusEnd) DrawEntrance(fixture, homeSheet, awaySheet, t - OpFocusEnd);
+            // 版 2.10：注目選手の立ち絵（999 の高さ）は作るのに少しかかるので、対戦カードの場面のうちに作っておく。
+            if (t >= OpLogoEnd && t < OpFocusEnd) WarmFocusStand(viewer, viewerSheet);
 
             if (t < OpLogoEnd) DrawOpeningBand(t);
             else if (t < OpTitleEnd) DrawMatchupTitle(fixture, info, SceneAlpha(t, OpLogoEnd, OpTitleEnd), 1f, 0f, 0.35f);
-            else if (t < OpLineupEnd) DrawLineupBoard(viewer, viewerSheet, crowd, t - OpTitleEnd, OpLineupEnd - OpTitleEnd);
-            else if (t < OpFocusEnd) DrawFocusCard(viewer, viewerSheet, crowd, SceneAlpha(t, OpLineupEnd, OpFocusEnd));
+            else if (t < OpLineupEnd) DrawLineupBoard(viewer, viewerSheet, crowd, t - OpTitleEnd, OpLineupEnd - OpTitleEnd, false);
+            else if (t < OpOpponentEnd) DrawLineupBoard(viewerHome ? fixture.Away : fixture.Home, opponentSheet, crowd, t - OpLineupEnd, OpOpponentEnd - OpLineupEnd, true);
+            else if (t < OpFocusEnd) DrawFocusCard(viewer, viewerSheet, crowd, SceneAlpha(t, OpOpponentEnd, OpFocusEnd));
             else if (t < OpEntranceEnd) DrawEntranceTelop(fixture, info, t - OpFocusEnd, OpEntranceEnd - OpFocusEnd);
             else DrawKickoff(fixture, info, t - OpEntranceEnd, OpeningLength - OpEntranceEnd);
             GUI.color = Color.white;
@@ -229,22 +256,32 @@ namespace SoccerClub.UI
 
         // =========================================================== ③ スタメン
 
-        /// <summary>bc_lineup_board（1400×860、左上 64,60）。左にピッチの上の 11 人、右に控え。</summary>
-        void DrawLineupBoard(Club club, TeamSheet sheet, GroundCrowd crowd, float local, float length)
+        /// <summary>
+        /// bc_lineup_board（1400×860、左上 64,60）。左にピッチの上の 11 人、右に控え。
+        /// 版 2.11：顔の右上にコンディションのアイコン、クラブ名の右にスタメンの総合力（11 人の合計）。opponent なら相手のスタメン（右から入る）。
+        /// </summary>
+        void DrawLineupBoard(Club club, TeamSheet sheet, GroundCrowd crowd, float local, float length, bool opponent)
         {
             float enter = Smooth(Mathf.Clamp01(local / OpIn));
             float leave = Smooth(Mathf.Clamp01((local - (length - OpOut)) / OpOut));
             float alpha = enter * (1f - leave);
             if (alpha <= 0.01f) return;
             OpDim(0.45f * alpha);
-            var o = new Vector2(64f - 80f * (1f - enter) - 80f * leave, 60f);
+            float side = opponent ? -1f : 1f;
+            var o = new Vector2(64f - side * 80f * (1f - enter) - side * 80f * leave, 60f);
             var white = new Color(1f, 1f, 1f, alpha);
             BcTex(new Rect(o.x, o.y + 60f, 1400f, 800f), _opLineup, white);
             BcTex(new Rect(o.x, o.y, 640f, 72f), _opTitleBar, BcAlpha(BcGold, alpha));
-            Label(new Rect(o.x + 24f, o.y, 580f, 72f), "STARTING XI　スタメン", _opHeading, BcAlpha(BcNavy, alpha));
-            BcTex(new Rect(o.x + 640f, o.y + 10f, 560f, 52f), _opClubBar, BcAlpha(BcBoardStatsBack, alpha));
+            BcFit(new Rect(o.x + 24f, o.y, 580f, 72f), opponent ? "STARTING XI　相手のスタメン" : "STARTING XI　スタメン", _opHeading, BcAlpha(BcNavy, alpha), 32, 20);
+            BcTex(new Rect(o.x + 640f, o.y + 10f, 500f, 52f), _opClubBar, BcAlpha(BcBoardStatsBack, alpha));
             string clubLine = (club != null ? club.Name ?? "" : "") + (sheet != null && sheet.Formation != null ? "　" + FormationShortName(sheet.Formation) : "");
-            BcFit(new Rect(o.x + 660f, o.y + 10f, 520f, 52f), clubLine, _opClub, white, 24, 16);
+            BcFit(new Rect(o.x + 660f, o.y + 10f, 460f, 52f), clubLine, _opClub, white, 24, 16);
+            // スタメンの総合力（11 人の総合力の合計）。
+            var power = new Rect(o.x + 1150f, o.y + 10f, 250f, 52f);
+            RoundRect(power, BcAlpha(BcGold, alpha), 10f);
+            _opClub.alignment = TextAnchor.MiddleCenter;
+            BcFit(power, "総合力 " + StartingPower(sheet).ToString("N0", CultureInfo.InvariantCulture), _opClub, BcAlpha(BcNavy, alpha), 24, 14);
+            _opClub.alignment = TextAnchor.MiddleLeft;
 
             var pitch = new Rect(o.x + 40f, o.y + 100f, 900f, 730f);
             GUI.color = new Color(46f / 255f, 110f / 255f, 64f / 255f, alpha);
@@ -278,8 +315,41 @@ namespace SoccerClub.UI
                 BcTex(row, _opBench, BcAlpha(BcBoardStatsBack, alpha));
                 var face = new Rect(row.x + 12f, row.y + 8f, 60f, 60f);
                 DrawOpFace(face, player, player.BestPosition(), club, crowd, alpha);
-                BcFit(new Rect(row.x + 86f, row.y, 270f, row.height), player.BestPosition() + "  " + (player.Name ?? ""), _opBenchName, white, 22, 14);
+                BcFit(new Rect(row.x + 86f, row.y, 230f, row.height), player.BestPosition() + "  " + (player.Name ?? ""), _opBenchName, white, 22, 14);
+                DrawOpCondition(new Rect(row.xMax - 52f, row.y + 19f, 38f, 39f), player, alpha);
             }
+        }
+
+        /// <summary>スタメン 11 人の総合力（表示の値）の合計。</summary>
+        static int StartingPower(TeamSheet sheet)
+        {
+            if (sheet == null || sheet.StartingXi == null) return 0;
+            int sum = 0;
+            for (int i = 0; i < sheet.StartingXi.Length; i++)
+            {
+                var slot = sheet.StartingXi[i];
+                if (slot != null && slot.Player != null) sum += slot.Player.DisplayOverall;
+            }
+
+            return sum;
+        }
+
+        /// <summary>コンディションのアイコン。怪我は 06、それ以外は 80 以上から 20 点刻みで 01〜05（クラブハウスと同じ）。</summary>
+        void DrawOpCondition(Rect rect, Player player, float alpha)
+        {
+            if (player == null || alpha <= 0.01f) return;
+            int index;
+            if (player.InjuryDays > 0) index = 5;
+            else if (player.Condition >= 80) index = 0;
+            else if (player.Condition >= 60) index = 1;
+            else if (player.Condition >= 40) index = 2;
+            else if (player.Condition >= 20) index = 3;
+            else index = 4;
+            var icon = _opConditions[index];
+            if (icon == null) return;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.DrawTexture(rect, icon, ScaleMode.ScaleToFit, true);
+            GUI.color = Color.white;
         }
 
         void DrawLineupEntry(Vector2 center, Position position, Player player, Club club, GroundCrowd crowd, float alpha)
@@ -287,6 +357,7 @@ namespace SoccerClub.UI
             if (alpha <= 0.01f) return;
             var face = new Rect(center.x - 42f, center.y - 42f, 84f, 84f);
             DrawOpFace(face, player, position, club, crowd, alpha);
+            DrawOpCondition(new Rect(center.x + 22f, center.y - 54f, 38f, 39f), player, alpha);
             var pos = new Rect(center.x - 70f, center.y + 40f, 44f, 30f);
             // 版 2.07：ポジションの札はポジションの色（PositionUtility.GroupColor）。
             Color group = PositionUtility.GroupColor(PositionUtility.GroupOf(position));
@@ -338,6 +409,13 @@ namespace SoccerClub.UI
         // =========================================================== ④ 注目選手
 
         /// <summary>注目選手：自クラブのスタメン（GK 以外）で今季の得点が一番多い選手。誰も得点していなければ総合力が一番高い選手。</summary>
+        void WarmFocusStand(Club club, TeamSheet sheet)
+        {
+            Position position;
+            var player = FocusPlayer(sheet, out position);
+            if (player != null) PsStand(player, position, null, club);
+        }
+
         static Player FocusPlayer(TeamSheet sheet, out Position position)
         {
             position = Position.CF;
@@ -377,7 +455,10 @@ namespace SoccerClub.UI
             var inner = new Rect(frame.x + 12f, frame.y + 12f, 236f, 236f);
             GUI.DrawTexture(inner, Texture2D.whiteTexture);
             GUI.color = Color.white;
-            var texture = crowd != null ? crowd.WalkSide(player.Id) : null;
+            // 版 2.10：メイン画面の歩きの絵（168 の高さ）を 2.5 倍に伸ばしていて荒かったので、
+            // インタビューと同じ正面の立ち絵（999 の高さ）を使う。作れないときだけ歩きの絵。
+            var texture = PsStand(player, position, null, club);
+            if (texture == null && crowd != null) texture = crowd.WalkSide(player.Id);
             if (texture != null)
             {
                 float h = inner.height * 1.8f;

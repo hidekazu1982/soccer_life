@@ -127,6 +127,8 @@ namespace SoccerClub.UI
         Pose _suitStand;
         Pose[] _suitFront = new Pose[0];
         Pose[] _suitSide = new Pose[0];
+        // 版 2.12：シュートのコマ（shoot_01〜06）。頭の位置はコマごとに shoot_NN_head でずらし、頭は体の上に描く。
+        Pose[] _shoot = new Pose[0];
         // 版 1.86：FaceParts.csv の目・眉・口（部品名 → 部品）。
         readonly Dictionary<string, Part> _faceParts = new Dictionary<string, Part>();
 
@@ -134,6 +136,9 @@ namespace SoccerClub.UI
         int _displayWidth;
 
         public bool Ready { get; private set; }
+
+        /// <summary>版 2.12：シュートのコマがあるか。</summary>
+        public bool HasShoot => _shoot.Length > 0;
         public int DisplayWidth => _displayWidth;
 
         public void Load()
@@ -153,6 +158,7 @@ namespace SoccerClub.UI
             _side = LoadSeries(layout, "side_");
             _suitFront = LoadSeries(layout, "suit_front_");
             _suitSide = LoadSeries(layout, "suit_side_");
+            _shoot = LoadSeries(layout, "shoot_");
             _suitStand = LoadPose(layout, "suit_stand")
                          ?? (_suitFront.Length > 0 ? _suitFront[0] : null);
             if (_suitFront.Length == 0) Debug.LogWarning("character_suit の部品が無いので、フロントもユニフォームで表示する: Resources/" + Folder);
@@ -336,6 +342,23 @@ namespace SoccerClub.UI
             return frames;
         }
 
+        /// <summary>
+        /// 版 2.12：シュートのコマ（ユニフォームだけ）。横歩きと同じく左向き。部品が無ければ null。
+        /// 歩きより重いので、Create とは別に、シュートを打つ人の分だけ作る。
+        /// </summary>
+        public Texture2D[] CreateShoot(string id, UniformKit kit, Color32 hairColor, int pixelHeight = 0, SoccerClub.Core.Gender? gender = null)
+        {
+            if (!Ready || string.IsNullOrEmpty(id) || _shoot.Length == 0) return null;
+            var set = ScaledFor(pixelHeight > 0 ? pixelHeight : DisplayHeight);
+            var colors = Colors(id, kit, hairColor);
+            var head = ResolveFace(set, id);
+            var sex = gender ?? PlayerTraits.GenderForId(id);
+            var frames = new Texture2D[set.Shoot.Length];
+            for (int i = 0; i < frames.Length; i++)
+                frames[i] = Compose(set, head, set.Shoot[i], colors, false, sex, false);
+            return frames;
+        }
+
         /// <summary>待機ポーズ 1 枚。読み取り可能なテクスチャで返す。pixelHeight が 0 なら DisplayHeight。</summary>
         /// <summary>
         /// talkFace が true なら、口を開いたコマも作って覚えておく。描くときに Face(texture, talking) で交互に出す。
@@ -454,18 +477,14 @@ namespace SoccerClub.UI
             int dh = set.Height;
             var buf = new Color32[dw * dh];
             var head = face != null ? face.Head : null;
-            if (head != null)
-            {
-                BlitMask(head.Skin, colors[0], buf, dw);
-                // 版 1.86：眉は髪の下に描く（前髪が眉を隠す）。
-                if (face.Brows != null) BlitLine(face.Brows, buf, dw);
-                BlitMask(head.Hair, colors[5], buf, dw);
-                BlitLine(head.Line, buf, dw);
-            }
-
+            // 版 2.12：シュートのコマは頭をずらし、体の上に描く（元の絵の横顔を消した首元を頭で隠す）。
+            int ox = pose.HeadX;
+            int oy = pose.HeadY;
+            if (!pose.HeadOnTop) DrawHead(head, face, colors, buf, dw, dh, ox, oy);
             for (int i = 0; i < pose.Fills.Length; i++)
-                BlitMask(pose.Fills[i], colors[i], buf, dw);
-            BlitLine(pose.Line, buf, dw);
+                BlitMask(pose.Fills[i], colors[i], buf, dw, dh);
+            BlitLine(pose.Line, buf, dw, dh);
+            if (pose.HeadOnTop) DrawHead(head, face, colors, buf, dw, dh, ox, oy);
             bool female = gender == SoccerClub.Core.Gender.Female;
             var talkMouth = female ? set.MouthTalkFemale : set.MouthTalkMale;
             var mouth = face != null && face.Mouth != null ? face.Mouth : set.Mouth;
@@ -476,9 +495,9 @@ namespace SoccerClub.UI
                 else if (talkMouth != null) mouth = talkMouth;
             }
 
-            BlitLine(mouth, buf, dw);
+            BlitLine(mouth, buf, dw, dh, ox, oy);
             var eyes = face != null && face.Eyes != null ? face.Eyes : (female ? set.EyesFemale : set.EyesMale);
-            BlitLine(eyes ?? set.Eyes, buf, dw);
+            BlitLine(eyes ?? set.Eyes, buf, dw, dh, ox, oy);
 
             var raw = new Color32[buf.Length];
             for (int y = 0; y < dh; y++)
@@ -493,15 +512,28 @@ namespace SoccerClub.UI
             return tex;
         }
 
-        static void BlitMask(ScaledPart part, Color32 tint, Color32[] buf, int dw)
+        static void DrawHead(ScaledHead head, FaceSet face, Color32[] colors, Color32[] buf, int dw, int dh, int ox, int oy)
+        {
+            if (head == null) return;
+            BlitMask(head.Skin, colors[0], buf, dw, dh, ox, oy);
+            // 版 1.86：眉は髪の下に描く（前髪が眉を隠す）。
+            if (face.Brows != null) BlitLine(face.Brows, buf, dw, dh, ox, oy);
+            BlitMask(head.Hair, colors[5], buf, dw, dh, ox, oy);
+            BlitLine(head.Line, buf, dw, dh, ox, oy);
+        }
+
+        static void BlitMask(ScaledPart part, Color32 tint, Color32[] buf, int dw, int dh, int ox = 0, int oy = 0)
         {
             if (part == null) return;
             for (int y = 0; y < part.H; y++)
             {
-                int dst = (part.Y + y) * dw + part.X;
+                int ty = part.Y + oy + y;
+                if ((uint)ty >= (uint)dh) continue;
+                int dst = ty * dw + part.X + ox;
                 int src = y * part.W;
                 for (int x = 0; x < part.W; x++)
                 {
+                    if ((uint)(part.X + ox + x) >= (uint)dw) continue;
                     byte a = part.Alpha[src + x];
                     if (a == 0) continue;
                     Blend(ref buf[dst + x], new Color32(tint.r, tint.g, tint.b, a));
@@ -509,15 +541,18 @@ namespace SoccerClub.UI
             }
         }
 
-        static void BlitLine(ScaledPart part, Color32[] buf, int dw)
+        static void BlitLine(ScaledPart part, Color32[] buf, int dw, int dh, int ox = 0, int oy = 0)
         {
             if (part == null) return;
             for (int y = 0; y < part.H; y++)
             {
-                int dst = (part.Y + y) * dw + part.X;
+                int ty = part.Y + oy + y;
+                if ((uint)ty >= (uint)dh) continue;
+                int dst = ty * dw + part.X + ox;
                 int src = y * part.W;
                 for (int x = 0; x < part.W; x++)
                 {
+                    if ((uint)(part.X + ox + x) >= (uint)dw) continue;
                     var c = part.Rgba[src + x];
                     if (c.a == 0) continue;
                     Blend(ref buf[dst + x], c);
@@ -576,7 +611,8 @@ namespace SoccerClub.UI
                 Side = map.Scale(_side),
                 SuitStand = map.Scale(_suitStand),
                 SuitFront = map.Scale(_suitFront),
-                SuitSide = map.Scale(_suitSide)
+                SuitSide = map.Scale(_suitSide),
+                Shoot = map.Scale(_shoot)
             };
             _scaled[height] = set;
             return set;
@@ -591,9 +627,13 @@ namespace SoccerClub.UI
             readonly int[] _rowOf;
             readonly int[] _colCount;
             readonly int[] _rowCount;
+            readonly int _width;
+            readonly int _height;
 
             public Resampler(int width, int height)
             {
+                _width = width;
+                _height = height;
                 _colOf = Bins(SheetWidth, width, out _colCount);
                 _rowOf = Bins(SheetHeight, height, out _rowCount);
             }
@@ -650,7 +690,14 @@ namespace SoccerClub.UI
                 var fills = new ScaledPart[pose.Fills.Length];
                 for (int i = 0; i < fills.Length; i++)
                     fills[i] = Scale(pose.Fills[i]);
-                return new ScaledPose { Fills = fills, Line = Scale(pose.Line) };
+                return new ScaledPose
+                {
+                    Fills = fills,
+                    Line = Scale(pose.Line),
+                    HeadX = Mathf.RoundToInt(pose.HeadOffset.x * _width / (float)SheetWidth),
+                    HeadY = Mathf.RoundToInt(pose.HeadOffset.y * _height / (float)SheetHeight),
+                    HeadOnTop = pose.HeadOnTop
+                };
             }
 
             public ScaledPart Scale(Part part)
@@ -791,7 +838,10 @@ namespace SoccerClub.UI
             var fills = new Part[BodyFills.Length];
             for (int i = 0; i < fills.Length; i++)
                 fills[i] = LoadPart(layout, name + BodyFills[i], true);
-            return new Pose { Fills = fills, Line = line };
+            // 版 2.12：name_head があるコマ（シュート）は、頭をその分ずらして体の上に描く。
+            Vector2Int head;
+            bool moved = layout.TryGetValue(name + "_head", out head);
+            return new Pose { Fills = fills, Line = line, HeadOffset = moved ? head : Vector2Int.zero, HeadOnTop = moved };
         }
 
         static Part LoadPart(Dictionary<string, Vector2Int> layout, string name, bool mask)
@@ -879,6 +929,8 @@ namespace SoccerClub.UI
         {
             public Part[] Fills;
             public Part Line;
+            public Vector2Int HeadOffset;
+            public bool HeadOnTop;
         }
 
         sealed class ScaledPart
@@ -902,6 +954,9 @@ namespace SoccerClub.UI
         {
             public ScaledPart[] Fills;
             public ScaledPart Line;
+            public int HeadX;
+            public int HeadY;
+            public bool HeadOnTop;
         }
 
         sealed class Scaled
@@ -922,6 +977,7 @@ namespace SoccerClub.UI
             public ScaledPose SuitStand;
             public ScaledPose[] SuitFront;
             public ScaledPose[] SuitSide;
+            public ScaledPose[] Shoot;
         }
     }
 

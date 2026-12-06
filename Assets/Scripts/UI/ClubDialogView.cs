@@ -102,6 +102,9 @@ namespace SoccerClub.UI
         const float FrontRowGap = 8f;
         const float FrontRowStride = FrontRowHeight + FrontRowGap;
         const int FrontBustSize = 160;
+        // 版 2.10：顔の絵の元にする立ち絵の高さ。以前は歩きと同じ 168 で、詳細の顔の枠（約 238）や丸い顔で伸ばして荒かった。
+        // 1440 の高さの画面でも縮小で描けるよう 480 にする。
+        const int PortraitPixels = 480;
         const int RadarWidth = 200;
         const int RadarHeight = 176;
         static readonly Color Ink = new Color(58f / 255f, 6f / 255f, 0f, 1f);
@@ -1457,7 +1460,7 @@ namespace SoccerClub.UI
             if (!_avatars.Ready) _avatars.Load();
             if (!_avatars.Ready) return null;
             var hair = PositionUtility.GroupColor((PositionGroup)group);
-            var stand = _avatars.CreateStand(player.Id, AvatarLibrary.Kit(club.EmblemIndex), hair, gender: player.Gender);
+            var stand = _avatars.CreateStand(player.Id, AvatarLibrary.Kit(club.EmblemIndex), hair, PortraitPixels, gender: player.Gender);
             if (stand == null) return null;
 
             _portrait = stand;
@@ -2106,7 +2109,7 @@ namespace SoccerClub.UI
             ReleasePortrait();
             if (!_avatars.Ready) _avatars.Load();
             if (!_avatars.Ready) return null;
-            var stand = _avatars.CreateStand(staff.Id, AvatarLibrary.Kit(club.EmblemIndex), AvatarLibrary.NaturalHair(staff.Id), 0, AvatarLibrary.OutfitOf(staff), gender: staff.Gender);
+            var stand = _avatars.CreateStand(staff.Id, AvatarLibrary.Kit(club.EmblemIndex), AvatarLibrary.NaturalHair(staff.Id), PortraitPixels, AvatarLibrary.OutfitOf(staff), gender: staff.Gender);
             var circle = CircleBust(stand);
             if (stand != null) UnityEngine.Object.Destroy(stand);
             if (circle == null) return null;

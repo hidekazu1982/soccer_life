@@ -124,6 +124,8 @@ namespace SoccerClub.UI
         Texture2D _ballFallback;
         readonly AvatarLibrary _avatars = new AvatarLibrary();
         readonly Dictionary<string, AvatarFrames> _figures = new Dictionary<string, AvatarFrames>();
+        // 版 2.12：シュートを打つ人のシュートのコマ（キーは _figures と同じ）。
+        readonly Dictionary<string, Texture2D[]> _shootFrames = new Dictionary<string, Texture2D[]>();
         string _figureKey;
 
         public static float Duration(Fixture fixture, float daySeconds)
@@ -537,6 +539,12 @@ namespace SoccerClub.UI
 
         // 版 1.79：ドリブル・パスの動き。
         const float DribbleLead = 0.05f;       // 勝負の少し前から動き始める
+        // 版 2.12：シュートのモーション。蹴る（ボールが足を離れる BuildUpEnd）前の ShootWindup で助走と振り上げ、
+        // 蹴ったあと ShootKickHold だけ蹴ったコマ、ShotEnd までフォロースルー。
+        const float ShootWindup = 0.16f;
+        const float ShootKickHold = 0.08f;
+        // 素材 shoot_01〜06 を見せる順（0 始まり）。助走 4 コマ → 蹴る → フォロースルー。
+        static readonly int[] ShootOrder = { 0, 1, 3, 2, 5, 4 };
         const float DribbleAdvance = 70f;      // ドリブルで前に出る量
         const float DribbleZigzag = 16f;       // ジグザグの上下
         const float StumbleBack = 26f;         // 抜かれた守備者が下がる量
@@ -560,7 +568,7 @@ namespace SoccerClub.UI
             for (int i = 0; i < _cast.Count; i++)
                 ApplyMotion(duel, _cast[i], units);
             for (int i = 0; i < _cast.Count; i++)
-                DrawFigure(_cast[i], attackLeft, clock);
+                DrawFigure(_cast[i], attackLeft, clock, duel, units);
 
             DrawBall(duel, attackLeft, units, clock);
 
@@ -741,12 +749,14 @@ namespace SoccerClub.UI
             _cast.Add(new Figure { Player = player, Position = position, Club = club, Slot = slot, Offense = offense, Alpha = 1f, Sink = 0f, Index = index });
         }
 
-        void DrawFigure(Figure figure, bool attackLeft, float clock)
+        void DrawFigure(Figure figure, bool attackLeft, float clock, DuelEvent duel, float units)
         {
             var frames = Frames(figure.Player, figure.Position, figure.Club);
             if (frames == null || frames.WalkSide == null || frames.WalkSide.Length == 0) return;
             int frame = (int)((clock + figure.Slot * 0.17f) / WalkFrameSeconds);
             var texture = frames.WalkSide[((frame % frames.WalkSide.Length) + frames.WalkSide.Length) % frames.WalkSide.Length];
+            var shoot = ShootTexture(figure, duel, units);
+            if (shoot != null) texture = shoot;
             if (texture == null) return;
 
             var origin = SlotOrigin(figure.Slot, attackLeft) + FigureOffset(figure, attackLeft);
@@ -756,6 +766,43 @@ namespace SoccerClub.UI
             GUI.color = new Color(1f, 1f, 1f, figure.Alpha);
             DrawMaybeFlipped(rect, texture, faceRight, ScaleMode.StretchToFill);
             GUI.color = Color.white;
+        }
+
+        /// <summary>
+        /// 版 2.12：シュートを打つ人（最後の持ち主で、守備を破った回）なら、いまのシュートのコマ。ほかは null（歩きのまま）。
+        /// </summary>
+        Texture2D ShootTexture(Figure figure, DuelEvent duel, float units)
+        {
+            if (duel == null || !duel.Breakthrough || !figure.Offense) return null;
+            int steps = StepCount(duel);
+            if (steps <= 0 || duel.StepHolder == null || duel.StepHolder.Length < steps) return null;
+            if (figure.Index != duel.StepHolder[steps - 1]) return null;
+            float start = BuildUpEnd - ShootWindup;
+            if (units < start || units >= ShotEnd) return null;
+            var shoot = ShootFrames(figure.Player, figure.Position, figure.Club);
+            if (shoot == null || shoot.Length < ShootOrder.Length) return null;
+            int step;
+            if (units < BuildUpEnd)
+                step = Mathf.Min(3, (int)((units - start) / ShootWindup * 4f));
+            else
+                step = units < BuildUpEnd + ShootKickHold ? 4 : 5;
+            return shoot[ShootOrder[step]];
+        }
+
+        Texture2D[] ShootFrames(Player player, Position position, Club club)
+        {
+            if (player == null || club == null || !_avatars.Ready || !_avatars.HasShoot) return null;
+            var group = PositionUtility.GroupOf(position);
+            string key = player.Id + ":" + club.EmblemIndex + ":" + (int)group;
+            Texture2D[] cached;
+            if (_shootFrames.TryGetValue(key, out cached)) return cached;
+            var frames = _avatars.CreateShoot(
+                player.Id,
+                AvatarLibrary.Kit(club.EmblemIndex),
+                PositionUtility.GroupColor(group),
+                Mathf.RoundToInt(SheetHeight));
+            _shootFrames[key] = frames;
+            return frames;
         }
 
         void DrawName(Figure figure, bool attackLeft)
@@ -1063,6 +1110,9 @@ namespace SoccerClub.UI
             foreach (var pair in _figures)
                 DestroyFrames(pair.Value);
             _figures.Clear();
+            foreach (var pair in _shootFrames)
+                DestroyAll(pair.Value);
+            _shootFrames.Clear();
             _figureKey = key;
         }
 
