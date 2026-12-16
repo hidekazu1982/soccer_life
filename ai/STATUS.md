@@ -14,6 +14,14 @@
 
 ---
 
+## 2026-12-17 T-002 連携用ファイルのコミット（作業役）
+- 変えたファイル：`ai/STATUS.md`（本記録を追記）、`ai/TASKS.md`（状態を `確認待ち` に更新）。コミット対象の他 5 ファイル（`ai/RULES.md`、`ai/REVIEW.md`、`ai/HANDOFF.md`、`CLAUDE.md`、`.agents/rules/ai-role.md`）の中身は未変更
+- したこと：指定された AI 連携用ファイル 7 件（`ai/RULES.md`、`ai/REVIEW.md`、`ai/HANDOFF.md`、`ai/TASKS.md`、`ai/STATUS.md`、`CLAUDE.md`、`.agents/rules/ai-role.md`）のみをステージングし、コミットした
+- Unity Console のエラー：確認不要（Unity 側のコード・アセットには触れていないため）
+- CHANGES_NEXT.md：記載なし（AI 連携用ファイルのコミットのみでゲーム機能の変更なし。未変更）
+- コミット：`T-002 連携用ファイルのコミット`
+- 気になったこと：作業フォルダ内には他の未コミット変更（`CHANGES_NEXT.md` や `Assets/` 配下など）がありましたが、範囲どおり本コミットには含めていません。
+
 ## 2026-12-16 T-001 連携の動作確認（作業役）
 - 変えたファイル：`ai/STATUS.md`、`ai/TASKS.md`（状態を `確認待ち` に更新）
 - したこと：`ai/RULES.md` を読み、作業役の役割と手順を以下の3行で記載。
