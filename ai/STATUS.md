@@ -14,6 +14,21 @@
 
 ---
 
+## 2026-12-17 T-004 メイン画面3Dの見た目にハイブリッドを追加（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Resources/Load3D/SoccerLifeToon.shader`、`Assets/SoccerLife/Resources/Load3D/SoccerLifeDiorama.shader`、`Assets/SoccerLife/Resources/Load3D/SoccerLifeDiorama.shader.meta`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `ClaudeWork/T-004/` の 3 ファイル（`Main3DLoadTest.cs`、`SoccerLifeToon.shader`、`SoccerLifeDiorama.shader`）を指定先に配置し、Unity により `SoccerLifeDiorama.shader.meta` を生成。
+  - `Main3DLoadTest.cs` 内に既存フィールド `GUIStyle _style` と新規フィールド `int _style` の名前重複（コンパイルエラーになる箇所）があったため、コピー先で新規フィールドを `_renderStyle` にリネームして解消（計 8 箇所）。
+  - `GameRunner.cs` のデバッグメニュー文言のみを `"3D敷地 見た目を切替（ハイブリッド→トゥーン→標準）"` に変更。
+  - `CHANGES_NEXT.md` に指定の 1 行を追記。
+- Unity Console のエラー：0 件（Unity MCP の `Unity_ReadConsole` でエラー 0 件・警告 0 件を確認）
+- CHANGES_NEXT.md：`- メイン画面の3D（負荷テスト）の見た目にハイブリッド（背景はジオラマ調・キャラはトゥーン、太陽の影あり）を追加`
+- コミット：`T-004 メイン画面3Dの見た目にハイブリッドを追加`
+- 気になったこと：
+  - `ClaudeWork/T-004/Main3DLoadTest.cs` には `_style` の重複定義がありましたが、元の素材フォルダは範囲外のため触らず、配置先の `Assets/SoccerLife/Scripts/Main3DLoadTest.cs` のみ `_renderStyle` へ修正しました。
+  - Unity MCP の `Unity_RunCommand` が接続不可（`no fresh discovery files found`）だったため、Play モードでの目視確認（画面下の「ハイブリッド」表示・建物と地面の影・メニュー 3 段階切替）は未実施です（コード上の初期値・`StatsLine`・`ApplyToon`・`ApplyLighting`・`code == 14` の循環ロジックおよび Console エラー 0 件までは確認済み）。
+  - 作業フォルダに未コミットの `ai/REVIEW.md`（T-003 確認結果）がありますが、範囲外のため本コミットには含めていません。
+
 ## 2026-12-17 T-003 これまでの未コミットの変更をコミット（作業役）
 - 変えたファイル：`.gitignore`（`ClaudeWork/` を追加）、`ai/STATUS.md`（本記録を追記）、`ai/TASKS.md`（状態を `確認待ち` に更新）。その他の未コミットファイルは中身を変えずにそのままコミット
 - したこと：

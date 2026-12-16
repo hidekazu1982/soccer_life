@@ -84,5 +84,7 @@ Shader "SoccerLife/Toon"
             fixed4 frag (v2f i) : SV_Target { return _OutlineColor; }
             ENDCG
         }
+        // キャラの影を地面に落とす（ジオラマ調の背景で使う）
+        UsePass "Legacy Shaders/VertexLit/SHADOWCASTER"
     }
 }

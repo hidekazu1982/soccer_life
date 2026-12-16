@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using SoccerClub.UI;
 using UnityEngine;
@@ -105,7 +105,12 @@ namespace SoccerLife.Characters
         // テクスチャは FBX に埋め込むと読み込まれなかった（顔と体が真っ白）ので、別の PNG を貼る
         Material _matBody;
         // トゥーン（SoccerLife/Toon、Resources/Load3D/SoccerLifeToon.shader）。デバッグメニューで元の塗りと切り替える
-        bool _toon = true;
+        // 見た目：0＝ハイブリッド（背景はジオラマ調、キャラはトゥーン。2026-12-16 決定）、1＝全部トゥーン、2＝元の塗り
+        int _renderStyle = 0;
+        static readonly string[] StyleNames = { "ハイブリッド", "トゥーン", "標準" };
+        bool _toon => _renderStyle != 2;
+        Shader _dioShader;
+        readonly Dictionary<Material, Material> _dioMats = new Dictionary<Material, Material>();
         Shader _toonShader;
         readonly Dictionary<Renderer, Material[]> _origMats = new Dictionary<Renderer, Material[]>();
         readonly Dictionary<Material, Material> _toonMats = new Dictionary<Material, Material>();
@@ -330,10 +335,10 @@ namespace SoccerLife.Characters
             if (code == 14)
             {
                 if (_site == null) return false;
-                _toon = !_toon;
-                ApplyToon(_site, _toon);
+                _renderStyle = (_renderStyle + 1) % StyleNames.Length;
+                ApplyToon(_site, _toon, _renderStyle == 0);
                 foreach (var c in _newChars) if (c != null) ApplyToon(c, _toon);
-                if (_light != null) _light.intensity = _toon ? 1f : 0.85f;
+                ApplyLighting();
                 return true;
             }
             if (code <= 0) { DestroySite(); return true; }
@@ -365,7 +370,7 @@ namespace SoccerLife.Characters
             FixTextures(_site);
             FixMaterials(_site);
             AddGround();
-            ApplyToon(_site, _toon);
+            ApplyToon(_site, _toon, _renderStyle == 0);
             _siteTris = Triangles(_site);
             _look = new Vector2(20f, -14f);   // 最初は道と手前の広場の境目あたり（Blender の (20, -14)）を見る
             _lookFar = new Vector2(8f, 40f);
@@ -390,7 +395,7 @@ namespace SoccerLife.Characters
                 _ambientColor = RenderSettings.ambientLight;
             }
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.42f, 0.44f, 0.50f, 1f);
+            ApplyLighting();
             _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * 1.4f).normalized);
 
             PlaceSiteCamera();
@@ -469,15 +474,62 @@ namespace SoccerLife.Characters
         /// マテリアルをトゥーンに置き換える（on=false で元に戻す）。半透明（Sprites）はそのまま。
         /// 地面・顔・平らな面は線を描かない（幅 0）。
         /// </summary>
-        void ApplyToon(GameObject root, bool on)
+        /// <summary>
+        /// 光と影。ハイブリッドは太陽の影を出す（やわらかい影、影を描く距離はカメラから敷地の奥まで）。
+        /// </summary>
+        void ApplyLighting()
+        {
+            if (_light == null) return;
+            bool dio = _renderStyle == 0;
+            _light.intensity = _renderStyle == 2 ? 0.85f : dio ? 1.05f : 1f;
+            _light.color = dio ? new Color(1f, 0.96f, 0.88f) : Color.white;
+            _light.shadows = dio ? LightShadows.Soft : LightShadows.None;
+            _light.shadowStrength = 1f;
+            _light.shadowBias = 0.05f;
+            _light.shadowNormalBias = 0.4f;
+            QualitySettings.shadowDistance = (SiteDistance + 90f) * _unit;
+            QualitySettings.shadowCascades = 1;
+            QualitySettings.shadowResolution = ShadowResolution.Medium;
+            RenderSettings.ambientLight = dio ? new Color(0.50f, 0.56f, 0.66f, 1f) : new Color(0.42f, 0.44f, 0.50f, 1f);
+        }
+
+        void ApplyToon(GameObject root, bool on, bool diorama = false)
         {
             if (root == null) return;
             if (_toonShader == null) _toonShader = Shader.Find("SoccerLife/Toon");
             if (_toonShader == null) { Debug.LogError("[Load3D] SoccerLife/Toon シェーダーがありません"); return; }
+            if (diorama && _dioShader == null) _dioShader = Shader.Find("SoccerLife/Diorama");
+            if (diorama && _dioShader == null) { Debug.LogError("[Load3D] SoccerLife/Diorama シェーダーがありません"); diorama = false; }
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 if (!_origMats.TryGetValue(r, out var orig)) { orig = r.sharedMaterials; _origMats[r] = orig; }
                 if (!on) { r.sharedMaterials = orig; continue; }
+                if (diorama)
+                {
+                    var dm = new Material[orig.Length];
+                    for (int i = 0; i < orig.Length; i++)
+                    {
+                        var m = orig[i];
+                        if (m == null || m.shader == null || m.shader.name.StartsWith("Sprites")) { dm[i] = m; continue; }
+                        if (!_dioMats.TryGetValue(m, out var d))
+                        {
+                            d = new Material(_dioShader) { name = m.name + "_dio" };
+                            if (m.HasProperty("_MainTex") && m.mainTexture != null)
+                            {
+                                d.mainTexture = m.mainTexture;
+                                d.mainTextureScale = m.mainTextureScale;
+                                d.mainTextureOffset = m.mainTextureOffset;
+                            }
+                            d.color = m.HasProperty("_Color") ? m.color : Color.white;
+                            _dioMats[m] = d;
+                        }
+                        dm[i] = d;
+                    }
+                    r.sharedMaterials = dm;
+                    r.receiveShadows = true;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    continue;
+                }
                 bool noLine = r.name.StartsWith("face_mask") || r.name.StartsWith("site3d_ground");
                 var mats = new Material[orig.Length];
                 for (int i = 0; i < orig.Length; i++)
@@ -617,6 +669,8 @@ namespace SoccerLife.Characters
             if (_newModel) SetNewModel(false);
             _origMats.Clear();
             _toonMats.Clear();
+            _dioMats.Clear();
+            if (_light != null) _light.shadows = LightShadows.None;
             _site = null;
             _ground = null;
             _dragging = false;
@@ -900,7 +954,7 @@ namespace SoccerLife.Characters
             return string.Format("{7}3D x{0}  {1:F1} fps  (1% low {2:F1} fps / worst {3:F0} ms)  tris {4:F0}k  {5}x{6}",
                 _count, 1f / avg, 1f / p99, worst * 1000f, (_tris + _siteTris) / 1000f,
                 _rt != null ? _rt.width : 0, _rt != null ? _rt.height : 0,
-                _site != null ? "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0") + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + (_toon ? " トゥーン" : " 標準") + "  " : "");
+                _site != null ? "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0") + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + (" " + StyleNames[_renderStyle]) + "  " : "");
         }
 
         void WriteLog(string text)

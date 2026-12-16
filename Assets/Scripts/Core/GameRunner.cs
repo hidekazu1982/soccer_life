@@ -1755,7 +1755,7 @@ namespace SoccerClub.Core
             _debugMenu.Add("3D負荷テスト", "3D敷地 キャラの倍率を切替", load3d, () => Main3DHook.RunSite(11));
             _debugMenu.Add("3D負荷テスト", "3D敷地 見下ろす角度を切替", load3d, () => Main3DHook.RunSite(13));
             _debugMenu.Add("3D負荷テスト", "3D敷地 キャラの新旧を切替", load3d, () => Main3DHook.RunSite(12));
-            _debugMenu.Add("3D負荷テスト", "3D敷地 トゥーンと標準を切替", load3d, () => Main3DHook.RunSite(14));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 見た目を切替（ハイブリッド→トゥーン→標準）", load3d, () => Main3DHook.RunSite(14));
             _debugMenu.Add("3D負荷テスト", "3D負荷テストを終える", load3d, () => Main3DHook.Run(-1));
         }
 
