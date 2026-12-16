@@ -1029,6 +1029,8 @@ namespace SoccerClub.Core
             _mainScreen.DrawClubhouse(club);
             if (_crowd != null && !hideCast)
                 _crowd.Draw(_dayElapsed, false, talking);
+            // 3D キャラの負荷テスト（デバッグメニュー）。テストしていなければ何も描かない。
+            Main3DHook.DrawWorld?.Invoke();
             var worldMouse = MouseInReference();
             // 版 2.10：タイトルの裏では、キャラと建物だけを見せる。
             if (TitleHidesMainChrome)
@@ -1742,6 +1744,19 @@ namespace SoccerClub.Core
                 string id = seasons[i].Id;
                 _debugMenu.Add("季節", seasons[i].Title, seasonal, () => DebugOpenSeasonal(id));
             }
+
+            // 3D キャラの負荷テスト：メイン画面に 3D キャラを歩かせて FPS を出す（Main3DLoadTest）。
+            var load3d = new Color(0.20f, 0.48f, 0.58f, 1f);
+            // 0体・45体（敷地なし）は計測が済んだので外した（メニューが縦に長くなりすぎるため）
+            // 3D の敷地（4施設、Blender 製）に 3D キャラ 45体を歩かせる。10体・25体は計測済みなので敷地に入れ替え
+            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv1＋45体", load3d, () => Main3DHook.Run(45) && Main3DHook.RunSite(1));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv3＋45体", load3d, () => Main3DHook.Run(45) && Main3DHook.RunSite(3));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 カメラの距離を切替", load3d, () => Main3DHook.RunSite(10));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 キャラの倍率を切替", load3d, () => Main3DHook.RunSite(11));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 見下ろす角度を切替", load3d, () => Main3DHook.RunSite(13));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 キャラの新旧を切替", load3d, () => Main3DHook.RunSite(12));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 トゥーンと標準を切替", load3d, () => Main3DHook.RunSite(14));
+            _debugMenu.Add("3D負荷テスト", "3D負荷テストを終える", load3d, () => Main3DHook.Run(-1));
         }
 
         bool DebugMenuUsable => _phase == DayPhase.Idle && _dayElapsed < 0f && !_dialogs.IsOpen;

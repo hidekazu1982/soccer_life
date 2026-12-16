@@ -169,6 +169,9 @@ namespace SoccerClubSim.EditorTools
             }
 
             // 中身: auto（または空）= 変更メモから自動判定 / minor / patch / none
+            // 「dev」を足すと開発ビルド（Debug.isDebugBuild。デバッグメニューが出る）。例: none dev
+            developmentBuild = text.Contains("dev");
+            text = text.Replace("dev", "").Trim();
             int bump;
             string reason = "指定";
             if (text == "minor") bump = 2;
@@ -176,9 +179,13 @@ namespace SoccerClubSim.EditorTools
             else if (text == "none") bump = 0;
             else bump = DecideBumpFromMemo(out reason);
 
-            WriteStatus($"START 依頼ビルド（{BumpLabel(bump)}、{reason}）");
-            RunBuild(bump);
+            WriteStatus($"START 依頼ビルド（{BumpLabel(bump)}、{reason}{(developmentBuild ? "、開発ビルド" : "")}）");
+            try { RunBuild(bump); }
+            finally { developmentBuild = false; }
         }
+
+        // 依頼ファイルに dev があったときだけ true（夜間の自動ビルドはいつも通常のビルド）
+        static bool developmentBuild;
 
         // bump: 0 = 上げない、1 = +0.0.1、2 = +0.1.0
         static void RunBuild(int bump)
@@ -215,7 +222,7 @@ namespace SoccerClubSim.EditorTools
                     scenes = scenes,
                     locationPathName = OutputPath,
                     target = BuildTarget.Android,
-                    options = BuildOptions.None
+                    options = developmentBuild ? BuildOptions.Development : BuildOptions.None
                 });
 
                 succeeded = report.summary.result == BuildResult.Succeeded;

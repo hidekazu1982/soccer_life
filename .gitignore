@@ -55,3 +55,7 @@ Desktop.ini
 
 # 自動バックアップのログ
 /backup_log.txt
+
+# 指示役の作業ファイル置き場
+ClaudeWork/
+

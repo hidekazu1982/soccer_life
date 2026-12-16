@@ -1,0 +1,15 @@
+count=45
+blob_shadow=False
+frames=1236
+avg_ms=8.09
+fps_avg=123.5
+p95_ms=10.00
+p99_ms=11.82
+char_triangles=135000
+char_renderers=135
+char_skinned=45
+scene_triangles_avg=887780
+batches_avg=682
+setpass_avg=81
+device=G3 3500 (Dell Inc.) / NVIDIA GeForce GTX 1650 / Intel(R) Core(TM) i5-10300H CPU @ 2.50GHz
+editor=True

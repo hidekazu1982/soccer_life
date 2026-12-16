@@ -100,7 +100,7 @@ namespace SoccerClub.UI
                 _cast.Add(new Figure { Player = kick.Keeper, Position = Position.GK, Club = keeperClub, Slot = GoalkeeperSlot, Offense = false, Alpha = 1f });
 
             for (int i = 0; i < _cast.Count; i++)
-                DrawFigure(_cast[i], attackLeft, clock);
+                DrawFigure(_cast[i], attackLeft, clock, null, 0f);
             DrawPenaltyBall(kick.Scored, attackLeft, t, clock);
             for (int i = 0; i < _cast.Count; i++)
                 DrawName(_cast[i], attackLeft);

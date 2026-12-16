@@ -14,6 +14,28 @@
 
 ---
 
+## 2026-12-17 T-003 これまでの未コミットの変更をコミット（作業役）
+- 変えたファイル：`.gitignore`（`ClaudeWork/` を追加）、`ai/STATUS.md`（本記録を追記）、`ai/TASKS.md`（状態を `確認待ち` に更新）。その他の未コミットファイルは中身を変えずにそのままコミット
+- したこと：
+  - `.gitignore` に `ClaudeWork/` を追加し、`ClaudeWork/`（31 件）を除外対象にした。
+  - コミット前に `ClaudeWork/` 以外の未コミット変更（全 205 件、合計 91.73 MB、最大ファイル 7.75 MB）を確認し、100 MB 超のファイルや zip・一時ファイル等の不要ファイルがないことを確かめた上で、すべて 1 つのコミットにまとめた。
+  - コミット前の `git status` 一覧（`ClaudeWork/` 除く 205 件：変更 13 件・未追跡 192 件）：
+    - ルート：`CHANGES_NEXT.md`（変更 1 件）
+    - `Docs/`：`Docs/仕様書.html`（変更 1 件）
+    - `Packages/`：`manifest.json`、`packages-lock.json`（変更 2 件）
+    - `ProjectSettings/`：4 件（変更 2 件：`EditorBuildSettings.asset`、`ProjectSettings.asset`／未追跡 2 件：`Packages/com.unity.ai.assistant/Settings.json`、`SceneTemplateSettings.json`）
+    - `ai/`：2 件（変更 2 件：`ai/REVIEW.md`、`ai/TASKS.md`）
+    - `Assets/Editor/`：1 件（変更 1 件：`NightlyApkBuilder.cs`）
+    - `Assets/Scenes/`：1 件（変更 1 件：`SampleScene.unity`）
+    - `Assets/Scripts/Core/`：1 件（変更 1 件：`GameRunner.cs`）
+    - `Assets/Scripts/UI/`：4 件（変更 2 件：`MatchScreenView.Opening.cs`、`MatchScreenView.Penalty.cs`／未追跡 2 件：`Main3DHook.cs` と `.meta`）
+    - `Assets/Resources/Character3/`：36 件（未追跡 36 件：`shoot_01〜06` の `.bytes.meta`）
+    - `Assets/SoccerLife/`（`Assets/SoccerLife.meta` 含む）：152 件（未追跡 152 件：`Characters/` 75 件、`Editor/` 19 件、`Resources/` 36 件、`Scenes/` 3 件、`Scripts/` 13 件、`Shaders/` 5 件、`SoccerLife.meta` 1 件）
+- Unity Console のエラー：確認不要（コード・アセットの中身は変更しておらず、Unity も触っていないため）
+- CHANGES_NEXT.md：記載なし（中身は未変更のまま、既存の未コミット変更をそのままコミット）
+- コミット：`T-003 これまでの未コミットの変更をコミット`
+- 気になったこと：特になし。なお、コミットには上記 205 件に加えて本タスクで更新した `.gitignore` と `ai/STATUS.md` を含めています（計 207 件）。
+
 ## 2026-12-17 T-002 連携用ファイルのコミット（作業役）
 - 変えたファイル：`ai/STATUS.md`（本記録を追記）、`ai/TASKS.md`（状態を `確認待ち` に更新）。コミット対象の他 5 ファイル（`ai/RULES.md`、`ai/REVIEW.md`、`ai/HANDOFF.md`、`CLAUDE.md`、`.agents/rules/ai-role.md`）の中身は未変更
 - したこと：指定された AI 連携用ファイル 7 件（`ai/RULES.md`、`ai/REVIEW.md`、`ai/HANDOFF.md`、`ai/TASKS.md`、`ai/STATUS.md`、`CLAUDE.md`、`.agents/rules/ai-role.md`）のみをステージングし、コミットした

@@ -515,7 +515,7 @@ namespace SoccerClub.UI
             });
             float clock = UnityEngine.Time.time;
             for (int i = 0; i < _opCast.Count; i++)
-                DrawFigure(_opCast[i], true, clock);
+                DrawFigure(_opCast[i], true, clock, null, 0f);
             for (int i = 0; i < _opCast.Count; i++)
                 DrawName(_opCast[i], true);
         }

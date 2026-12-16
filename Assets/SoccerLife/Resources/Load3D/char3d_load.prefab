@@ -1,0 +1,179 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &2286720593953702782
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0.8
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_Name
+      value: char20v6_bench
+      objectReference: {fileID: 0}
+    - target: {fileID: 2664098864995057252, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: e72408c7beb48bd47ade9bb6bb088f9d, type: 2}
+    - target: {fileID: 2664098864995057252, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 674d6561cdbd96848872d5b1d947ee77, type: 2}
+    - target: {fileID: 5866666021909216657, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_Controller
+      value: 
+      objectReference: {fileID: 9100000, guid: 1dac85ffe4c47e94bba1cefa2e85cbfb, type: 2}
+    - target: {fileID: 5866666021909216657, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      propertyPath: m_ApplyRootMotion
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 7998128775781209935}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 7485005271553107646}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 3912818719468898509}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1428520609453991870}
+  m_SourcePrefab: {fileID: 100100000, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+--- !u!1 &1404412328310701615 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: aa6b8a72f757f0e43aad477834be5b94, type: 3}
+  m_PrefabInstance: {fileID: 2286720593953702782}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &7998128775781209935
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1404412328310701615}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e14ae46c60c3481448436252259e3419, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SoccerLife.Characters.TeamKitColors
+  shirt: {r: 0.95, g: 0.95, b: 0.97, a: 1}
+  shortsAndSocks: {r: 0.16, g: 0.24, b: 0.47, a: 1}
+  trim: {r: 0.82, g: 0.19, b: 0.19, a: 1}
+  gold: {r: 0.85, g: 0.69, b: 0.25, a: 1}
+  cleats: {r: 0.13, g: 0.13, b: 0.16, a: 1}
+  hair: {r: 0.75, g: 0.29, b: 0.23, a: 1}
+--- !u!114 &7485005271553107646
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1404412328310701615}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f25513fae08741969704abb0470f6d52, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SoccerLife.Characters.BodyTexture25
+  bodyTexture: {fileID: 2800000, guid: 9992d5a750a29554fa8de94bc0ac03ae, type: 3}
+--- !u!114 &3912818719468898509
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1404412328310701615}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c82452f3a1c1449a9aed0c60d7f2f8a6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SoccerLife.Characters.HairAttach25
+  hairModel: {fileID: 919132149155446097, guid: 4cd94bdf454cdb2409f89b4fa4695e65, type: 3}
+  hairMaterial: {fileID: 2100000, guid: 674d6561cdbd96848872d5b1d947ee77, type: 2}
+  hairTexture: {fileID: 2800000, guid: 56307f5e9d1017f4ea178ce199b613ee, type: 3}
+  width: 0.7
+  top: 1.016
+  offsetZ: 0.05
+  stretchY: 0.95
+  yaw: 0
+  preRotation: {x: -90, y: 0, z: 0}
+--- !u!114 &1428520609453991870
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1404412328310701615}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eba08a9d946a4843b9a38dae9fa900b9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SoccerLife.Characters.FaceParts25
+  eyes: 0
+  brows: 0
+  mouth: 0
+  eyeColor: {r: 0.42, g: 0.46, b: 0.54, a: 1}
+  faceMaterial: {fileID: 2100000, guid: 39adb684a141404d8d2e8c08803292d9, type: 2}
+  autoFit: 0
+  eyeY: -0.58
+  eyeX: 0.5
+  eyeScale: 0.63
+  browY: 0.06
+  browScale: 0.6
+  mouthY: -0.8
+  mouthScale: 0.36
+  headCenter: {x: 0.0013675913, y: 0.73288286, z: -0.06746136}
+  headRadius: 0.2913216
+  surfaceOffset: 0.006
+  conformToMesh: 0
+  eyeCenter: {x: 0.14702839, y: 0.5639163}
+  eyeSize: 0.18353261
+  browCenter: {x: 0.14702839, y: 0.75036216}
+  browSize: 0.17479298
+  mouthCenter: {x: 0.0013675913, y: 0.49982557}
+  mouthSize: 0.10487578

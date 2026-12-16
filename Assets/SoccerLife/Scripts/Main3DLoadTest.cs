@@ -1,0 +1,948 @@
+﻿using System.Collections.Generic;
+using System.IO;
+using SoccerClub.UI;
+using UnityEngine;
+
+namespace SoccerLife.Characters
+{
+    /// <summary>
+    /// 端末での負荷テスト：ゲーム本編のメイン画面に 3D キャラを指定の数だけ歩かせ、FPS を画面に出す。
+    /// デバッグメニュー「3D負荷テスト」から呼ぶ（Main3DHook.Request）。
+    /// 3D は専用カメラで RenderTexture に描き、メイン画面の背景と 2D キャラの上に重ねる（GUI.DrawTexture）。
+    /// キャラは Resources/Load3D/char3d_load（char20v6 の体 2k＋髪 1k、走りのアニメ）。
+    /// 敷地は Resources/Load3D/site_lv1・site_lv3（Blender で作った4施設。ピッチは実物の1/5、キャラの背の高さ＝1）。
+    /// </summary>
+    public sealed class Main3DLoadTest : MonoBehaviour
+    {
+        const string PrefabPath = "Load3D/char3d_load";
+        const int Layer = 30;
+        const float WindowSeconds = 5f;
+
+        // 歩く範囲（地面の座標）とカメラ
+        static readonly Vector2 AreaX = new Vector2(-10f, 10f);
+        static readonly Vector2 AreaZ = new Vector2(-5f, 9f);   // +z が奥
+        // 透視カメラ：低めの角度で顔が見えるようにし、奥のキャラほど小さく映して奥行きを出す
+        const float Fov = 25f;
+        const float Tilt = 20f;
+        const float Distance = 22f;   // 手前中央のキャラの高さが約 120px
+        const float Speed = 1.4f;
+
+        sealed class Walker
+        {
+            public GameObject Go;
+            public Vector3 Target;
+            public float Wait;
+            public WalkRig Rig;     // 新しい 2 頭身キャラの骨（旧モデルのときは null）
+            public float Phase;     // 歩きの周期（ラジアン）
+            public float Amp;       // 歩きの大きさ（0＝止まっている、1＝歩いている）
+        }
+
+        /// <summary>新しい 2 頭身キャラの骨。歩きはコードで骨を回して作る（アニメのファイルは使わない）。</summary>
+        sealed class WalkRig
+        {
+            public static readonly string[] Names =
+            {
+                "hips", "spine", "head",
+                "thigh.L", "shin.L", "thigh.R", "shin.R",
+                "upperarm.L", "forearm.L", "upperarm.R", "forearm.R",
+            };
+            public Transform Root;
+            public Transform[] Bones;
+            public Quaternion[] Rest;
+            public Vector3 RootPos;
+        }
+
+        const float NewModelSpeed = 0.6f;   // 新しいキャラは歩く速さを 0.6 倍に（足の動きと合わせるため）
+        const float Stride = 0.5f;          // 1 周期（2 歩）で進む距離（背の高さに対する割合）
+
+        readonly List<Walker> _walkers = new List<Walker>();
+        readonly Queue<float> _frames = new Queue<float>();
+        float _frameSum;
+        GameObject _prefab;
+        Camera _cam;
+        Light _light;
+        RenderTexture _rt;
+        int _count = -1;          // -1 = テストしていない
+        int _lastDrawFrame = -10;
+        int _layerFrames;
+        long _tris;
+        GUIStyle _style;
+        string _line = "";
+        float _logTimer;
+
+        // 敷地（Main3DHook.Site）
+        GameObject _site;
+        int _siteLv;
+        long _siteTris;
+        float _unit = 1f;                       // 敷地の 1（Blender の単位＝キャラの背の高さ）が Unity で何になるか
+        Vector3 _back = Vector3.forward;        // 敷地の奥の向き
+        bool _flip;
+        bool _ambientSaved;
+        UnityEngine.Rendering.AmbientMode _ambientMode;
+        Color _ambientColor;
+        const float SiteWidth = 165.6f;          // Blender での敷地の幅（地面の端から端）
+        // 敷地のカメラ（案A：寄った画面を指で動かす）。キャラの背の高さ＝1 の単位
+        const float SiteFov = 30f;
+        // カメラの距離・見下ろしの角度・キャラの倍率は端末で選べるようにする（デバッグメニューで順に切り替え）
+        static readonly float[] SiteDistances = { 80f, 100f, 130f, 160f };
+        static readonly float[] SiteTilts = { 25f, 35f, 45f };
+        int _tiltIdx = 1;
+        float SiteTilt => SiteTilts[_tiltIdx];
+        static readonly float[] CharScales = { 3f, 4f, 5f, 6f };
+        int _distIdx = 1;                         // 100：80 でも引き足りなかった（ユーザー、v0.31.4）
+        int _scaleIdx = 3;                        // ×6：2026-12-16 ユーザー決定（距離100・角度35・×6）
+        float SiteDistance => SiteDistances[_distIdx];
+        float CharScale => _site != null ? CharScales[_scaleIdx] : 1f;
+        Vector2 _look;                            // 注視点（横, 奥行き）。Blender の (x, y) と同じ向き
+        Vector2 _lookFar;                         // 反対側から見るときの注視点
+        bool _dragging;
+        Vector3 _dragLast;
+        GameObject _ground;
+        // 新しい2頭身（base2 の体＋カツラ＋顔パーツ。骨はまだ無いので A ポーズのまま滑って動く）
+        bool _newModel;
+        readonly List<GameObject> _newChars = new List<GameObject>();
+        GameObject[] _newPrefabs;
+        // テクスチャは FBX に埋め込むと読み込まれなかった（顔と体が真っ白）ので、別の PNG を貼る
+        Material _matBody;
+        // トゥーン（SoccerLife/Toon、Resources/Load3D/SoccerLifeToon.shader）。デバッグメニューで元の塗りと切り替える
+        bool _toon = true;
+        Shader _toonShader;
+        readonly Dictionary<Renderer, Material[]> _origMats = new Dictionary<Renderer, Material[]>();
+        readonly Dictionary<Material, Material> _toonMats = new Dictionary<Material, Material>();
+        const float OutlineWidth = 0.07f;       // 敷地の 1 あたり。距離100で約 1.5px
+        readonly Material[] _matFace = new Material[2];
+        readonly Dictionary<int, Material> _matHair = new Dictionary<int, Material>();
+        static readonly Color[] HairColors = { new Color(0.30f, 0.22f, 0.17f), new Color(0.16f, 0.15f, 0.18f), new Color(0.62f, 0.45f, 0.28f), new Color(0.85f, 0.72f, 0.40f), new Color(0.70f, 0.25f, 0.20f) };
+        static readonly Color Sky = new Color(0.62f, 0.80f, 0.95f, 1f);
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (!Debug.isDebugBuild) return;   // 開発ビルドとエディターだけ
+            var go = new GameObject("Main3DLoadTest");
+            DontDestroyOnLoad(go);
+            go.AddComponent<Main3DLoadTest>();
+        }
+
+        void Awake()
+        {
+            Main3DHook.Request = SetCount;
+            Main3DHook.Site = SetSite;
+            Main3DHook.DrawWorld = DrawWorld;
+        }
+
+        void OnDestroy()
+        {
+            if (Main3DHook.DrawWorld == (System.Action)DrawWorld) Main3DHook.DrawWorld = null;
+            Main3DHook.Request = null;
+            Main3DHook.Site = null;
+            ReleaseTexture();
+        }
+
+        bool SetCount(int count)
+        {
+            if (count < 0)
+            {
+                DestroySite();
+                Clear();
+                _count = -1;
+                if (_cam != null) _cam.gameObject.SetActive(false);
+                if (_light != null) _light.gameObject.SetActive(false);
+                ReleaseTexture();
+                return true;
+            }
+
+            if (count > 0 && _prefab == null)
+            {
+                _prefab = Resources.Load<GameObject>(PrefabPath);
+                if (_prefab == null) { Debug.LogError("[Load3D] Resources/" + PrefabPath + " がありません"); return false; }
+            }
+
+            EnsureCamera();
+            Clear();
+            _count = count;
+            for (int i = 0; i < count; i++) Spawn(i);
+            _layerFrames = 3;
+            ResetStats();
+            WriteLog("start count=" + count);
+            return true;
+        }
+
+        void Spawn(int i)
+        {
+            var pos = RandomPoint();
+            var go = Instantiate(_prefab, pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+            go.name = "load3d_" + i;
+            var anim = go.GetComponent<Animator>();
+            if (anim != null)
+            {
+                anim.applyRootMotion = false;
+                anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                anim.Update(Random.Range(0f, 1f));   // 走りのタイミングをずらす
+            }
+            SetLayer(go);
+            _walkers.Add(new Walker { Go = go, Target = RandomPoint(pos), Wait = Random.Range(0f, 1.5f) });
+        }
+
+        void Clear()
+        {
+            foreach (var w in _walkers) if (w.Go != null) Destroy(w.Go);
+            _walkers.Clear();
+            _tris = 0;
+        }
+
+        // 敷地で歩ける所（Blender の座標）。道とスタジアム前の帯（横 -76〜64、奥行き -10〜2）と、
+        // その帯から手前へ伸ばした広場（横 14〜64、奥行き -40〜-10）。広場では縦にも歩くので顔が見える
+        const float RoadX0 = -76f, RoadX1 = 64f, StripY0 = -10f, StripY1 = 2f;
+        const float PlazaX0 = 14f, PlazaX1 = 64f, PlazaY0 = -40f;
+
+        Vector3 SitePoint(float x, float y) => Vector3.Cross(Vector3.up, _back) * (x * _unit) + _back * (y * _unit);
+
+        /// <summary>
+        /// 次の行き先。まっすぐ歩いても練習場や芝に入らないよう、今いる所から行ける範囲だけを選ぶ。
+        /// 手前の広場からは広場の中か帯へ、道の左側（横 14 より左）からは帯の中だけ、帯の右側からは両方へ。
+        /// </summary>
+        Vector3 RandomPoint(Vector3 from)
+        {
+            if (_site == null) return RandomPoint();
+            float fx = Vector3.Dot(from, Vector3.Cross(Vector3.up, _back)) / _unit;
+            float fy = Vector3.Dot(from, _back) / _unit;
+            float r = Random.value;
+            if (fy < StripY0)
+                return r < 0.65f ? SitePoint(Random.Range(PlazaX0, PlazaX1), Random.Range(PlazaY0, StripY1))
+                                 : SitePoint(Random.Range(PlazaX0, PlazaX1), Random.Range(StripY0, StripY1));
+            if (fx < PlazaX0) return SitePoint(Random.Range(RoadX0, RoadX1), Random.Range(StripY0, StripY1));
+            return r < 0.5f ? SitePoint(Random.Range(PlazaX0, PlazaX1), Random.Range(PlazaY0, StripY1))
+                            : SitePoint(Random.Range(RoadX0, RoadX1), Random.Range(StripY0, StripY1));
+        }
+
+        Vector3 RandomPoint()
+        {
+            if (_site != null)
+            {
+                // 最初の位置：半分は道と帯、半分は手前の広場
+                return Random.value < 0.5f ? SitePoint(Random.Range(RoadX0, RoadX1), Random.Range(StripY0, StripY1))
+                                           : SitePoint(Random.Range(PlazaX0, PlazaX1), Random.Range(PlazaY0, StripY1));
+            }
+            return new Vector3(Random.Range(AreaX.x, AreaX.y), 0f, Random.Range(AreaZ.x, AreaZ.y));
+        }
+
+        void EnsureCamera()
+        {
+            if (_cam == null)
+            {
+                var cgo = new GameObject("Load3DCamera");
+                cgo.transform.SetParent(transform, false);
+                _cam = cgo.AddComponent<Camera>();
+                _cam.enabled = false;   // LateUpdate で必要なときだけ Render する
+                _cam.orthographic = false;
+                _cam.fieldOfView = Fov;
+                _cam.clearFlags = CameraClearFlags.SolidColor;
+                _cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+                _cam.cullingMask = 1 << Layer;
+                _cam.nearClipPlane = 0.1f;
+                _cam.farClipPlane = 100f;
+                _cam.allowHDR = false;
+                _cam.allowMSAA = false;
+                ResetCameraPose();
+
+                var lgo = new GameObject("Load3DLight");
+                lgo.transform.SetParent(transform, false);
+                _light = lgo.AddComponent<Light>();
+                _light.type = LightType.Directional;
+                _light.shadows = LightShadows.None;
+                _light.cullingMask = 1 << Layer;
+                _light.intensity = 1.1f;
+                lgo.transform.rotation = Quaternion.Euler(40f, 160f, 0f);
+
+                // ほかのカメラにはテスト用のレイヤーを映させない
+                foreach (var c in Camera.allCameras) if (c != _cam) c.cullingMask &= ~(1 << Layer);
+            }
+            _cam.gameObject.SetActive(true);
+            _light.gameObject.SetActive(true);
+            EnsureTexture();
+        }
+
+        void EnsureTexture()
+        {
+            int h = Mathf.Clamp(Screen.height, 360, 1080);
+            int w = Mathf.RoundToInt(h * 16f / 9f);
+            if (_rt != null && _rt.width == w && _rt.height == h) return;
+            ReleaseTexture();
+            _rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { name = "Load3D_RT", antiAliasing = 1 };
+            _rt.Create();
+            _cam.targetTexture = _rt;
+            _cam.aspect = 16f / 9f;
+        }
+
+        void ReleaseTexture()
+        {
+            if (_cam != null) _cam.targetTexture = null;
+            if (_rt != null) { _rt.Release(); Destroy(_rt); _rt = null; }
+        }
+
+        void ResetCameraPose()
+        {
+            _cam.fieldOfView = Fov;
+            _cam.farClipPlane = 100f;
+            _cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            var dir = Quaternion.Euler(Tilt, 0f, 0f);
+            _cam.transform.rotation = dir;
+            _cam.transform.position = new Vector3(0f, 0.5f, 1f) - dir * Vector3.forward * Distance;
+        }
+
+        bool SetSite(int code)
+        {
+            if (code == 9)
+            {
+                if (_site == null) return false;
+                _flip = !_flip;
+                PlaceSiteCamera();
+                return true;
+            }
+            if (code == 10)
+            {
+                if (_site == null) return false;
+                _distIdx = (_distIdx + 1) % SiteDistances.Length;
+                PlaceSiteCamera();
+                return true;
+            }
+            if (code == 11)
+            {
+                if (_site == null) return false;
+                _scaleIdx = (_scaleIdx + 1) % CharScales.Length;
+                ApplyCharScale();
+                return true;
+            }
+            if (code == 12)
+            {
+                if (_site == null) return false;
+                SetNewModel(!_newModel);
+                return true;
+            }
+            if (code == 13)
+            {
+                if (_site == null) return false;
+                _tiltIdx = (_tiltIdx + 1) % SiteTilts.Length;
+                PlaceSiteCamera();
+                return true;
+            }
+            if (code == 14)
+            {
+                if (_site == null) return false;
+                _toon = !_toon;
+                ApplyToon(_site, _toon);
+                foreach (var c in _newChars) if (c != null) ApplyToon(c, _toon);
+                if (_light != null) _light.intensity = _toon ? 1f : 0.85f;
+                return true;
+            }
+            if (code <= 0) { DestroySite(); return true; }
+
+            var prefab = Resources.Load<GameObject>("Load3D/site_lv" + code);
+            if (prefab == null) { Debug.LogError("[Load3D] Resources/Load3D/site_lv" + code + " がありません"); return false; }
+            if (_count < 0) _count = 0;
+            EnsureCamera();
+            DestroySite();
+
+            _site = Instantiate(prefab, Vector3.zero, Quaternion.identity);
+            _site.name = "site3d_lv" + code;
+            _siteLv = code;
+            SetLayer(_site);
+
+            // 大きさ：敷地の 1 をキャラの背の高さ（倍率をかける前）に合わせる
+            foreach (var w in _walkers) if (w.Go != null) w.Go.transform.localScale = Vector3.one;
+            float charH = CharHeight();
+            var b = BoundsOf(_site);
+            float raw = Mathf.Max(b.size.x, b.size.z);
+            if (raw > 0.01f) _site.transform.localScale *= charH * SiteWidth / raw;
+            _unit = charH;
+            b = BoundsOf(_site);
+
+            // 向き：敷地は手前（-13）より奥（+91）に長いので、中心がずれている方を奥とする
+            if (Mathf.Abs(b.center.z) >= Mathf.Abs(b.center.x)) _back = new Vector3(0f, 0f, Mathf.Sign(b.center.z));
+            else _back = new Vector3(Mathf.Sign(b.center.x), 0f, 0f);
+
+            FixTextures(_site);
+            FixMaterials(_site);
+            AddGround();
+            ApplyToon(_site, _toon);
+            _siteTris = Triangles(_site);
+            _look = new Vector2(20f, -14f);   // 最初は道と手前の広場の境目あたり（Blender の (20, -14)）を見る
+            _lookFar = new Vector2(8f, 40f);
+
+            // 歩いているキャラを広場へ移し、倍率をかける
+            foreach (var w in _walkers)
+            {
+                if (w.Go == null) continue;
+                w.Go.transform.position = RandomPoint();
+                w.Target = RandomPoint(w.Go.transform.position);
+            }
+            ApplyCharScale();
+            SetNewModel(true);
+
+            // 光と環境光は控えめにする（芝が白く飛んで見えたため）
+            _light.intensity = 0.85f;
+
+            if (!_ambientSaved)
+            {
+                _ambientSaved = true;
+                _ambientMode = RenderSettings.ambientMode;
+                _ambientColor = RenderSettings.ambientLight;
+            }
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.42f, 0.44f, 0.50f, 1f);
+            _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * 1.4f).normalized);
+
+            PlaceSiteCamera();
+            ResetStats();
+            WriteLog("site lv" + code + " tris=" + _siteTris + " renderers=" + _site.GetComponentsInChildren<Renderer>().Length
+                + " unit=" + _unit.ToString("F2"));
+            return true;
+        }
+
+        void PlaceSiteCamera()
+        {
+            if (_cam == null || _site == null) return;
+            // 寄った斜め見下ろし。注視点の地面を指で動かして敷地を見て回る
+            var dir = _flip ? -_back : _back;
+            var side = Vector3.Cross(Vector3.up, _back);
+            var look = _flip ? _lookFar : _look;
+            var target = (side * look.x + _back * look.y) * _unit;
+            _cam.fieldOfView = SiteFov;
+            _cam.farClipPlane = 400f * _unit;
+            _cam.backgroundColor = Sky;
+            var rot = Quaternion.LookRotation(dir) * Quaternion.Euler(SiteTilt, 0f, 0f);
+            _cam.transform.rotation = rot;
+            _cam.transform.position = target + Vector3.up * (0.5f * _unit) - rot * Vector3.forward * (SiteDistance * _unit);
+        }
+
+        void SetNewModel(bool on)
+        {
+            foreach (var c in _newChars) if (c != null) Destroy(c);
+            _newChars.Clear();
+            foreach (var w in _walkers) w.Rig = null;
+            _newModel = false;
+            ShowOldModel(true);
+            if (!on) { CountTriangles(); return; }
+            if (_newPrefabs == null)
+                _newPrefabs = new[] { Resources.Load<GameObject>("Load3D/char2_m"), Resources.Load<GameObject>("Load3D/char2_w") };
+            if (_newPrefabs[0] == null || _newPrefabs[1] == null) { Debug.LogError("[Load3D] Resources/Load3D/char2_m・char2_w がありません"); return; }
+            _newModel = true;
+            for (int i = 0; i < _walkers.Count; i++)
+            {
+                var w = _walkers[i];
+                if (w.Go == null) continue;
+                var c = Instantiate(_newPrefabs[i % 2], Vector3.zero, Quaternion.identity);
+                c.name = "char2_" + i;
+                // 顔の向き：顔の板が体の中心より前にある向きを、歩く向き（+z）に合わせる
+                Renderer face = null, body = null;
+                int g = i % 2;   // 0＝男性（m02）、1＝女性（w05）
+                foreach (var r in c.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r.name.StartsWith("face_mask")) { face = r; r.sharedMaterial = FaceMat(g, r.sharedMaterial); }
+                    else if (r.name.StartsWith("base2_body")) { body = r; r.sharedMaterial = BodyMat(r.sharedMaterial); }
+                    else r.sharedMaterial = HairMat(g, (i / 2) % HairColors.Length, r.sharedMaterial);   // カツラ
+                }
+                if (face != null && body != null)
+                {
+                    var d = face.bounds.center - body.bounds.center; d.y = 0f;
+                    if (d.sqrMagnitude > 1e-8f) c.transform.rotation = Quaternion.FromToRotation(d.normalized, Vector3.forward) * c.transform.rotation;
+                }
+                // 背の高さ（髪込み）を前のキャラの背の高さにそろえ、足を地面に付ける
+                var b = BoundsOf(c);
+                if (b.size.y > 1e-4f) c.transform.localScale *= _unit / b.size.y;
+                b = BoundsOf(c);
+                c.transform.position -= new Vector3(b.center.x, b.min.y, b.center.z);
+                c.transform.SetParent(w.Go.transform, false);
+                w.Rig = MakeRig(c);
+                w.Phase = Random.Range(0f, Mathf.PI * 2f);
+                w.Amp = 0f;
+                SetLayer(c);
+                _newChars.Add(c);
+            }
+            ShowOldModel(false);
+            foreach (var c in _newChars) if (c != null) ApplyToon(c, _toon);
+            CountTriangles();
+        }
+
+        /// <summary>
+        /// マテリアルをトゥーンに置き換える（on=false で元に戻す）。半透明（Sprites）はそのまま。
+        /// 地面・顔・平らな面は線を描かない（幅 0）。
+        /// </summary>
+        void ApplyToon(GameObject root, bool on)
+        {
+            if (root == null) return;
+            if (_toonShader == null) _toonShader = Shader.Find("SoccerLife/Toon");
+            if (_toonShader == null) { Debug.LogError("[Load3D] SoccerLife/Toon シェーダーがありません"); return; }
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!_origMats.TryGetValue(r, out var orig)) { orig = r.sharedMaterials; _origMats[r] = orig; }
+                if (!on) { r.sharedMaterials = orig; continue; }
+                bool noLine = r.name.StartsWith("face_mask") || r.name.StartsWith("site3d_ground");
+                var mats = new Material[orig.Length];
+                for (int i = 0; i < orig.Length; i++)
+                {
+                    var m = orig[i];
+                    if (m == null || m.shader == null || m.shader.name.StartsWith("Sprites")) { mats[i] = m; continue; }
+                    if (!_toonMats.TryGetValue(m, out var t))
+                    {
+                        t = new Material(_toonShader) { name = m.name + "_toon" };
+                        if (m.HasProperty("_MainTex") && m.mainTexture != null)
+                        {
+                            t.mainTexture = m.mainTexture;
+                            t.mainTextureScale = m.mainTextureScale;
+                            t.mainTextureOffset = m.mainTextureOffset;
+                        }
+                        t.color = m.HasProperty("_Color") ? m.color : Color.white;
+                        bool face = m.name.StartsWith("char2_face") || r.name.StartsWith("face_mask");
+                        t.SetFloat("_Threshold", face ? -0.6f : 0.05f);   // 顔はほとんど影にしない
+                        bool flat = m.name.StartsWith("grass") || m.name.StartsWith("turf") || m.name.StartsWith("line")
+                            || m.name.StartsWith("concrete") || m.name.StartsWith("road") || m.name.StartsWith("track") || m.name.StartsWith("dirt")
+                            || m.name.StartsWith("ground");
+                        t.SetFloat("_OutlineWidth", (noLine || flat || face) ? 0f : OutlineWidth * _unit);
+                        _toonMats[m] = t;
+                    }
+                    mats[i] = t;
+                }
+                r.sharedMaterials = mats;
+            }
+        }
+
+        static Material TexMat(Material src, string tex, Color color)
+        {
+            var m = src != null ? new Material(src) : new Material(Shader.Find("Standard"));
+            var t = Resources.Load<Texture2D>("Load3D/" + tex);
+            if (t == null) Debug.LogError("[Load3D] Resources/Load3D/" + tex + " がありません");
+            m.mainTexture = t;
+            m.color = color;
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.1f);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+            return m;
+        }
+
+        Material BodyMat(Material src) => _matBody != null ? _matBody : (_matBody = TexMat(src, "char2_body", Color.white));
+
+        Material FaceMat(int g, Material src) => _matFace[g] != null ? _matFace[g] : (_matFace[g] = TexMat(src, g == 0 ? "char2_face_m" : "char2_face_w", Color.white));
+
+        Material HairMat(int g, int color, Material src)
+        {
+            int key = g * 100 + color;
+            if (_matHair.TryGetValue(key, out var m)) return m;
+            // テクスチャの灰色（約 0.62）を選んだ色にする
+            var c = HairColors[color] * 1.6f; c.a = 1f;
+            m = TexMat(src, g == 0 ? "char2_hair_m" : "char2_hair_w", c);
+            _matHair[key] = m;
+            return m;
+        }
+
+        void ShowOldModel(bool show)
+        {
+            foreach (var w in _walkers)
+            {
+                if (w.Go == null) continue;
+                foreach (var r in w.Go.GetComponentsInChildren<Renderer>(true))
+                {
+                    bool isNew = false;
+                    for (var t = r.transform; t != null && t != w.Go.transform; t = t.parent)
+                        if (t.name.StartsWith("char2_")) { isNew = true; break; }
+                    if (!isNew) r.enabled = show;
+                }
+            }
+        }
+
+        void ApplyCharScale()
+        {
+            foreach (var w in _walkers)
+                if (w.Go != null) w.Go.transform.localScale = Vector3.one * CharScale;
+        }
+
+        /// <summary>指（マウス）のドラッグで注視点を動かす。動かす量は画面の上の地面の動きに合わせる。</summary>
+        void DragSite()
+        {
+            if (_site == null) { _dragging = false; return; }
+            bool down = Input.touchCount > 0 || Input.GetMouseButton(0);
+            Vector3 pos = Input.touchCount > 0 ? (Vector3)Input.GetTouch(0).position : Input.mousePosition;
+            if (!down || Input.touchCount > 1) { _dragging = false; return; }
+            if (!_dragging) { _dragging = true; _dragLast = pos; return; }
+            var d = pos - _dragLast;
+            _dragLast = pos;
+            if (d.sqrMagnitude < 0.01f) return;
+            // 注視点の距離で 1 ピクセルが地面の何にあたるか（縦は見下ろしの角度で伸びる）
+            float perPx = 2f * SiteDistance * Mathf.Tan(SiteFov * 0.5f * Mathf.Deg2Rad) / Screen.height;
+            float sx = _flip ? -1f : 1f;
+            var dl = new Vector2(-d.x * perPx * sx, -d.y * perPx / Mathf.Sin(SiteTilt * Mathf.Deg2Rad) * sx);
+            if (_flip) _lookFar += dl; else _look += dl;
+            _look = Clamp(_look);
+            _lookFar = Clamp(_lookFar);
+            PlaceSiteCamera();
+        }
+
+        static Vector2 Clamp(Vector2 v)
+        {
+            return new Vector2(Mathf.Clamp(v.x, -70f, 70f), Mathf.Clamp(v.y, -35f, 80f));   // 練習場を手前へ移したので手前を広げた
+        }
+
+        /// <summary>敷地の FBX には地面の芝が入っていないので、広い芝の板を敷く。</summary>
+        void AddGround()
+        {
+            Material src = null;
+            foreach (var r in _site.GetComponentsInChildren<Renderer>(true))
+            {
+                foreach (var m in r.sharedMaterials) if (m != null && m.name.StartsWith("grass2")) { src = m; break; }
+                if (src != null) break;
+            }
+            _ground = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            _ground.name = "site3d_ground";
+            var col = _ground.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            _ground.transform.SetParent(_site.transform, true);
+            _ground.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            _ground.transform.position = new Vector3(0f, -0.03f * _unit, 0f) + _back * (30f * _unit);
+            _ground.transform.localScale = Vector3.one;
+            _ground.transform.localScale = new Vector3(600f, 600f, 1f) * _unit / Mathf.Max(0.0001f, _site.transform.lossyScale.x);
+            var mr = _ground.GetComponent<MeshRenderer>();
+            if (src != null)
+            {
+                var g = new Material(src) { name = "ground_plain", mainTexture = null };
+                g.color = new Color(0.42f, 0.66f, 0.30f, 1f);
+                mr.sharedMaterial = g;
+            }
+            else mr.sharedMaterial.color = new Color(0.42f, 0.66f, 0.30f, 1f);
+            _ground.layer = Layer;
+        }
+
+        void DestroySite()
+        {
+            if (_site != null) Destroy(_site);
+            if (_newModel) SetNewModel(false);
+            _origMats.Clear();
+            _toonMats.Clear();
+            _site = null;
+            _ground = null;
+            _dragging = false;
+            _siteLv = 0;
+            _siteTris = 0;
+            _flip = false;
+            if (_ambientSaved)
+            {
+                RenderSettings.ambientMode = _ambientMode;
+                RenderSettings.ambientLight = _ambientColor;
+                _ambientSaved = false;
+            }
+            if (_cam != null) ResetCameraPose();
+            if (_light != null) { _light.transform.rotation = Quaternion.Euler(40f, 160f, 0f); _light.intensity = 1.1f; }
+            foreach (var w in _walkers) if (w.Go != null) w.Go.transform.localScale = Vector3.one;
+        }
+
+        float CharHeight()
+        {
+            foreach (var w in _walkers)
+            {
+                if (w.Go == null) continue;
+                float h = BoundsOf(w.Go).size.y;
+                if (h > 0.05f) return h;
+            }
+            return 1f;
+        }
+
+        static Bounds BoundsOf(GameObject go)
+        {
+            var rs = go.GetComponentsInChildren<Renderer>(true);
+            if (rs.Length == 0) return new Bounds(go.transform.position, Vector3.zero);
+            var b = rs[0].bounds;
+            for (int i = 1; i < rs.Length; i++) b.Encapsulate(rs[i].bounds);
+            return b;
+        }
+
+        static long Triangles(GameObject go)
+        {
+            long n = 0;
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                Mesh m = null;
+                if (r is SkinnedMeshRenderer s) m = s.sharedMesh;
+                else { var mf = r.GetComponent<MeshFilter>(); if (mf != null) m = mf.sharedMesh; }
+                if (m == null) continue;
+                for (int i = 0; i < m.subMeshCount; i++) n += (long)m.GetIndexCount(i) / 3;
+            }
+            return n;
+        }
+
+        // 絵柄を繰り返し貼るマテリアル。FBX に埋め込んだ絵柄は端末で読み込まれず白くなったので、Resources/Load3D の PNG を貼る
+        static readonly string[,] TiledMats = {
+            { "glass_mullion", "site_glass_tile" }, { "panel", "site_panel_tile" }, { "solar", "site_solar_tile" },
+            { "wood_deck", "site_wood_tile" }, { "siding", "site_siding_tile" }, { "roof_metal", "site_roof_tile" } };
+
+        static void FixTextures(GameObject go)
+        {
+            var made = new Dictionary<Material, Material>();
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null) continue;
+                    string tex = null;
+                    for (int k = 0; k < TiledMats.GetLength(0); k++)
+                        if (m.name == TiledMats[k, 0] || m.name.StartsWith(TiledMats[k, 0] + " ")) { tex = TiledMats[k, 1]; break; }
+                    if (tex == null) continue;
+                    if (!made.TryGetValue(m, out var t))
+                    {
+                        t = new Material(m) { name = m.name + "_tex" };
+                        var img = Resources.Load<Texture2D>("Load3D/" + tex);
+                        if (img == null) Debug.LogError("[Load3D] Resources/Load3D/" + tex + " がありません");
+                        else { img.wrapMode = TextureWrapMode.Repeat; t.mainTexture = img; t.color = Color.white; }
+                        made[m] = t;
+                    }
+                    mats[i] = t;
+                    changed = true;
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
+
+        /// <summary>ガラスと透ける屋根だけ半透明にする（FBX の読み込みでは不透明になるため）。</summary>
+        static void FixMaterials(GameObject go)
+        {
+            var sprite = Shader.Find("Sprites/Default");
+            if (sprite == null) return;
+            var made = new Dictionary<Material, Material>();
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null) continue;
+                    float a = m.name.StartsWith("roof_clear") ? 0.45f : (m.name == "glass" || m.name.StartsWith("glass ")) ? 0.55f : -1f;
+                    if (a < 0f) continue;
+                    if (!made.TryGetValue(m, out var t))
+                    {
+                        t = new Material(sprite) { name = m.name + "_alpha" };
+                        var c = m.HasProperty("_Color") ? m.color : Color.white;
+                        c.a = a;
+                        t.color = c;
+                        made[m] = t;
+                    }
+                    mats[i] = t;
+                    changed = true;
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
+
+        static void SetLayerRecursive(Transform t)
+        {
+            t.gameObject.layer = Layer;
+            for (int i = 0; i < t.childCount; i++) SetLayerRecursive(t.GetChild(i));
+        }
+
+        static void SetLayer(GameObject go) => SetLayerRecursive(go.transform);
+
+        void Update()
+        {
+            if (_count < 0) return;
+            DragSite();
+            float dt = Time.unscaledDeltaTime;
+
+            // 直近 5 秒のフレーム時間
+            _frames.Enqueue(dt);
+            _frameSum += dt;
+            while (_frameSum > WindowSeconds && _frames.Count > 1) _frameSum -= _frames.Dequeue();
+
+            float step = Time.deltaTime;
+            foreach (var w in _walkers)
+            {
+                if (w.Go == null) continue;
+                var tr = w.Go.transform;
+                if (w.Wait > 0f)
+                {
+                    // 立ち止まっている間はカメラのほうを向く（顔を見せる）
+                    w.Wait -= step;
+                    var face = Quaternion.LookRotation(new Vector3(0f, 0f, -1f), Vector3.up);
+                    tr.rotation = Quaternion.RotateTowards(tr.rotation, face, 240f * step);
+                    continue;
+                }
+                var to = w.Target - tr.position; to.y = 0f;
+                if (to.sqrMagnitude < 0.04f)
+                {
+                    w.Target = RandomPoint(tr.position);
+                    w.Wait = Random.Range(0f, 1.2f);
+                    continue;
+                }
+                var look = Quaternion.LookRotation(to.normalized, Vector3.up);
+                tr.rotation = Quaternion.RotateTowards(tr.rotation, look, 360f * step);
+                float move = Speed * CharScale * (w.Rig != null ? NewModelSpeed : 1f) * step;
+                tr.position += tr.forward * move;
+                if (w.Rig != null) w.Phase += Mathf.PI * 2f * move / (Stride * _unit * CharScale);
+            }
+            foreach (var w in _walkers) PoseWalker(w, step);
+
+            _logTimer += dt;
+            if (_logTimer >= 10f) { _logTimer = 0f; WriteLog(StatsLine()); }
+        }
+
+        static WalkRig MakeRig(GameObject c)
+        {
+            var map = new Dictionary<string, Transform>();
+            foreach (var t in c.GetComponentsInChildren<Transform>(true)) if (!map.ContainsKey(t.name)) map[t.name] = t;
+            var r = new WalkRig { Root = c.transform, RootPos = c.transform.localPosition,
+                Bones = new Transform[WalkRig.Names.Length], Rest = new Quaternion[WalkRig.Names.Length] };
+            for (int i = 0; i < WalkRig.Names.Length; i++)
+            {
+                if (!map.TryGetValue(WalkRig.Names[i], out var b))
+                {
+                    Debug.LogWarning("[Load3D] 骨 " + WalkRig.Names[i] + " がありません（歩きの動きなし）");
+                    return null;
+                }
+                r.Bones[i] = b;
+                r.Rest[i] = b.localRotation;
+            }
+            return r;
+        }
+
+        /// <summary>骨 b を、世界の向きの軸 axis のまわりに deg 度回す（親の今の向きを基準に）。</summary>
+        static void Turn(Transform b, Vector3 axis, float deg)
+        {
+            var p = b.parent;
+            var local = p != null ? Quaternion.Inverse(p.rotation) * axis : axis;
+            b.localRotation = Quaternion.AngleAxis(deg, local) * b.localRotation;
+        }
+
+        /// <summary>
+        /// 歩きの姿勢。足を前後に振り、ひざを曲げ、腕は足と逆に振る。腰と胸を少しひねり、体を上下にはずませる。
+        /// 止まっているときは大きさ Amp を 0 に戻して、元の立ち姿に戻す。
+        /// </summary>
+        void PoseWalker(Walker w, float step)
+        {
+            var r = w.Rig;
+            if (r == null || r.Root == null) return;
+            w.Amp = Mathf.MoveTowards(w.Amp, w.Wait > 0f ? 0f : 1f, 5f * step);
+            for (int i = 0; i < r.Bones.Length; i++) r.Bones[i].localRotation = r.Rest[i];
+            float a = w.Amp;
+            if (a <= 0.001f) { r.Root.localPosition = r.RootPos; return; }
+            float s = Mathf.Sin(w.Phase), c = Mathf.Cos(w.Phase);
+            var tr = w.Go.transform;
+            Vector3 right = tr.right, up = tr.up;
+            var B = r.Bones;
+            // 回す順は親から子へ（子の軸は親の今の向きで計算するため）
+            Turn(B[0], up, 6f * s * a);                          // 腰のひねり
+            Turn(B[1], up, -9f * s * a);                         // 胸は逆にひねる
+            Turn(B[3], right, -30f * s * a);                     // 左の太もも（マイナス＝前）
+            Turn(B[5], right, 30f * s * a);                      // 右の太もも
+            Turn(B[4], right, 40f * Mathf.Max(0f, -c) * a);      // 左のひざ（足を前に出すときに曲げる）
+            Turn(B[6], right, 40f * Mathf.Max(0f, c) * a);       // 右のひざ
+            Turn(B[7], right, 28f * s * a);                      // 左腕は左足と逆
+            Turn(B[9], right, -28f * s * a);                     // 右腕
+            Turn(B[8], right, -15f * a);                         // ひじを少し曲げる
+            Turn(B[10], right, -15f * a);
+            // 両足がそろう瞬間に体がいちばん高くなる
+            r.Root.localPosition = r.RootPos + Vector3.up * (0.02f * _unit * Mathf.Abs(c) * a);
+        }
+
+        void LateUpdate()
+        {
+            if (_count < 0 || _cam == null) return;
+            // 髪と顔は OnEnable で後から子が付くので、最初の数フレームはレイヤーを付け直す
+            if (_layerFrames > 0)
+            {
+                _layerFrames--;
+                foreach (var w in _walkers) if (w.Go != null) SetLayer(w.Go);
+                if (_newModel) ShowOldModel(false);
+                if (_layerFrames == 0) CountTriangles();
+            }
+            // メイン画面が描かれている間だけ 3D を描く（試合中などは描かない）
+            if ((_count > 0 || _site != null) && Time.frameCount - _lastDrawFrame <= 2)
+            {
+                EnsureTexture();
+                _cam.Render();
+            }
+        }
+
+        void CountTriangles()
+        {
+            _tris = 0;
+            foreach (var w in _walkers)
+            {
+                if (w.Go == null) continue;
+                foreach (var r in w.Go.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!r.enabled) continue;
+                    Mesh m = null;
+                    if (r is SkinnedMeshRenderer s) m = s.sharedMesh;
+                    else { var mf = r.GetComponent<MeshFilter>(); if (mf != null) m = mf.sharedMesh; }
+                    if (m == null) continue;
+                    for (int i = 0; i < m.subMeshCount; i++) _tris += (long)m.GetIndexCount(i) / 3;
+                }
+            }
+        }
+
+
+        void ResetStats()
+        {
+            _frames.Clear();
+            _frameSum = 0f;
+            _logTimer = 0f;
+        }
+
+        string StatsLine()
+        {
+            int n = _frames.Count;
+            if (n == 0) return "";
+            var list = new List<float>(_frames);
+            list.Sort();
+            float avg = _frameSum / n;
+            float p99 = list[Mathf.Min(n - 1, (int)(n * 0.99f))];
+            float worst = list[n - 1];
+            return string.Format("{7}3D x{0}  {1:F1} fps  (1% low {2:F1} fps / worst {3:F0} ms)  tris {4:F0}k  {5}x{6}",
+                _count, 1f / avg, 1f / p99, worst * 1000f, (_tris + _siteTris) / 1000f,
+                _rt != null ? _rt.width : 0, _rt != null ? _rt.height : 0,
+                _site != null ? "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0") + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + (_toon ? " トゥーン" : " 標準") + "  " : "");
+        }
+
+        void WriteLog(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            try
+            {
+                var path = Path.Combine(Application.persistentDataPath, "load3d_log.txt");
+                File.AppendAllText(path, System.DateTime.Now.ToString("MM/dd HH:mm:ss") + " " + text
+                    + "  [" + SystemInfo.deviceModel + " / " + SystemInfo.graphicsDeviceName + "]\n");
+            }
+            catch (System.Exception e) { Debug.LogWarning("[Load3D] log: " + e.Message); }
+        }
+
+        /// <summary>メイン画面の背景と歩くキャラの後（GUI.matrix はメイン画面の 1920×1080）。</summary>
+        void DrawWorld()
+        {
+            if (_count < 0) return;
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
+            _lastDrawFrame = Time.frameCount;
+
+            if ((_count > 0 || _site != null) && _rt != null)
+                GUI.DrawTexture(new Rect(0f, 0f, 1920f, 1080f), _rt, ScaleMode.StretchToFill, true);
+
+            if (_style == null)
+            {
+                _style = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold };
+                _style.normal.textColor = Color.white;
+            }
+            _line = StatsLine();
+            // 画面の座標で、下の中央（左下・右下のボタンの間）に出す。メイン画面の座標は端末によって上下が切れるため
+            var keep = GUI.matrix;
+            GUI.matrix = Matrix4x4.identity;
+            float k = Screen.height / 1080f;
+            _style.fontSize = Mathf.RoundToInt(30 * k);
+            var box = new Rect(Screen.width * 0.17f, Screen.height - 150f * k, Screen.width * 0.62f, 56f * k);
+            var prev = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.65f);
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = prev;
+            GUI.Label(new Rect(box.x + 14f * k, box.y + 6f * k, box.width - 20f * k, box.height - 8f * k), _line, _style);
+            GUI.matrix = keep;
+        }
+    }
+}
