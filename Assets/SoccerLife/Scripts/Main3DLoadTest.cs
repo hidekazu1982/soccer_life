@@ -99,6 +99,7 @@ namespace SoccerLife.Characters
         Vector3 _dragLast;
         GameObject _ground;
         // 新しい2頭身（base2 の体＋カツラ＋顔パーツ）
+        const float BodyHeightRatio = 0.855f;   // m02（char2_m）の体の高さ ÷ 髪込みの高さ（1.0 ÷ 1.17）。今までの m02 のキャラと同じ体の大きさにするため
         bool _newModel;
         readonly List<GameObject> _newChars = new List<GameObject>();
         // 性別ごとの髪型候補（0＝男性 14 種、1＝女性 12 種）。増やすときはここに足すだけ
@@ -483,11 +484,21 @@ namespace SoccerLife.Characters
                     var d = face.bounds.center - body.bounds.center; d.y = 0f;
                     if (d.sqrMagnitude > 1e-8f) c.transform.rotation = Quaternion.FromToRotation(d.normalized, Vector3.forward) * c.transform.rotation;
                 }
-                // 背の高さ（髪込み）を前のキャラの背の高さにそろえ、足を地面に付ける
-                var b = BoundsOf(c);
-                if (b.size.y > 1e-4f) c.transform.localScale *= _unit / b.size.y;
-                b = BoundsOf(c);
-                c.transform.position -= new Vector3(b.center.x, b.min.y, b.center.z);
+                // 体（髪を含めない）の高さでそろえる。髪は頭の骨に付いているので体と同じ倍率になる
+                if (body != null)
+                {
+                    var bb = body.bounds;
+                    if (bb.size.y > 1e-4f) c.transform.localScale *= _unit * BodyHeightRatio / bb.size.y;
+                    bb = body.bounds;
+                    c.transform.position -= new Vector3(bb.center.x, bb.min.y, bb.center.z);
+                }
+                else
+                {
+                    var b = BoundsOf(c);
+                    if (b.size.y > 1e-4f) c.transform.localScale *= _unit / b.size.y;
+                    b = BoundsOf(c);
+                    c.transform.position -= new Vector3(b.center.x, b.min.y, b.center.z);
+                }
                 c.transform.SetParent(w.Go.transform, false);
                 w.Rig = MakeRig(c);
                 w.Phase = Random.Range(0f, Mathf.PI * 2f);
@@ -723,6 +734,14 @@ namespace SoccerLife.Characters
             foreach (var w in _walkers)
             {
                 if (w.Go == null) continue;
+                foreach (var r in w.Go.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r.name.StartsWith("base2_body"))
+                    {
+                        float bh = r.bounds.size.y / BodyHeightRatio;
+                        if (bh > 0.05f) return bh;
+                    }
+                }
                 float h = BoundsOf(w.Go).size.y;
                 if (h > 0.05f) return h;
             }

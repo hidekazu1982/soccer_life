@@ -14,6 +14,19 @@
 
 ---
 
+## 2026-12-18 T-007 メイン画面3Dの2頭身キャラの大きさを、髪を含めない体の高さでそろえる（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `Main3DLoadTest.cs` に定数 `const float BodyHeightRatio = 0.855f;` を追加（名前衝突なし）。
+  - `SetNewModel` のサイズ合わせ・接地処理を、`body`（`base2_body` の Renderer）があるときは `body.bounds` 基準（`_unit * BodyHeightRatio / bb.size.y` で倍率をそろえ、倍率変更後の `body.bounds` の `center.x`・`min.y`・`center.z` で体の足元を地面に合わせる）へ変更。`body` が無い場合は従来の `BoundsOf(c)` のまま維持。
+  - `CharHeight()` で子に `base2_body` の Renderer がある場合は `r.bounds.size.y / BodyHeightRatio` を返すように変更（古いモデルは従来のまま）。
+  - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - Unity MCP（`Unity_RunCommand`）で全 22 髪型を実測検証（基準 `unit=1.6`・目標 `targetBody=1.3680`）：全 22 種で体の高さ `bodyH=[1.3680, 1.3680]`、足元誤差 `maxFootErr=0.00000`、`CharHeight` 誤差 `maxCharHErr=0.00000`、`m02` の髪込み高さ `1.5996`（従来比 `1.000`）を確認。なお Play モード画面での目視（Lv1／Lv3 切替含む）は未実施。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件を確認。既存の Unity AI Assistant の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：`- メイン画面の3D（負荷テスト）の2頭身キャラの大きさを、髪型によらず体の高さでそろえるように変更`
+- コミット：`T-007 メイン画面3Dの2頭身キャラの大きさを、髪を含めない体の高さでそろえる`
+- 気になったこと：特になし。
+
 ## 2026-12-17 T-006 メイン画面3Dのキャラに男女とも髪型をランダムで付ける（女性8種・共通4種を追加）（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Load3D/` 配下の女性髪型 7 種（`w01`・`w02`・`w04`・`w06`〜`w09`）＋共通髪型 4 種（`u01`〜`u04`）の FBX 11 件・PNG 11 件と各 `.meta` 22 件（計 44 件）、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：
