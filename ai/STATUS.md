@@ -14,6 +14,19 @@
 
 ---
 
+## 2026-12-17 T-005 メイン画面3Dの男性キャラに髪型9種をランダムで付ける（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Load3D/` 配下の男性髪型 FBX 9 件（`char2_m01.fbx`、`char2_m03.fbx`〜`char2_m10.fbx`）・PNG 9 件（`char2_hair_m01.png`、`char2_hair_m03.png`〜`char2_hair_m10.png`）と各 `.meta`（計 36 件）、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `ClaudeWork/T-005/` から FBX 9 件と PNG 9 件を `Assets/SoccerLife/Resources/Load3D/` へ配置し（`hair2_men9_wigs.jpg` は除外）、Unity で `.meta` 18 件を生成。`guid` 以外のインポート設定が既存（`char2_m.fbx.meta`、`char2_hair_m.png.meta`）と完全一致することを確認。
+  - `Main3DLoadTest.cs` の `SetNewModel` を更新し、男性（`i % 2 == 0`）は `m`（m02）および `m01`・`m03`〜`m10` の 10 種からランダムにプレハブを選んで生成するように変更（女性 `w`・髪色 `HairColors`・顔・体の処理は従来のまま）。
+  - `HairMat` の引数を髪型 ID ベースに変更し、髪型ごとのテクスチャ（`char2_hair_m` / `char2_hair_mXX` / `char2_hair_w`）を読み込み、キャッシュキーに髪型 ID を含めるように変更。
+  - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - Unity エディタの Play モードで 3D 負荷テストを実行し、男性キャラに髪型が付き、歩いても頭と一緒に動くことをユーザーと確認（Console に `[Load3D]` の読み込みエラー・骨不足警告なし）。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` で Play モード実行後のエラー 0 件を確認。既存の Unity AI Assistant の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：`- メイン画面の3D（負荷テスト）の男性キャラの髪型を10種からランダムに選ぶように変更`
+- コミット：`T-005 メイン画面3Dの男性キャラに髪型9種をランダムで付ける`
+- 気になったこと：作業フォルダに未コミットの `Docs/仕様書.html` と `ai/REVIEW.md` がありますが、範囲外のため本コミットには含めていません。
+
 ## 2026-12-17 T-004 メイン画面3Dの見た目にハイブリッドを追加（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Resources/Load3D/SoccerLifeToon.shader`、`Assets/SoccerLife/Resources/Load3D/SoccerLifeDiorama.shader`、`Assets/SoccerLife/Resources/Load3D/SoccerLifeDiorama.shader.meta`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

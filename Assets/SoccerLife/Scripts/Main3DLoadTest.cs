@@ -98,10 +98,13 @@ namespace SoccerLife.Characters
         bool _dragging;
         Vector3 _dragLast;
         GameObject _ground;
-        // 新しい2頭身（base2 の体＋カツラ＋顔パーツ。骨はまだ無いので A ポーズのまま滑って動く）
+        // 新しい2頭身（base2 の体＋カツラ＋顔パーツ）
         bool _newModel;
         readonly List<GameObject> _newChars = new List<GameObject>();
-        GameObject[] _newPrefabs;
+        // 男性の髪型 10 種（m＝m02、m01・m03〜m10）。女性は w（w05）のまま
+        static readonly string[] MaleHairIds = { "m", "m01", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10" };
+        GameObject[] _malePrefabs;
+        GameObject _femalePrefab;
         // テクスチャは FBX に埋め込むと読み込まれなかった（顔と体が真っ白）ので、別の PNG を貼る
         Material _matBody;
         // トゥーン（SoccerLife/Toon、Resources/Load3D/SoccerLifeToon.shader）。デバッグメニューで元の塗りと切り替える
@@ -116,7 +119,7 @@ namespace SoccerLife.Characters
         readonly Dictionary<Material, Material> _toonMats = new Dictionary<Material, Material>();
         const float OutlineWidth = 0.07f;       // 敷地の 1 あたり。距離100で約 1.5px
         readonly Material[] _matFace = new Material[2];
-        readonly Dictionary<int, Material> _matHair = new Dictionary<int, Material>();
+        readonly Dictionary<string, Material> _matHair = new Dictionary<string, Material>();
         static readonly Color[] HairColors = { new Color(0.30f, 0.22f, 0.17f), new Color(0.16f, 0.15f, 0.18f), new Color(0.62f, 0.45f, 0.28f), new Color(0.85f, 0.72f, 0.40f), new Color(0.70f, 0.25f, 0.20f) };
         static readonly Color Sky = new Color(0.62f, 0.80f, 0.95f, 1f);
 
@@ -429,24 +432,52 @@ namespace SoccerLife.Characters
             _newModel = false;
             ShowOldModel(true);
             if (!on) { CountTriangles(); return; }
-            if (_newPrefabs == null)
-                _newPrefabs = new[] { Resources.Load<GameObject>("Load3D/char2_m"), Resources.Load<GameObject>("Load3D/char2_w") };
-            if (_newPrefabs[0] == null || _newPrefabs[1] == null) { Debug.LogError("[Load3D] Resources/Load3D/char2_m・char2_w がありません"); return; }
+            if (_malePrefabs == null)
+            {
+                _malePrefabs = new GameObject[MaleHairIds.Length];
+                for (int k = 0; k < MaleHairIds.Length; k++)
+                {
+                    string path = "Load3D/char2_" + MaleHairIds[k];
+                    _malePrefabs[k] = Resources.Load<GameObject>(path);
+                    if (_malePrefabs[k] == null) Debug.LogError("[Load3D] Resources/" + path + " がありません");
+                }
+            }
+            if (_femalePrefab == null)
+            {
+                _femalePrefab = Resources.Load<GameObject>("Load3D/char2_w");
+                if (_femalePrefab == null) Debug.LogError("[Load3D] Resources/Load3D/char2_w がありません");
+            }
+            var validMale = new List<int>(MaleHairIds.Length);
+            for (int k = 0; k < _malePrefabs.Length; k++) if (_malePrefabs[k] != null) validMale.Add(k);
+            if (validMale.Count == 0 || _femalePrefab == null) return;
             _newModel = true;
             for (int i = 0; i < _walkers.Count; i++)
             {
                 var w = _walkers[i];
                 if (w.Go == null) continue;
-                var c = Instantiate(_newPrefabs[i % 2], Vector3.zero, Quaternion.identity);
+                int g = i % 2;   // 0＝男性（m02＋9種ランダム）、1＝女性（w05）
+                string hairId;
+                GameObject prefab;
+                if (g == 0)
+                {
+                    int pick = validMale[Random.Range(0, validMale.Count)];
+                    hairId = MaleHairIds[pick];
+                    prefab = _malePrefabs[pick];
+                }
+                else
+                {
+                    hairId = "w";
+                    prefab = _femalePrefab;
+                }
+                var c = Instantiate(prefab, Vector3.zero, Quaternion.identity);
                 c.name = "char2_" + i;
                 // 顔の向き：顔の板が体の中心より前にある向きを、歩く向き（+z）に合わせる
                 Renderer face = null, body = null;
-                int g = i % 2;   // 0＝男性（m02）、1＝女性（w05）
                 foreach (var r in c.GetComponentsInChildren<Renderer>(true))
                 {
                     if (r.name.StartsWith("face_mask")) { face = r; r.sharedMaterial = FaceMat(g, r.sharedMaterial); }
                     else if (r.name.StartsWith("base2_body")) { body = r; r.sharedMaterial = BodyMat(r.sharedMaterial); }
-                    else r.sharedMaterial = HairMat(g, (i / 2) % HairColors.Length, r.sharedMaterial);   // カツラ
+                    else r.sharedMaterial = HairMat(hairId, (i / 2) % HairColors.Length, r.sharedMaterial);   // カツラ
                 }
                 if (face != null && body != null)
                 {
@@ -576,13 +607,13 @@ namespace SoccerLife.Characters
 
         Material FaceMat(int g, Material src) => _matFace[g] != null ? _matFace[g] : (_matFace[g] = TexMat(src, g == 0 ? "char2_face_m" : "char2_face_w", Color.white));
 
-        Material HairMat(int g, int color, Material src)
+        Material HairMat(string hairId, int color, Material src)
         {
-            int key = g * 100 + color;
+            string key = hairId + "_" + color;
             if (_matHair.TryGetValue(key, out var m)) return m;
             // テクスチャの灰色（約 0.62）を選んだ色にする
             var c = HairColors[color] * 1.6f; c.a = 1f;
-            m = TexMat(src, g == 0 ? "char2_hair_m" : "char2_hair_w", c);
+            m = TexMat(src, "char2_hair_" + hairId, c);
             _matHair[key] = m;
             return m;
         }
