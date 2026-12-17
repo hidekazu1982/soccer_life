@@ -14,6 +14,21 @@
 
 ---
 
+## 2026-12-17 T-006 メイン画面3Dのキャラに男女とも髪型をランダムで付ける（女性8種・共通4種を追加）（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Load3D/` 配下の女性髪型 7 種（`w01`・`w02`・`w04`・`w06`〜`w09`）＋共通髪型 4 種（`u01`〜`u04`）の FBX 11 件・PNG 11 件と各 `.meta` 22 件（計 44 件）、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `ClaudeWork/T-006/T-006_assets.zip` から FBX 11 件・PNG 11 件を `Assets/SoccerLife/Resources/Load3D/` へ展開し（`hair2_t006_check.jpg` は除外）、Unity により `.meta` 22 件を生成。`guid` 以外のインポート設定が既存（`char2_w.fbx.meta`、`char2_hair_w.png.meta`）と完全一致することを確認。
+  - `Main3DLoadTest.cs` を更新し、性別ごとの髪型候補を `HairIdsByGender` 配列に集約（男性 14 種：`m02`・`m01`・`m03`〜`m10`・`u01`〜`u04`、女性 12 種：`w05`・`w01`・`w02`・`w04`・`w06`〜`w09`・`u01`〜`u04`）。`HairAssetSuffix` により `m02`→`m`、`w05`→`w`、その他はそのままの名前で読み込み、`_charPrefabs` にキャッシュ。
+  - `SetNewModel` で男女それぞれの有効候補からランダムに選択して生成し、欠損アセットがあれば `Debug.LogError` を出して候補から飛ばすように実装（顔 `FaceMat`・髪色 `HairColors`・体 `BodyMat` の処理は従来のまま）。`HairMat` も `HairAssetSuffix` を使って髪型ごとのテクスチャを読み込み、`hairId + "_" + color` をキーにキャッシュ。
+  - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - Unity MCP（`Unity_RunCommand`）で全 22 髪型のプレハブ・テクスチャ読み込み・骨 11 本・3 レンダラー（`face_mask` / `base2_body` / 髪）がすべて正常（`OK=22, NG=0`）であること、および追加 11 種の髪メッシュ（`hair2_XXX_wig`）すべてが `head` 骨の配下にあること（`11/11`）を確認。なお Play モードでの目視確認は未実施。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件・警告 0 件を確認）
+- CHANGES_NEXT.md：`- メイン画面の3D（負荷テスト）の女性キャラの髪型を12種からランダムに選ぶように変更（男女共通の髪型4種を追加、男性は14種）`
+- コミット：`T-006 メイン画面3Dのキャラに男女とも髪型をランダムで付ける（女性8種・共通4種を追加）`
+- 気になったこと：
+  - タスク詳細の「範囲」には「FBX 12 と PNG 12」とありましたが、`T-006_assets.zip` 内の実ファイルは「素材」欄の「22 ファイル＋確認画像」どおり FBX 11 件（女性新規 7 種 `w01`・`w02`・`w04`・`w06`〜`w09`＋共通 4 種 `u01`〜`u04`）と PNG 11 件の計 22 件でした（既存の `w05` を含めて女性候補 12 種、男性候補 14 種で仕様どおりです）。
+  - 作業フォルダに未コミットの `Docs/仕様書.html` と `ai/REVIEW.md` がありますが、範囲外のため本コミットには含めていません。
+
 ## 2026-12-17 T-005 メイン画面3Dの男性キャラに髪型9種をランダムで付ける（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Load3D/` 配下の男性髪型 FBX 9 件（`char2_m01.fbx`、`char2_m03.fbx`〜`char2_m10.fbx`）・PNG 9 件（`char2_hair_m01.png`、`char2_hair_m03.png`〜`char2_hair_m10.png`）と各 `.meta`（計 36 件）、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

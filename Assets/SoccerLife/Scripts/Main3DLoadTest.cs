@@ -101,10 +101,13 @@ namespace SoccerLife.Characters
         // 新しい2頭身（base2 の体＋カツラ＋顔パーツ）
         bool _newModel;
         readonly List<GameObject> _newChars = new List<GameObject>();
-        // 男性の髪型 10 種（m＝m02、m01・m03〜m10）。女性は w（w05）のまま
-        static readonly string[] MaleHairIds = { "m", "m01", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10" };
-        GameObject[] _malePrefabs;
-        GameObject _femalePrefab;
+        // 性別ごとの髪型候補（0＝男性 14 種、1＝女性 12 種）。増やすときはここに足すだけ
+        static readonly string[][] HairIdsByGender =
+        {
+            new[] { "m02", "m01", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "u01", "u02", "u03", "u04" },
+            new[] { "w05", "w01", "w02", "w04", "w06", "w07", "w08", "w09", "u01", "u02", "u03", "u04" },
+        };
+        readonly Dictionary<string, GameObject> _charPrefabs = new Dictionary<string, GameObject>();
         // テクスチャは FBX に埋め込むと読み込まれなかった（顔と体が真っ白）ので、別の PNG を貼る
         Material _matBody;
         // トゥーン（SoccerLife/Toon、Resources/Load3D/SoccerLifeToon.shader）。デバッグメニューで元の塗りと切り替える
@@ -424,6 +427,18 @@ namespace SoccerLife.Characters
             _cam.transform.position = target + Vector3.up * (0.5f * _unit) - rot * Vector3.forward * (SiteDistance * _unit);
         }
 
+        static string HairAssetSuffix(string hairId) => hairId == "m02" ? "m" : hairId == "w05" ? "w" : hairId;
+
+        GameObject LoadCharPrefab(string hairId)
+        {
+            if (_charPrefabs.TryGetValue(hairId, out var prefab)) return prefab;
+            string path = "Load3D/char2_" + HairAssetSuffix(hairId);
+            prefab = Resources.Load<GameObject>(path);
+            if (prefab == null) Debug.LogError("[Load3D] Resources/" + path + " がありません");
+            _charPrefabs[hairId] = prefab;
+            return prefab;
+        }
+
         void SetNewModel(bool on)
         {
             foreach (var c in _newChars) if (c != null) Destroy(c);
@@ -432,44 +447,28 @@ namespace SoccerLife.Characters
             _newModel = false;
             ShowOldModel(true);
             if (!on) { CountTriangles(); return; }
-            if (_malePrefabs == null)
+            var validByGender = new List<string>[HairIdsByGender.Length];
+            bool anyValid = false;
+            for (int g = 0; g < HairIdsByGender.Length; g++)
             {
-                _malePrefabs = new GameObject[MaleHairIds.Length];
-                for (int k = 0; k < MaleHairIds.Length; k++)
-                {
-                    string path = "Load3D/char2_" + MaleHairIds[k];
-                    _malePrefabs[k] = Resources.Load<GameObject>(path);
-                    if (_malePrefabs[k] == null) Debug.LogError("[Load3D] Resources/" + path + " がありません");
-                }
+                var ids = HairIdsByGender[g];
+                var valid = new List<string>(ids.Length);
+                for (int k = 0; k < ids.Length; k++)
+                    if (LoadCharPrefab(ids[k]) != null) valid.Add(ids[k]);
+                validByGender[g] = valid;
+                if (valid.Count > 0) anyValid = true;
             }
-            if (_femalePrefab == null)
-            {
-                _femalePrefab = Resources.Load<GameObject>("Load3D/char2_w");
-                if (_femalePrefab == null) Debug.LogError("[Load3D] Resources/Load3D/char2_w がありません");
-            }
-            var validMale = new List<int>(MaleHairIds.Length);
-            for (int k = 0; k < _malePrefabs.Length; k++) if (_malePrefabs[k] != null) validMale.Add(k);
-            if (validMale.Count == 0 || _femalePrefab == null) return;
+            if (!anyValid) return;
             _newModel = true;
             for (int i = 0; i < _walkers.Count; i++)
             {
                 var w = _walkers[i];
                 if (w.Go == null) continue;
-                int g = i % 2;   // 0＝男性（m02＋9種ランダム）、1＝女性（w05）
-                string hairId;
-                GameObject prefab;
-                if (g == 0)
-                {
-                    int pick = validMale[Random.Range(0, validMale.Count)];
-                    hairId = MaleHairIds[pick];
-                    prefab = _malePrefabs[pick];
-                }
-                else
-                {
-                    hairId = "w";
-                    prefab = _femalePrefab;
-                }
-                var c = Instantiate(prefab, Vector3.zero, Quaternion.identity);
+                int g = i % 2;   // 0＝男性（14種ランダム）、1＝女性（12種ランダム）
+                var valid = validByGender[g];
+                if (valid.Count == 0) continue;
+                string hairId = valid[Random.Range(0, valid.Count)];
+                var c = Instantiate(_charPrefabs[hairId], Vector3.zero, Quaternion.identity);
                 c.name = "char2_" + i;
                 // 顔の向き：顔の板が体の中心より前にある向きを、歩く向き（+z）に合わせる
                 Renderer face = null, body = null;
@@ -613,7 +612,7 @@ namespace SoccerLife.Characters
             if (_matHair.TryGetValue(key, out var m)) return m;
             // テクスチャの灰色（約 0.62）を選んだ色にする
             var c = HairColors[color] * 1.6f; c.a = 1f;
-            m = TexMat(src, "char2_hair_" + hairId, c);
+            m = TexMat(src, "char2_hair_" + HairAssetSuffix(hairId), c);
             _matHair[key] = m;
             return m;
         }
