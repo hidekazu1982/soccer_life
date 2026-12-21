@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
+using SoccerClub.Core;
 using SoccerClub.UI;
+using SoccerClub.World;
 using UnityEngine;
 
 namespace SoccerLife.Characters
@@ -111,6 +113,10 @@ namespace SoccerLife.Characters
         readonly Dictionary<string, GameObject> _charPrefabs = new Dictionary<string, GameObject>();
         // テクスチャは FBX に埋め込むと読み込まれなかった（顔と体が真っ白）ので、別の PNG を貼る
         Material _matBody;
+        // 2頭身キャラのユニフォームに使うクラブ色（0〜19。手動切替していなければ遊んでいるクラブ）
+        int _clubColorIdx;
+        bool _clubColorManual;
+        static readonly Color CleatColor = new Color(0.13f, 0.13f, 0.16f, 1f);
         // トゥーン（SoccerLife/Toon、Resources/Load3D/SoccerLifeToon.shader）。デバッグメニューで元の塗りと切り替える
         // 見た目：0＝ハイブリッド（背景はジオラマ調、キャラはトゥーン。2026-12-16 決定）、1＝全部トゥーン、2＝元の塗り
         int _renderStyle = 0;
@@ -156,6 +162,7 @@ namespace SoccerLife.Characters
             if (count < 0)
             {
                 DestroySite();
+                _clubColorManual = false;
                 Clear();
                 _count = -1;
                 if (_cam != null) _cam.gameObject.SetActive(false);
@@ -348,7 +355,17 @@ namespace SoccerLife.Characters
                 ApplyLighting();
                 return true;
             }
-            if (code <= 0) { DestroySite(); return true; }
+            if (code == 15)
+            {
+                if (_site == null) return false;
+                var clubs = WorldFactory.Clubs;
+                if (clubs == null || clubs.Length == 0) return false;
+                _clubColorManual = true;
+                _clubColorIdx = (_clubColorIdx + 1) % clubs.Length;
+                ApplyClubColor();
+                return true;
+            }
+            if (code <= 0) { DestroySite(); _clubColorManual = false; return true; }
 
             var prefab = Resources.Load<GameObject>("Load3D/site_lv" + code);
             if (prefab == null) { Debug.LogError("[Load3D] Resources/Load3D/site_lv" + code + " がありません"); return false; }
@@ -507,7 +524,9 @@ namespace SoccerLife.Characters
                 _newChars.Add(c);
             }
             ShowOldModel(false);
+            if (!_clubColorManual) _clubColorIdx = PlayerClubIndex();
             foreach (var c in _newChars) if (c != null) ApplyToon(c, _toon);
+            ApplyClubColor();
             CountTriangles();
         }
 
@@ -593,6 +612,7 @@ namespace SoccerLife.Characters
                             || m.name.StartsWith("concrete") || m.name.StartsWith("road") || m.name.StartsWith("track") || m.name.StartsWith("dirt")
                             || m.name.StartsWith("ground");
                         t.SetFloat("_OutlineWidth", (noLine || flat || face) ? 0f : OutlineWidth * _unit);
+                        if (m == _matBody) ApplyClubColorToMaterial(t);
                         _toonMats[m] = t;
                     }
                     mats[i] = t;
@@ -614,6 +634,45 @@ namespace SoccerLife.Characters
         }
 
         Material BodyMat(Material src) => _matBody != null ? _matBody : (_matBody = TexMat(src, "char2_body", Color.white));
+
+        static int PlayerClubIndex()
+        {
+            var clubs = WorldFactory.Clubs;
+            if (clubs == null || clubs.Length == 0) return 0;
+            var runner = FindAnyObjectByType<GameRunner>();
+            var playerClub = runner != null && runner.Session != null ? runner.Session.PlayerClub : null;
+            if (playerClub != null && playerClub.EmblemIndex >= 1 && playerClub.EmblemIndex <= clubs.Length)
+                return playerClub.EmblemIndex - 1;
+            return 0;
+        }
+
+        static Color RgbToColor(int rgb) => new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
+
+        string CurrentClubName()
+        {
+            var clubs = WorldFactory.Clubs;
+            if (clubs == null || clubs.Length == 0) return "";
+            return clubs[Mathf.Clamp(_clubColorIdx, 0, clubs.Length - 1)].Name;
+        }
+
+        void ApplyClubColorToMaterial(Material m)
+        {
+            if (m == null || !m.HasProperty("_KeyColorOn")) return;
+            var clubs = WorldFactory.Clubs;
+            if (clubs == null || clubs.Length == 0) return;
+            var club = clubs[Mathf.Clamp(_clubColorIdx, 0, clubs.Length - 1)];
+            m.SetFloat("_KeyColorOn", 1f);
+            m.SetColor("_ShirtColor", RgbToColor(club.Color1st));
+            m.SetColor("_ShortsColor", RgbToColor(club.Color2nd));
+            m.SetColor("_TrimColor", club.NumberTextIsWhite ? Color.white : Color.black);
+            m.SetColor("_CleatColor", CleatColor);
+        }
+
+        void ApplyClubColor()
+        {
+            if (_matBody != null && _toonMats.TryGetValue(_matBody, out var t))
+                ApplyClubColorToMaterial(t);
+        }
 
         Material FaceMat(int g, Material src) => _matFace[g] != null ? _matFace[g] : (_matFace[g] = TexMat(src, g == 0 ? "char2_face_m" : "char2_face_w", Color.white));
 
@@ -1000,10 +1059,11 @@ namespace SoccerLife.Characters
             float avg = _frameSum / n;
             float p99 = list[Mathf.Min(n - 1, (int)(n * 0.99f))];
             float worst = list[n - 1];
+            string clubName = CurrentClubName();
             return string.Format("{7}3D x{0}  {1:F1} fps  (1% low {2:F1} fps / worst {3:F0} ms)  tris {4:F0}k  {5}x{6}",
                 _count, 1f / avg, 1f / p99, worst * 1000f, (_tris + _siteTris) / 1000f,
                 _rt != null ? _rt.width : 0, _rt != null ? _rt.height : 0,
-                _site != null ? "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0") + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + (" " + StyleNames[_renderStyle]) + "  " : "");
+                _site != null ? "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0") + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + (" " + StyleNames[_renderStyle]) + (string.IsNullOrEmpty(clubName) ? "" : " " + clubName) + "  " : "");
         }
 
         void WriteLog(string text)

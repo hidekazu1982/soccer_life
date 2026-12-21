@@ -14,6 +14,21 @@
 
 ---
 
+## 2026-12-22 T-011 メイン画面3Dの2頭身キャラのユニフォームをクラブカラーで塗る（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Load3D/SoccerLifeToon.shader`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/Core/GameRunner.cs`（ユーザー了承のうえ 1 行追記）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `SoccerLifeToon.shader` に `ToonKeyColor.shader` と同じ HSV 判定によるキー色置き換え（`RgbToHsv`・`HueDist`・`KeyWeight`・`Recolor`）を追加。プロパティ `_KeyColorOn`（既定 0）・`_ShirtColor`（赤キー）・`_ShortsColor`（緑キー）・`_TrimColor`（青キー）・`_CleatColor`（マゼンタキー）・`_SatThreshold`（0.45）・`_HueRange`（0.06）・`_HueSoftness`（0.05）を追加し、`_KeyColorOn > 0.5` のときのみ `Recolor` を適用（0 のときは従来の塗りのままで建物・木・地面・髪・顔に一切影響しない）。トゥーン明暗・輪郭線・影落としパスは未変更。
+  - `Main3DLoadTest.cs`：`ApplyToon` で体のマテリアル（`_matBody`）から生成するトゥーンマテリアルだけ `_KeyColorOn = 1` にし、遊んでいるクラブ（`GameRunner.Session.PlayerClub.EmblemIndex`、いなければ 1 番）の色（シャツ＝`Color1st`、パンツ・ソックス＝`Color2nd`、襟・袖口＝`NumberTextIsWhite` に応じて白／黒、スパイク＝暗い色 `(0.13, 0.13, 0.16)`）を設定するように実装。`SetSite(15)` で 20 クラブを順に切り替えて即時反映する処理と、画面の fps 表示行（`StatsLine`）への現在クラブ名の追加を実施。名前の衝突なし。
+  - `GameRunner.cs`：`SetupDebugMenu` の「3D負荷テスト」セクションに「3Dキャラのクラブ色を切替」（`Main3DHook.RunSite(15)`）を 1 行追加。
+  - `char2_body.png`（1024×1024）および 512×512 バイリニア縮小版にシェーダーと同一の HSV 変換式を適用してシミュレーション検証（FCカピバラ＝えんじ `#95001F`＋黒 `#000000`＋白襟、ハリネズミ・ディナモ＝青 `#0056A8`＋黒 `#000000`＋白襟）。シャツ・パンツ・ソックス・襟・袖口・スパイクがクッキリ置き換わり、肌・目に影響がなく、境目にも元の赤や緑がほぼ残らないことを画像で目視確認済み（512×512 縮小版でも赤残り 0px、緑・黄の境界滲みは各 0.1% 未満）。なお Unity エディタの Play モードでの目視確認は未実施。
+  - `CHANGES_NEXT.md` に指定の 1 行を追記。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件・警告 0 件を確認。ただし `Unity_RunCommand` 未接続のため Unity エディタ上でのシェーダー再コンパイル・Play モード目視確認は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリをビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- メイン画面3Dの2頭身キャラのユニフォームをクラブカラーで塗るように変更`
+- コミット：`T-011 メイン画面3Dの2頭身キャラのユニフォームをクラブカラーで塗る`
+- 気になったこと：
+  - 手順 3 のデバッグメニュー項目「3Dキャラのクラブ色を切替」を足すため、タスク範囲外の `Assets/Scripts/Core/GameRunner.cs` に 1 行追記しました（事前にユーザーへ確認し了承を得ています）。
+  - 作業フォルダに範囲外の未コミット変更・未追跡ファイル（`Assets/Scripts/Match/MatchSimulationManager.cs`、`Claude outputs/`、`agy-check.log`、`agy-tasks-check.bat`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-010 クラブの色とエンブレムを新しいクラブカラーに入れかえる（作業役）
 - 変えたファイル：`Assets/Resources/Master/ClubColors.csv`、`Assets/Resources/emblem/emblem_01.png`〜`emblem_20.png`（20 件、`.meta` は未変更）、`Assets/Scripts/Core/GameSession.Save.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、および `ai/assets/T-010/` 配下 22 件（新規コミット・ファイルはそのまま残置）
 - したこと：
