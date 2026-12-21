@@ -14,6 +14,36 @@
 
 ---
 
+## 2026-12-22 T-012 メイン画面3Dの敷地を1.5倍に広げ、飾りのダミーも置いて、45体でfpsを測る（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/Core/GameRunner.cs`（ユーザー了承のうえ 2 行追記）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **手順 1（`site_lv1.fbx`・`site_lv3.fbx` の子オブジェクト一覧・構成調査）**：両 FBX をバイナリ解析した結果、1 つのメッシュにまとまってはおらず、すべて ROOT 直下に個別メッシュオブジェクトとして分かれていた（地面の芝は FBX に無くコードの `AddGround()` で生成）。ただし 4 施設は建物ごとの親ノードにはまとまっておらず、各施設のパーツ群が個別に ROOT 直下に並ぶ構造。全オブジェクトが重なりなく以下の 6 グループに分類可能であることを確認（分類漏れ 0 件、座標は Blender 座標 `(bx, by)`・単位はキャラ背の高さ＝1）：
+    - **`site_lv1.fbx`（計 183 オブジェクト / 7,858 三角形）**
+      - 道・広場の板（5 件 / 60 tris）：`plaza`（(40,-4), 60×16, 12 tris）、`plaza_front`（(40,-28), 60×32, 12 tris）、`plaza_road`（(-36,-4), 92×16, 12 tris）、`plaza2`（(8,8), 10×24, 12 tris）、`plaza_path`（(-28,17.5), 80×4, 12 tris）
+      - スタジアム（24 件 / 2,560 tris、範囲 x=[21.8..58.2], y=[13.9..46.0]、サイズ 36.4×32.1）：`fence_frame.001`（648 tris）、`pitch_surface.001`（388 tris）、`main_stand`（348 tris）、`end_stand`×2（各 132 tris）、`side_stand`×2（各 132 tris）、`near_stand_l/r`（各 132 tris）、`concourse`（35.8×31.9, 12 tris）、`apron`、`goal_frame/net`、`light_pole`×4、`entrance` 等
+      - クラブハウス（32 件 / 388 tris、範囲 x=[-13.5..2.5], y=[26.8..36.1]、サイズ 16.0×9.3）：`body`（(-6,32), 12×6.6×2.7, 12 tris）、`base`（15×9, 12 tris）、`roof`（24 tris）、`annex`/`door`/`win`/`ac`/`step`/`board` 等
+      - トレーニング室（15 件 / 180 tris、範囲 x=[-46.1..-33.2], y=[27.3..36.1]、サイズ 12.9×8.8）：`body.001`（(-40,32), 9.6×6.6×3.2, 12 tris）、`base.001`（12.2×8.8, 12 tris）、`roof.001`/`parapet`/`big_window`/`door.001`/`shed.001` 等
+      - 練習場（21 件 / 1,512 tris、範囲 x=[-49.2..-22.8], y=[-36.5..-17.5]、サイズ 26.4×19.0）：`fence_frame`（528 tris）、`pitch_surface`（388 tris）、`bench_shelter`×2（各 60 tris）、`goal_frame`×2（各 52 tris）、`running_path`（48 tris）、`fence_mesh`（48 tris）、`base_grass`（26.5×19.1, 12 tris）、`light_pole`×4 等
+      - 木（86 件 / 3,158 tris、範囲 x=[-81.3..81.8], y=[-46.5..89.8]）：`tree`〜`tree.085`（各 34〜40 tris、サイズ幅 2.1〜4.1・高さ 3.4〜6.7。外周の森 74 本＋道・広場沿いの並木 `tree.074〜085` 12 本）
+    - **`site_lv3.fbx`（計 229 オブジェクト / 17,616 三角形）**
+      - 道・広場の板（5 件 / 60 tris）：`plaza.002`（(40,-4), 60×16, 12 tris）、`plaza_front`（(40,-28), 60×32, 12 tris）、`plaza_road`（(-36,-4), 92×16, 12 tris）、`plaza2`（(8,8), 10×24, 12 tris）、`plaza_path`（(-28,17.5), 80×4, 12 tris）
+      - スタジアム（12 件 / 7,588 tris、範囲 x=[9.2..70.8], y=[2.9..57.1]、サイズ 61.6×54.2）：`bowl`（(40,30), 52.4×45.0×9.6, 5,760 tris）、`roof`（52.8×45.4, 864 tris）、`roof_supports`（400 tris）、`pitch_surface.003`（388 tris）、`goal_frame`×2、`plaza.001`（61.6×54.2, 12 tris）、`apron`、`screen`×2 等
+      - クラブハウス（44 件 / 2,616 tris、範囲 x=[-19.4..7.4], y=[24.6..37.9]、サイズ 26.8×13.3）：`plinth`/`slab1`/`slab2`/`roof.001`（各 252 tris）、`canopy`（156 tris）、`glass1〜3`/`rail1〜2`/`roof_trim`（各 128 tris）、`pil`×18（各 28 tris）、`vcol`/`step`/`planter` 等
+      - トレーニング室（32 件 / 510 tris、範囲 x=[-57.3..-24.0], y=[20.5..43.5]、サイズ 33.3×23.0）：`hall_roof`（132 tris）、`base.001`（32×23, 12 tris）、`hall_wall`/`slab0〜2`/`glass0〜2`/`solar1〜2`/`atrium`/`step` 等
+      - 練習場（50 件 / 3,684 tris、範囲 x=[-70.0..10.4], y=[-40.8..-13.2]、サイズ 80.4×27.6）：`pitch_surface`×3（各 388 tris）、`fence_frame`（848 tris）、`goal_frame`×6（各 52 tris）、`light_tower`×8（各 32 tris）、`bench_shelter`×4（各 60 tris）、`ball_net_poles`×2（各 120 tris）、`analysis_tower`（120 tris）、`mini_stand`（108 tris）、`base`（80.4×27.6, 12 tris）、`plaza`（75.2×22.4, 12 tris）、`road`×4 等
+      - 木（86 件 / 3,158 tris）：Lv1 と同一構成の `tree`〜`tree.085`
+  - **手順 2（敷地を広げる：×1 / ×1.5 / ×2）**：`Main3DLoadTest.cs` に `CacheSiteParts`・`ApplySiteExpand`・`SetSite(16)` を追加（初期値 ×1）。4 施設は施設ごとのグループ単位で中心 `(20, -14)` から倍率ぶん外へ平行移動（パーツの相対配置・大きさ不変）、木は 1 本ずつ位置のみ移動（大きさ不変）、道・広場の板 5 枚は中心から移動しつつ水平 2 軸（横と奥行き）のみ拡大。歩く範囲 `RoadX0`〜`PlazaY0`、カメラのドラッグ範囲・`farClipPlane`・影距離・芝の板も倍率に追従し、切替時は歩いているキャラの位置も比率移動して目標点を再設定。×1 で元の配置に完全復帰。
+  - **手順 4（飾りのダミー：0 / 10 / 20 / 40 個）**：`Main3DLoadTest.cs` に `EnsureDecoAssets`・`RebuildDecos`・`SetSite(17)` を追加（初期値 0 個）。Unity 標準プリミティブ（円柱の幹 1 本＋球 4 つの木）を `Mesh.CombineMeshes` で 1 メッシュに結合（計 3,120 三角形＝約 3,000 三角形）し、`SoccerLife/Toon` の塗り・輪郭線・影あり（動かない）。L 字の歩く範囲（拡大後の道と広場）の完全に外側 6 辺に沿って等間隔配置し、`StaticBatchingUtility.Combine` で静的バッチ化。
+  - **手順 5〜7**：`StatsLine()` に `site x1.5 deco 20` 形式で倍率とダミー数を追加（総三角形数にもダミー分を加算）。`GameRunner.cs` のデバッグメニューに 2 項目（「3D敷地を広げる（×1 / ×1.5 / ×2）」「3D飾りのダミー（0 / 10 / 20 / 40個）」）を追加。名前の衝突なし。`CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **配置・衝突検証**：Lv1・Lv3 × ×1 / ×1.5 / ×2 の全組み合わせを数値検証し、4 施設どうしの重なり 0 件、歩行範囲と 4 施設の重なり 0 件、ダミー 40 個の歩行エリア侵入 0 件を確認。さらに Lv3 ×1.5 の平面図プロットで、道・広場の板 5 枚が隙間なく広がり、4 施設・歩行範囲・ダミー 40 個が重ならないことを目視確認済み（なお Unity エディタ Play モードでの目視確認は未実施）。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件・警告 0 件を確認。ただし `Unity_RunCommand` 未接続のためエディタ上での再コンパイル・Play モード目視確認は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリをビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- デバッグメニューの3D負荷テストに、敷地を広げる切り替えと飾りのダミーを追加`
+- コミット：`T-012 メイン画面3Dの敷地を1.5倍に広げ、飾りのダミーも置いて、45体でfpsを測る`
+- 気になったこと：
+  - 手順 2・4 のデバッグメニュー項目を足すため、タスク範囲外の `Assets/Scripts/Core/GameRunner.cs` に 2 行追記しました（事前にユーザーへ確認し了承を得ています）。
+  - デバッグメニューの項目数が増えてきているため（現在 3D負荷テストだけで 11 項目）、縦の画面高さ（1080px）に収まりきらない場合は今後 `DebugMenuView` の 2 列化・スクロール化または古い項目の整理が必要になる可能性があります（今回は範囲外のため未変更）。
+  - 作業フォルダに範囲外の未コミット変更・未追跡ファイル（`Assets/Scripts/Match/MatchSimulationManager.cs`、`ProjectSettings/ProjectSettings.asset`、`Claude outputs/`、`agy-check.log`、`agy-tasks-check.bat`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-011 メイン画面3Dの2頭身キャラのユニフォームをクラブカラーで塗る（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Load3D/SoccerLifeToon.shader`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/Core/GameRunner.cs`（ユーザー了承のうえ 1 行追記）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

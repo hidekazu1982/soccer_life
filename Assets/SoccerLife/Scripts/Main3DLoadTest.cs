@@ -133,6 +133,34 @@ namespace SoccerLife.Characters
         static readonly Color[] HairColors = { new Color(0.30f, 0.22f, 0.17f), new Color(0.16f, 0.15f, 0.18f), new Color(0.62f, 0.45f, 0.28f), new Color(0.85f, 0.72f, 0.40f), new Color(0.70f, 0.25f, 0.20f) };
         static readonly Color Sky = new Color(0.62f, 0.80f, 0.95f, 1f);
 
+        // 敷地の拡大倍率（×1 / ×1.5 / ×2）と飾りのダミー（0 / 10 / 20 / 40 個）
+        static readonly float[] SiteExpands = { 1f, 1.5f, 2f };
+        static readonly Vector2 ExpandCenter = new Vector2(20f, -14f);   // 広場の中心（Blender 座標）
+        int _expandIdx;
+        float _appliedExpand = 1f;
+        float SiteExpand => _site != null ? SiteExpands[_expandIdx] : 1f;
+        enum SitePartKind { WalkBoard, Tree, Stadium, Clubhouse, Training, Practice }
+        sealed class SitePart
+        {
+            public Transform Tr;
+            public Vector3 OrigPos;
+            public Vector3 OrigScale;
+            public Vector2 OrigBlender;
+            public SitePartKind Kind;
+        }
+        readonly List<SitePart> _siteParts = new List<SitePart>();
+        readonly Dictionary<SitePartKind, Vector2> _siteGroupCenters = new Dictionary<SitePartKind, Vector2>();
+        Vector3 _groundOrigScale;
+
+        static readonly int[] DecoCounts = { 0, 10, 20, 40 };
+        int _decoIdx;
+        int DecoCount => _site != null ? DecoCounts[_decoIdx] : 0;
+        GameObject _decoRoot;
+        Mesh _decoMesh;
+        Material _decoMat;
+        long _decoSingleTris;
+        long _decoTris;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
         {
@@ -154,6 +182,9 @@ namespace SoccerLife.Characters
             if (Main3DHook.DrawWorld == (System.Action)DrawWorld) Main3DHook.DrawWorld = null;
             Main3DHook.Request = null;
             Main3DHook.Site = null;
+            DestroyDecos();
+            if (_decoMesh != null) { Destroy(_decoMesh); _decoMesh = null; }
+            if (_decoMat != null) { Destroy(_decoMat); _decoMat = null; }
             ReleaseTexture();
         }
 
@@ -215,6 +246,16 @@ namespace SoccerLife.Characters
         const float RoadX0 = -76f, RoadX1 = 64f, StripY0 = -10f, StripY1 = 2f;
         const float PlazaX0 = 14f, PlazaX1 = 64f, PlazaY0 = -40f;
 
+        float ExpandX(float x) => ExpandCenter.x + (x - ExpandCenter.x) * SiteExpand;
+        float ExpandY(float y) => ExpandCenter.y + (y - ExpandCenter.y) * SiteExpand;
+        float CurRoadX0 => ExpandX(RoadX0);
+        float CurRoadX1 => ExpandX(RoadX1);
+        float CurStripY0 => ExpandY(StripY0);
+        float CurStripY1 => ExpandY(StripY1);
+        float CurPlazaX0 => ExpandX(PlazaX0);
+        float CurPlazaX1 => ExpandX(PlazaX1);
+        float CurPlazaY0 => ExpandY(PlazaY0);
+
         Vector3 SitePoint(float x, float y) => Vector3.Cross(Vector3.up, _back) * (x * _unit) + _back * (y * _unit);
 
         /// <summary>
@@ -227,12 +268,12 @@ namespace SoccerLife.Characters
             float fx = Vector3.Dot(from, Vector3.Cross(Vector3.up, _back)) / _unit;
             float fy = Vector3.Dot(from, _back) / _unit;
             float r = Random.value;
-            if (fy < StripY0)
-                return r < 0.65f ? SitePoint(Random.Range(PlazaX0, PlazaX1), Random.Range(PlazaY0, StripY1))
-                                 : SitePoint(Random.Range(PlazaX0, PlazaX1), Random.Range(StripY0, StripY1));
-            if (fx < PlazaX0) return SitePoint(Random.Range(RoadX0, RoadX1), Random.Range(StripY0, StripY1));
-            return r < 0.5f ? SitePoint(Random.Range(PlazaX0, PlazaX1), Random.Range(PlazaY0, StripY1))
-                            : SitePoint(Random.Range(RoadX0, RoadX1), Random.Range(StripY0, StripY1));
+            if (fy < CurStripY0)
+                return r < 0.65f ? SitePoint(Random.Range(CurPlazaX0, CurPlazaX1), Random.Range(CurPlazaY0, CurStripY1))
+                                 : SitePoint(Random.Range(CurPlazaX0, CurPlazaX1), Random.Range(CurStripY0, CurStripY1));
+            if (fx < CurPlazaX0) return SitePoint(Random.Range(CurRoadX0, CurRoadX1), Random.Range(CurStripY0, CurStripY1));
+            return r < 0.5f ? SitePoint(Random.Range(CurPlazaX0, CurPlazaX1), Random.Range(CurPlazaY0, CurStripY1))
+                            : SitePoint(Random.Range(CurRoadX0, CurRoadX1), Random.Range(CurStripY0, CurStripY1));
         }
 
         Vector3 RandomPoint()
@@ -240,8 +281,8 @@ namespace SoccerLife.Characters
             if (_site != null)
             {
                 // 最初の位置：半分は道と帯、半分は手前の広場
-                return Random.value < 0.5f ? SitePoint(Random.Range(RoadX0, RoadX1), Random.Range(StripY0, StripY1))
-                                           : SitePoint(Random.Range(PlazaX0, PlazaX1), Random.Range(PlazaY0, StripY1));
+                return Random.value < 0.5f ? SitePoint(Random.Range(CurRoadX0, CurRoadX1), Random.Range(CurStripY0, CurStripY1))
+                                           : SitePoint(Random.Range(CurPlazaX0, CurPlazaX1), Random.Range(CurPlazaY0, CurStripY1));
             }
             return new Vector3(Random.Range(AreaX.x, AreaX.y), 0f, Random.Range(AreaZ.x, AreaZ.y));
         }
@@ -365,6 +406,25 @@ namespace SoccerLife.Characters
                 ApplyClubColor();
                 return true;
             }
+            if (code == 16)
+            {
+                if (_site == null) return false;
+                _expandIdx = (_expandIdx + 1) % SiteExpands.Length;
+                ApplySiteExpand();
+                RebuildDecos();
+                PlaceSiteCamera();
+                ApplyLighting();
+                ResetStats();
+                return true;
+            }
+            if (code == 17)
+            {
+                if (_site == null) return false;
+                _decoIdx = (_decoIdx + 1) % DecoCounts.Length;
+                RebuildDecos();
+                ResetStats();
+                return true;
+            }
             if (code <= 0) { DestroySite(); _clubColorManual = false; return true; }
 
             var prefab = Resources.Load<GameObject>("Load3D/site_lv" + code);
@@ -393,11 +453,15 @@ namespace SoccerLife.Characters
 
             FixTextures(_site);
             FixMaterials(_site);
+            CacheSiteParts();
             AddGround();
             ApplyToon(_site, _toon, _renderStyle == 0);
             _siteTris = Triangles(_site);
             _look = new Vector2(20f, -14f);   // 最初は道と手前の広場の境目あたり（Blender の (20, -14)）を見る
             _lookFar = new Vector2(8f, 40f);
+            _appliedExpand = 1f;
+            ApplySiteExpand();
+            RebuildDecos();
 
             // 歩いているキャラを広場へ移し、倍率をかける
             foreach (var w in _walkers)
@@ -438,7 +502,7 @@ namespace SoccerLife.Characters
             var look = _flip ? _lookFar : _look;
             var target = (side * look.x + _back * look.y) * _unit;
             _cam.fieldOfView = SiteFov;
-            _cam.farClipPlane = 400f * _unit;
+            _cam.farClipPlane = 400f * _unit * SiteExpand;
             _cam.backgroundColor = Sky;
             var rot = Quaternion.LookRotation(dir) * Quaternion.Euler(SiteTilt, 0f, 0f);
             _cam.transform.rotation = rot;
@@ -547,7 +611,7 @@ namespace SoccerLife.Characters
             _light.shadowStrength = 1f;
             _light.shadowBias = 0.05f;
             _light.shadowNormalBias = 0.4f;
-            QualitySettings.shadowDistance = (SiteDistance + 90f) * _unit;
+            QualitySettings.shadowDistance = (SiteDistance + 90f * SiteExpand) * _unit;
             QualitySettings.shadowCascades = 1;
             QualitySettings.shadowResolution = ShadowResolution.Medium;
             RenderSettings.ambientLight = dio ? new Color(0.50f, 0.56f, 0.66f, 1f) : new Color(0.42f, 0.44f, 0.50f, 1f);
@@ -729,9 +793,231 @@ namespace SoccerLife.Characters
             PlaceSiteCamera();
         }
 
-        static Vector2 Clamp(Vector2 v)
+        Vector2 Clamp(Vector2 v)
         {
-            return new Vector2(Mathf.Clamp(v.x, -70f, 70f), Mathf.Clamp(v.y, -35f, 80f));   // 練習場を手前へ移したので手前を広げた
+            return new Vector2(Mathf.Clamp(v.x, ExpandX(-70f), ExpandX(70f)), Mathf.Clamp(v.y, ExpandY(-35f), ExpandY(80f)));   // 練習場を手前へ移したので手前を広げた
+        }
+
+        /// <summary>敷地の FBX の子オブジェクトを、道・広場／木／4施設ごとに分類し、元の位置と大きさを記録する。</summary>
+        void CacheSiteParts()
+        {
+            _siteParts.Clear();
+            _siteGroupCenters.Clear();
+            if (_site == null) return;
+            var right = Vector3.Cross(Vector3.up, _back);
+            var groupBounds = new Dictionary<SitePartKind, Bounds>();
+            for (int i = 0; i < _site.transform.childCount; i++)
+            {
+                var t = _site.transform.GetChild(i);
+                var wp = t.position;
+                float bx = Vector3.Dot(wp, right) / _unit;
+                float by = Vector3.Dot(wp, _back) / _unit;
+                string n = t.name;
+                SitePartKind kind;
+                if (n.StartsWith("tree")) kind = SitePartKind.Tree;
+                else if (n == "plaza_front" || n == "plaza_road" || n == "plaza2" || n == "plaza_path"
+                    || ((n == "plaza" || n == "plaza.002") && by > -10f && by < 5f))
+                    kind = SitePartKind.WalkBoard;
+                else if (bx > 12f && by > 0f) kind = SitePartKind.Stadium;
+                else if (bx >= -20f && bx <= 12f && by > 15f) kind = SitePartKind.Clubhouse;
+                else if (bx < -20f && by > 15f) kind = SitePartKind.Training;
+                else if (by < -10f && bx < 12f) kind = SitePartKind.Practice;
+                else kind = SitePartKind.Tree;
+
+                _siteParts.Add(new SitePart
+                {
+                    Tr = t,
+                    OrigPos = wp,
+                    OrigScale = t.localScale,
+                    OrigBlender = new Vector2(bx, by),
+                    Kind = kind,
+                });
+
+                if (kind == SitePartKind.Stadium || kind == SitePartKind.Clubhouse
+                    || kind == SitePartKind.Training || kind == SitePartKind.Practice)
+                {
+                    var r = t.GetComponentInChildren<Renderer>(true);
+                    var rb = r != null ? r.bounds : new Bounds(wp, Vector3.zero);
+                    if (groupBounds.TryGetValue(kind, out var gb)) { gb.Encapsulate(rb); groupBounds[kind] = gb; }
+                    else groupBounds[kind] = rb;
+                }
+            }
+            foreach (var kv in groupBounds)
+            {
+                var c = kv.Value.center;
+                _siteGroupCenters[kv.Key] = new Vector2(Vector3.Dot(c, right) / _unit, Vector3.Dot(c, _back) / _unit);
+            }
+        }
+
+        /// <summary>
+        /// 敷地の広さを SiteExpand 倍にする。建物と木は広場の中心 (20,-14) から位置だけ外へ動かし、大きさは変えない。
+        /// 道と広場の板は中心から広げて横と奥行きだけ伸ばす。
+        /// </summary>
+        void ApplySiteExpand()
+        {
+            if (_site == null) return;
+            float s = SiteExpand;
+            var right = Vector3.Cross(Vector3.up, _back);
+            for (int i = 0; i < _siteParts.Count; i++)
+            {
+                var p = _siteParts[i];
+                if (p.Tr == null) continue;
+                if (p.Kind == SitePartKind.WalkBoard)
+                {
+                    var d = (p.OrigBlender - ExpandCenter) * (s - 1f);
+                    p.Tr.position = p.OrigPos + right * (d.x * _unit) + _back * (d.y * _unit);
+                    float sx = Mathf.Abs(Vector3.Dot(p.Tr.right, Vector3.up)) > 0.5f ? 1f : s;
+                    float sy = Mathf.Abs(Vector3.Dot(p.Tr.up, Vector3.up)) > 0.5f ? 1f : s;
+                    float sz = Mathf.Abs(Vector3.Dot(p.Tr.forward, Vector3.up)) > 0.5f ? 1f : s;
+                    p.Tr.localScale = new Vector3(p.OrigScale.x * sx, p.OrigScale.y * sy, p.OrigScale.z * sz);
+                }
+                else if (p.Kind == SitePartKind.Tree)
+                {
+                    var d = (p.OrigBlender - ExpandCenter) * (s - 1f);
+                    p.Tr.position = p.OrigPos + right * (d.x * _unit) + _back * (d.y * _unit);
+                    p.Tr.localScale = p.OrigScale;
+                }
+                else
+                {
+                    var anchor = _siteGroupCenters.TryGetValue(p.Kind, out var gc) ? gc : p.OrigBlender;
+                    var d = (anchor - ExpandCenter) * (s - 1f);
+                    p.Tr.position = p.OrigPos + right * (d.x * _unit) + _back * (d.y * _unit);
+                    p.Tr.localScale = p.OrigScale;
+                }
+            }
+            if (_ground != null)
+                _ground.transform.localScale = new Vector3(_groundOrigScale.x * s, _groundOrigScale.y * s, _groundOrigScale.z);
+
+            if (Mathf.Abs(s - _appliedExpand) > 1e-4f)
+            {
+                float ratio = s / Mathf.Max(0.01f, _appliedExpand);
+                foreach (var w in _walkers)
+                {
+                    if (w.Go == null) continue;
+                    var pos = w.Go.transform.position;
+                    float bx = Vector3.Dot(pos, right) / _unit;
+                    float by = Vector3.Dot(pos, _back) / _unit;
+                    float nbx = ExpandCenter.x + (bx - ExpandCenter.x) * ratio;
+                    float nby = ExpandCenter.y + (by - ExpandCenter.y) * ratio;
+                    w.Go.transform.position = SitePoint(nbx, nby);
+                    w.Target = RandomPoint(w.Go.transform.position);
+                }
+                _look = Clamp(_look);
+                _lookFar = Clamp(_lookFar);
+                _appliedExpand = s;
+            }
+        }
+
+        /// <summary>飾りのダミー（約 3,000 三角形の木：円柱の幹＋球 4 つ）の共通メッシュとトゥーンマテリアルを作る。</summary>
+        void EnsureDecoAssets()
+        {
+            if (_decoMesh == null)
+            {
+                var cylGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                var sphGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                cylGo.SetActive(false);
+                sphGo.SetActive(false);
+                var cylMesh = cylGo.GetComponent<MeshFilter>().sharedMesh;
+                var sphMesh = sphGo.GetComponent<MeshFilter>().sharedMesh;
+                var combines = new[]
+                {
+                    new CombineInstance { mesh = cylMesh, transform = Matrix4x4.TRS(new Vector3(0f, 0.70f, 0f), Quaternion.identity, new Vector3(0.36f, 0.70f, 0.36f)) },
+                    new CombineInstance { mesh = sphMesh, transform = Matrix4x4.TRS(new Vector3(0f, 1.85f, 0f), Quaternion.identity, new Vector3(1.35f, 1.15f, 1.35f)) },
+                    new CombineInstance { mesh = sphMesh, transform = Matrix4x4.TRS(new Vector3(-0.45f, 1.55f, 0.25f), Quaternion.identity, new Vector3(0.95f, 0.85f, 0.95f)) },
+                    new CombineInstance { mesh = sphMesh, transform = Matrix4x4.TRS(new Vector3(0.45f, 1.60f, -0.20f), Quaternion.identity, new Vector3(0.95f, 0.85f, 0.95f)) },
+                    new CombineInstance { mesh = sphMesh, transform = Matrix4x4.TRS(new Vector3(0.05f, 2.35f, 0.05f), Quaternion.identity, new Vector3(0.85f, 0.75f, 0.85f)) },
+                };
+                _decoMesh = new Mesh { name = "DecoDummyTree" };
+                _decoMesh.CombineMeshes(combines, true, true);
+                _decoMesh.RecalculateBounds();
+                _decoSingleTris = 0;
+                for (int i = 0; i < _decoMesh.subMeshCount; i++) _decoSingleTris += (long)_decoMesh.GetIndexCount(i) / 3;
+                Destroy(cylGo);
+                Destroy(sphGo);
+            }
+            if (_decoMat == null)
+            {
+                if (_toonShader == null) _toonShader = Shader.Find("SoccerLife/Toon");
+                if (_toonShader != null)
+                {
+                    _decoMat = new Material(_toonShader) { name = "deco_dummy_toon" };
+                    _decoMat.mainTexture = Texture2D.whiteTexture;
+                    _decoMat.color = new Color(0.36f, 0.62f, 0.34f, 1f);
+                    _decoMat.SetFloat("_Threshold", 0.05f);
+                }
+            }
+            if (_decoMat != null)
+                _decoMat.SetFloat("_OutlineWidth", OutlineWidth * _unit);
+        }
+
+        void DestroyDecos()
+        {
+            if (_decoRoot != null) { Destroy(_decoRoot); _decoRoot = null; }
+            _decoTris = 0;
+        }
+
+        /// <summary>歩く所（道と広場）のふちに沿って、キャラの通り道をふさがない位置にダミーを等間隔で置き、静的バッチでまとめる。</summary>
+        void RebuildDecos()
+        {
+            DestroyDecos();
+            int count = DecoCount;
+            if (_site == null || count <= 0) return;
+            EnsureDecoAssets();
+            if (_decoMesh == null || _decoMat == null) return;
+
+            // L 字の歩く範囲の完全に外側をぐるっと囲む 6 辺
+            var loop = new[]
+            {
+                new Vector2(CurRoadX0 - 2.2f, CurStripY1 + 1.2f),
+                new Vector2(CurRoadX1 + 2.2f, CurStripY1 + 1.2f),
+                new Vector2(CurPlazaX1 + 2.2f, CurPlazaY0 - 2.2f),
+                new Vector2(CurPlazaX0 - 2.0f, CurPlazaY0 - 2.2f),
+                new Vector2(CurPlazaX0 - 2.0f, CurStripY0 - 1.5f),
+                new Vector2(CurRoadX0 - 2.2f, CurStripY0 - 1.5f),
+            };
+            float total = 0f;
+            var segLen = new float[loop.Length];
+            for (int i = 0; i < loop.Length; i++)
+            {
+                segLen[i] = Vector2.Distance(loop[i], loop[(i + 1) % loop.Length]);
+                total += segLen[i];
+            }
+
+            _decoRoot = new GameObject("site3d_decos");
+            _decoRoot.transform.SetParent(transform, false);
+            for (int i = 0; i < count; i++)
+            {
+                float dist = (i + 0.5f) / count * total;
+                var pt = SampleDecoBorder(loop, segLen, dist);
+                var go = new GameObject("deco_" + i);
+                go.transform.SetParent(_decoRoot.transform, false);
+                go.transform.position = SitePoint(pt.x, pt.y);
+                go.transform.rotation = Quaternion.Euler(0f, (i * 53f) % 360f, 0f);
+                go.transform.localScale = Vector3.one * _unit;
+                var mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = _decoMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _decoMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                mr.receiveShadows = true;
+            }
+            SetLayer(_decoRoot);
+            _decoTris = _decoSingleTris * count;
+            StaticBatchingUtility.Combine(_decoRoot);
+        }
+
+        static Vector2 SampleDecoBorder(Vector2[] loop, float[] segLen, float dist)
+        {
+            for (int i = 0; i < loop.Length; i++)
+            {
+                if (dist <= segLen[i] || i == loop.Length - 1)
+                {
+                    float t = segLen[i] > 1e-4f ? Mathf.Clamp01(dist / segLen[i]) : 0f;
+                    return Vector2.Lerp(loop[i], loop[(i + 1) % loop.Length], t);
+                }
+                dist -= segLen[i];
+            }
+            return loop[0];
         }
 
         /// <summary>敷地の FBX には地面の芝が入っていないので、広い芝の板を敷く。</summary>
@@ -752,6 +1038,7 @@ namespace SoccerLife.Characters
             _ground.transform.position = new Vector3(0f, -0.03f * _unit, 0f) + _back * (30f * _unit);
             _ground.transform.localScale = Vector3.one;
             _ground.transform.localScale = new Vector3(600f, 600f, 1f) * _unit / Mathf.Max(0.0001f, _site.transform.lossyScale.x);
+            _groundOrigScale = _ground.transform.localScale;
             var mr = _ground.GetComponent<MeshRenderer>();
             if (src != null)
             {
@@ -765,6 +1052,12 @@ namespace SoccerLife.Characters
 
         void DestroySite()
         {
+            DestroyDecos();
+            _siteParts.Clear();
+            _siteGroupCenters.Clear();
+            _expandIdx = 0;
+            _appliedExpand = 1f;
+            _decoIdx = 0;
             if (_site != null) Destroy(_site);
             if (_newModel) SetNewModel(false);
             _origMats.Clear();
@@ -1061,9 +1354,9 @@ namespace SoccerLife.Characters
             float worst = list[n - 1];
             string clubName = CurrentClubName();
             return string.Format("{7}3D x{0}  {1:F1} fps  (1% low {2:F1} fps / worst {3:F0} ms)  tris {4:F0}k  {5}x{6}",
-                _count, 1f / avg, 1f / p99, worst * 1000f, (_tris + _siteTris) / 1000f,
+                _count, 1f / avg, 1f / p99, worst * 1000f, (_tris + _siteTris + _decoTris) / 1000f,
                 _rt != null ? _rt.width : 0, _rt != null ? _rt.height : 0,
-                _site != null ? "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0") + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + (" " + StyleNames[_renderStyle]) + (string.IsNullOrEmpty(clubName) ? "" : " " + clubName) + "  " : "");
+                _site != null ? "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0") + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + (" " + StyleNames[_renderStyle]) + (string.IsNullOrEmpty(clubName) ? "" : " " + clubName) + " site x" + SiteExpand.ToString("0.#") + " deco " + DecoCount + "  " : "");
         }
 
         void WriteLog(string text)
