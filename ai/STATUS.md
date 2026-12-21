@@ -14,6 +14,27 @@
 
 ---
 
+## 2026-12-22 T-013 仕様書.html を章ごとのページに分ける（作業役）
+- 変えたファイル：`Docs/spec/` 配下 17 ファイル（`spec.css`、`00_index.html`、`01_player_role.html`、`02_time.html`、`03_players.html`、`04_match.html`、`05_lineup.html`、`06_personnel.html`、`07_economy.html`、`08_competitions.html`、`09_initial_world.html`、`10_daily_order.html`、`11_screens.html`、`12_constants.html`、`13_v19_changes.html`、`clubs.html`、`league.html`）、`Docs/仕様書.html`、`Docs/仕様書-クラブ.html`、`Docs/仕様書-リーグ.html`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **前提確認**：作業フォルダ内の `Docs/` に未コミット変更は無かった（最新の仕様書 版 2.29・クラブ名鑑 版 2.0 はすでにコミット `f5583b5` に入っていた）ため、分割前の別コミットは省略して分割を実施。
+  - **章・別紙の分割**：`Docs/spec/` を作成し、`Docs/仕様書.html` の表紙・版の説明・版の履歴と目次を `Docs/spec/00_index.html` に、第 1〜13 章を `01_player_role.html`〜`13_v19_changes.html` に分割。別紙の `Docs/仕様書-クラブ.html`・`Docs/仕様書-リーグ.html` も同じ形式で `Docs/spec/clubs.html`・`Docs/spec/league.html` に配置し、目次からリンク。
+  - **CSS 集約・ナビゲーション**：全 19 HTML で共通の `Docs/spec/spec.css` を読み込む形に変更（元のスタイルをそのまま保持し、`clubs.html` の表スタイルは `body.clubs-page` で元と完全一致させたうえで、上部ナビ `.spec-nav` と目次 `.toc` のみ追加）。各章・別紙 15 ページの最上部に「← 目次へ戻る」（`00_index.html`）と表紙と同じ版番号（`SCS-SPEC-01 版 2.29（2026-12-22）`、別紙は別紙の版番号も併記）を配置。
+  - **リンク更新**：元の仕様書に `#` で始まるページ内リンクは 0 件だった。本紙・別紙間の相対リンク（計 7 件：`仕様書.html`・`仕様書-クラブ.html`・`仕様書-リーグ.html`）を `Docs/spec/` 内のファイル名（`00_index.html`・`clubs.html`・`league.html`）に更新。
+  - **既存 3 ファイルの置き換え**：`Docs/仕様書.html` は `spec/00_index.html` と同じ目次（リンク先は `spec/〜`、表紙・版履歴へのリンク付き）のみに置き換え、`Docs/仕様書-クラブ.html`・`Docs/仕様書-リーグ.html` は `spec/` の本体および目次への案内ページに置き換え。
+  - **前後比較・検証**：
+    - `Docs/仕様書.html`（SCS-SPEC-01）：本文の見出し数は前後とも **41 件**（h1: 1, h2: 13, h3: 27。`00_index.html` に追加した目次用見出し 2 件を除く）。本文文字数（空白除く）は前後とも **105,308 文字**（差 0 文字）。改行・リンク先正規化後の HTML 本文は完全一致。
+    - `Docs/仕様書-クラブ.html`（SCS-SPEC-02 → `spec/clubs.html`）：見出し数は前後とも **7 件**（h1: 1, h2: 2, h3: 4）、本文文字数（空白除く）は前後とも **1,560 文字**（差 0 文字）、HTML 本文完全一致。
+    - `Docs/仕様書-リーグ.html`（SCS-SPEC-03 → `spec/league.html`）：見出し数は前後とも **4 件**（h1: 1, h2: 3）、本文文字数（空白除く）は前後とも **1,271 文字**（差 0 文字）、HTML 本文完全一致。
+    - 全 19 HTML ファイルのリンク・CSS 参照チェック：計 **78 リンク中、リンク切れ 0 件**。HTML タグの閉じ整合性・UTF-8 文字化けチェックもエラー **0 件**。
+- Unity Console のエラー：確認不要（`Docs/` の HTML・CSS のみの変更で、ゲームのコードやアセットには触れていないため）
+- CHANGES_NEXT.md：記載なし（ゲーム機能は変えていないため、タスク手順 7 の指定どおり）
+- コミット：`T-013 仕様書.html を章ごとのページに分ける`
+- 気になったこと：
+  - サンドボックス環境の制約で Edge ヘッドレス起動が完了しなかったため、実ブラウザでの目視レンダリング確認は未実施です（全 19 ファイルの HTML 構文・CSS 定義・78 リンク・見出し数・文字数の完全一致は自動検証済み）。ブラウザで `Docs/仕様書.html` から各章を開いて見た目をご確認ください。
+  - 元の `Docs/仕様書.html` の第 11 章内に `<h3>11.0 クラブ選択画面（版 1.92）</h3>` が 2 回出現していましたが、本文を変えない方針どおりそのまま `Docs/spec/11_screens.html` に保持しています。
+  - 作業フォルダに範囲外の未コミット変更・未追跡ファイル（`Assets/Scripts/Match/MatchSimulationManager.cs`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`Claude outputs/`、`agy-check.log`、`agy-tasks-check.bat`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-012 メイン画面3Dの敷地を1.5倍に広げ、飾りのダミーも置いて、45体でfpsを測る（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/Core/GameRunner.cs`（ユーザー了承のうえ 2 行追記）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

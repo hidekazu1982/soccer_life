@@ -1,0 +1,142 @@
+@page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #fff;
+  color: #1c1c1c;
+  font-family: "Yu Gothic", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.65;
+}
+h1 {
+  font-size: 18pt;
+  line-height: 1.35;
+  margin: 0 0 4mm;
+  letter-spacing: 0.02em;
+}
+h2 {
+  font-size: 13.5pt;
+  margin: 8mm 0 3mm;
+  padding-bottom: 1.2mm;
+  border-bottom: 0.6pt solid #1f3a5f;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+h3 {
+  font-size: 11.5pt;
+  margin: 5mm 0 2mm;
+  color: #1f3a5f;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+p { margin: 0 0 2.5mm; }
+ul, ol { margin: 0 0 3mm; padding-left: 5.5mm; }
+li { margin: 0.4mm 0; }
+.meta {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 4mm;
+}
+.meta th, .meta td {
+  border: 0.4pt solid #c5cdd6;
+  padding: 1.4mm 2.4mm;
+  text-align: left;
+  vertical-align: top;
+}
+.meta th {
+  width: 28mm;
+  background: #f3f6f9;
+  font-weight: 600;
+}
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 2mm 0 4mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  font-size: 10pt;
+}
+table.data th, table.data td {
+  border: 0.4pt solid #c5cdd6;
+  padding: 1.5mm 2.2mm;
+  text-align: left;
+  vertical-align: top;
+}
+table.data th { background: #eef3f8; font-weight: 600; }
+body.clubs-page table.data {
+  break-inside: auto;
+  page-break-inside: auto;
+  font-size: 9.5pt;
+}
+body.clubs-page table.data th,
+body.clubs-page table.data td {
+  padding: 1.4mm 2mm;
+}
+body.clubs-page table.data tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+table.data td.num { width: 12mm; text-align: right; }
+table.data td.code { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.swatch {
+  display: inline-block;
+  width: 7mm;
+  height: 3.6mm;
+  margin: 0.6mm 1.6mm 0 0;
+  border: 0.4pt solid #8d97a3;
+  vertical-align: middle;
+}
+pre {
+  font-family: "Yu Gothic", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 10pt;
+  line-height: 1.55;
+  background: #f6f7f8;
+  border-left: 2.2pt solid #1f3a5f;
+  margin: 2mm 0 3.5mm;
+  padding: 2.2mm 3mm;
+  white-space: pre-wrap;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+code {
+  font-family: "Yu Gothic", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 0.95em;
+}
+a { color: #1f3a5f; }
+.lead { margin-bottom: 4mm; }
+.note { margin-top: 1mm; }
+.spec-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4mm;
+  padding: 2mm 3mm;
+  margin: 0 0 4mm;
+  background: #f3f6f9;
+  border-bottom: 0.6pt solid #c5cdd6;
+  font-size: 9.5pt;
+}
+.spec-nav a {
+  font-weight: 600;
+  text-decoration: none;
+}
+.spec-nav a:hover {
+  text-decoration: underline;
+}
+.spec-ver {
+  color: #4a5568;
+}
+.toc ul {
+  list-style: none;
+  padding-left: 0;
+}
+.toc li {
+  margin: 1mm 0;
+}
+.toc a {
+  text-decoration: none;
+}
+.toc a:hover {
+  text-decoration: underline;
+}
