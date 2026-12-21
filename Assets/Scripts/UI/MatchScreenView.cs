@@ -91,6 +91,14 @@ namespace SoccerClub.UI
         const float FirstLossAt = 0.08f;
         const float LossSeconds = 0.06f;
         const float ShotEnd = 0.50f;
+        const float ShotFlashUnits = 0.04f;
+        const float ShotFlashAlpha = 0.45f;
+        const int ShotTrailCount = 5;
+        const float ShotTrailStep = 0.02f;
+        const float ShotTrailAlphaMax = 0.35f;
+        const float ShotTrailAlphaMin = 0.07f;
+        const float ShotTrailScaleMax = 1f;
+        const float ShotTrailScaleMin = 0.6f;
         const float SettleEnd = 0.65f;
         const float BounceEnd = 0.80f;
         const float ScorePopLength = 0.5f;
@@ -233,6 +241,8 @@ namespace SoccerClub.UI
             DrawBroadcastDuel(result, duel, round, units);
             DrawBroadcastSubstitutions(fixture, result, round, units);
             DrawBroadcastGoal(fixture, result, round, duel, units);
+            DrawBroadcastSave(duel, units);
+            DrawShotFlash(duel, playUnits);
             if (_bcReplay) DrawReplayFrame(replayLocal);
             DrawBroadcastBoard(fixture, result, events, round, units);
             // 版 1.62 から幕はいちばん上に描き、覆っている間はエンブレム以外（スコア・時計など）をすべて隠す。
@@ -880,7 +890,23 @@ namespace SoccerClub.UI
                 float spin = (clock * 240f + flight * 900f) * direction;
                 if (units < ShotEnd)
                 {
-                    center = Arc(feet, target, Smooth(flight), duel.Goal ? 90f : 60f);
+                    if (duel.Breakthrough)
+                    {
+                        for (int i = ShotTrailCount; i >= 1; i--)
+                        {
+                            float pastUnits = units - ShotTrailStep * i;
+                            if (pastUnits < BuildUpEnd) continue;
+                            float pastFlight = Mathf.Clamp01((pastUnits - BuildUpEnd) / (ShotEnd - BuildUpEnd));
+                            float k = (i - 1) / (float)(ShotTrailCount - 1);
+                            float pastAlpha = Mathf.Lerp(ShotTrailAlphaMax, ShotTrailAlphaMin, k);
+                            float pastScale = Mathf.Lerp(ShotTrailScaleMax, ShotTrailScaleMin, k);
+                            Vector2 pastCenter = ShotBallCenter(feet, target, pastFlight, duel.Goal);
+                            float pastAngle = (clock * 240f + pastFlight * 900f) * direction;
+                            DrawBallSprite(texture, pastCenter, BallSize * pastScale, pastAngle, pastAlpha);
+                        }
+                    }
+
+                    center = ShotBallCenter(feet, target, flight, duel.Goal);
                     angle = spin;
                 }
                 else if (duel.Goal)
@@ -904,14 +930,41 @@ namespace SoccerClub.UI
                 }
             }
 
+            DrawBallSprite(texture, center, BallSize, angle, alpha);
+        }
+
+        /// <summary>シュート中のボール位置（flight 0〜1 から画面座標を出す）。今のボールと残像で同じ計算を使う。</summary>
+        static Vector2 ShotBallCenter(Vector2 feet, Vector2 target, float flight, bool goal)
+        {
+            return Arc(feet, target, Smooth(flight), goal ? 90f : 60f);
+        }
+
+        static void DrawBallSprite(Texture2D texture, Vector2 center, float size, float angle, float alpha)
+        {
             if (alpha <= 0.01f) return;
-            var rect = new Rect(center.x - BallSize * 0.5f, center.y - BallSize * 0.5f, BallSize, BallSize);
+            var rect = new Rect(center.x - size * 0.5f, center.y - size * 0.5f, size, size);
             var matrix = GUI.matrix;
             GUIUtility.RotateAroundPivot(angle, matrix.MultiplyPoint3x4(rect.center));
             GUI.color = new Color(1f, 1f, 1f, alpha);
             GUI.DrawTexture(rect, texture, ScaleMode.StretchToFill, true);
             GUI.color = Color.white;
             GUI.matrix = matrix;
+        }
+
+        /// <summary>シュートを蹴った瞬間（BuildUpEnd から ShotFlashUnits のあいだ）、画面全体に白い光を重ねる。</summary>
+        static void DrawShotFlash(DuelEvent duel, float units)
+        {
+            if (duel == null || !duel.Breakthrough) return;
+            if (units < BuildUpEnd || units >= BuildUpEnd + ShotFlashUnits) return;
+            float flash = 1f - Mathf.Clamp01((units - BuildUpEnd) / ShotFlashUnits);
+            if (flash <= 0f) return;
+            float inset = GameRunner.HorizontalEdgeInset;
+            float vertical = GameRunner.VerticalEdgeInset;
+            GUI.color = new Color(1f, 1f, 1f, ShotFlashAlpha * flash);
+            GUI.DrawTexture(
+                new Rect(-inset, -vertical, GameRunner.ReferenceWidth + inset * 2f, GameRunner.ReferenceHeight + vertical * 2f),
+                Texture2D.whiteTexture);
+            GUI.color = Color.white;
         }
 
         /// <summary>

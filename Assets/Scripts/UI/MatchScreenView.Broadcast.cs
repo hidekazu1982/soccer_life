@@ -49,6 +49,15 @@ namespace SoccerClub.UI
         const float BcScorerLength = 1.3f;
         const float BcTelopSlide = 0.12f;
 
+        // ---- セーブ（回の進みの単位。GK が止めた ShotEnd から） ----
+        const float BcSaveLength = 0.30f;
+        const float BcSaveIn = 0.08f;
+        const float BcSaveOut = 0.08f;
+        const float BcSaveCenterX = 960f;
+        const float BcSaveCenterY = 300f;
+        const float BcSaveShadow = 4f;
+        const int BcSaveFontSize = 140;
+
         // ---- チャンスの切り替わりの帯 ----
         const float BcSweepTan = 0.364f; // tan 20°
         // チャンスの切り替わりの帯の素材（2400×960）の縦横比。縦横を同じ倍率で伸ばし、ネット模様を潰さない。
@@ -86,6 +95,7 @@ namespace SoccerClub.UI
         GUIStyle _bcInOut;
         GUIStyle _bcChipText;
         GUIStyle _bcSweepName;
+        GUIStyle _bcSave;
 
         void EnsureBroadcast()
         {
@@ -138,6 +148,7 @@ namespace SoccerClub.UI
             _bcInOut = new GUIStyle(baseStyle) { font = num, fontStyle = FontStyle.Normal, fontSize = 24, alignment = TextAnchor.MiddleLeft };
             _bcChipText = new GUIStyle(baseStyle) { font = num, fontStyle = FontStyle.Normal, fontSize = 18 };
             _bcSweepName = new GUIStyle(baseStyle) { fontSize = 52 };
+            _bcSave = new GUIStyle(baseStyle) { font = num, fontStyle = FontStyle.Normal, fontSize = BcSaveFontSize };
         }
 
         static void BcTex(Rect rect, Texture2D texture, Color color)
@@ -276,6 +287,28 @@ namespace SoccerClub.UI
             }
 
             DrawScorerTelop(fixture, result, round, duel, t);
+        }
+
+        /// <summary>GK がシュートを止めたら、画面の上の真ん中に「SAVE!」を弾ませて出し、消す。</summary>
+        void DrawBroadcastSave(DuelEvent duel, float units)
+        {
+            if (_bcReplay || duel == null || !duel.Saved) return;
+            float t = units - ShotEnd;
+            if (t < 0f || t > BcSaveLength) return;
+            EnsureBroadcast();
+            float enter = Smooth(Mathf.Clamp01(t / BcSaveIn));
+            float scale = Mathf.Lerp(1.3f, 1f, enter);
+            float alpha = 1f - Mathf.Clamp01((t - (BcSaveLength - BcSaveOut)) / BcSaveOut);
+            if (alpha <= 0.01f) return;
+
+            const float width = 800f;
+            const float height = 200f;
+            var rect = new Rect(BcSaveCenterX - width * 0.5f, BcSaveCenterY - height * 0.5f, width, height);
+            var matrix = GUI.matrix;
+            GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), matrix.MultiplyPoint3x4(rect.center));
+            Label(new Rect(rect.x + BcSaveShadow, rect.y + BcSaveShadow, rect.width, rect.height), "SAVE!", _bcSave, new Color(0f, 0f, 0f, alpha));
+            Label(rect, "SAVE!", _bcSave, BcAlpha(BcGold, alpha));
+            GUI.matrix = matrix;
         }
 
         void DrawScorerTelop(Fixture fixture, MatchResult result, int round, DuelEvent duel, float t)

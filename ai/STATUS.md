@@ -14,6 +14,19 @@
 
 ---
 
+## 2026-12-22 T-008 試合画面のシュートに、蹴った瞬間の光・ボールの残像・GK が止めたときの「SAVE!」を足す（作業役）
+- 変えたファイル：`Assets/Scripts/UI/MatchScreenView.cs`、`Assets/Scripts/UI/MatchScreenView.Broadcast.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `MatchScreenView.cs` に蹴った瞬間の光用定数（`ShotFlashUnits = 0.04f`、`ShotFlashAlpha = 0.45f`）と残像用定数（`ShotTrailCount = 5`、`ShotTrailStep = 0.02f`、`ShotTrailAlphaMax = 0.35f`、`ShotTrailAlphaMin = 0.07f`、`ShotTrailScaleMax = 1f`、`ShotTrailScaleMin = 0.6f`）を追加（全 `MatchScreenView*.cs` で名前衝突なし）。
+  - 蹴った瞬間の光 `DrawShotFlash(DuelEvent duel, float units)` を実装し、`duel.Breakthrough` の回で `BuildUpEnd`〜`BuildUpEnd + ShotFlashUnits` のあいだ、リプレイの白い光（`DrawReplayFrame` の `flash`）と同じ全画面矩形に白を重ね（不透明度 0.45 → 0）、`Draw` 内で `playUnits` を渡して呼ぶようにした（リプレイ中のシュートにも対応、途中で奪われた回には出ない）。
+  - ボール位置計算を `ShotBallCenter(Vector2 feet, Vector2 target, float flight, bool goal)` に分離し、`DrawBall` 内の今のボールと残像（ゴールでない回も含む）で共通化。`duel.Breakthrough` かつ `BuildUpEnd`〜`ShotEnd` のあいだ、`0.02` ずつ戻した 5 個（`BuildUpEnd` 未満はスキップ）を後ろから順に、不透明度 `0.35 → 0.07`・大きさ `1.0 → 0.6` 倍で描くようにした（描画共通化のため `DrawBallSprite` を追加）。
+  - `MatchScreenView.Broadcast.cs` に `BcSave*` 定数と `_bcSave` スタイル（フォントサイズ 140、`EnsureBroadcast` で初期化）、および `DrawBroadcastSave(DuelEvent duel, float units)` を `DrawBroadcastGoal` の直後に追加。`duel.Saved` の回で `ShotEnd`〜`ShotEnd + 0.30` のあいだ、中心 `(960, 300)` に `BcGold`・黒い影（右下へ 4px）で「SAVE!」を描画（出現 0.08 で 1.3 → 1 倍に縮小、最後 0.08 でフェードアウト）。`Draw` 内で `DrawBroadcastGoal` の次から呼ぶようにした（リプレイ中は描画しない）。
+  - `CHANGES_NEXT.md` に指定の 1 行を追記。
+- Unity Console のエラー：確かめられなかった（Unity エディタ未起動かつ Unity MCP 未接続のため、エディタの Console と Play モードでの目視確認は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` と `Library/Bee/artifacts/1300b0aE.dag/SoccerClub.rsp` で `SoccerClub` アセンブリをビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 試合画面のシュートに、蹴った瞬間の光・ボールの残像・GK が止めたときの「SAVE!」の表示を追加`
+- コミット：`T-008 試合画面のシュートに、蹴った瞬間の光・ボールの残像・GK が止めたときの「SAVE!」を足す`
+- 気になったこと：作業フォルダに未追跡ファイル（`agy-check.log`、`agy-tasks-*.bat`）がありますが、範囲外のため本コミットには含めていません。
+
 ## 2026-12-18 T-007 メイン画面3Dの2頭身キャラの大きさを、髪を含めない体の高さでそろえる（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：
