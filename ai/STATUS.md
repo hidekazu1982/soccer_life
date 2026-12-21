@@ -14,6 +14,30 @@
 
 ---
 
+## 2026-12-22 T-014 作業フォルダに残っている、タスクに入っていない変更を片づける（作業役）
+- 変えたファイル：`.gitignore`、`ProjectSettings/ProjectSettings.asset`、`ai/assets/T-014/before.diff`（新規作成）、`ai/STATUS.md`、`ai/TASKS.md`（また `Assets/Scripts/Match/MatchSimulationManager.cs`・`Assets/Scripts/Core/GameSession.Save.cs` を `git checkout` で元に戻した）
+- したこと：
+  - **手順 1（作業開始時点の `git status`・`git diff` 一覧）**：変更済み 7 ファイル・未追跡 3 件を確認。
+    - `Assets/Scripts/Match/MatchSimulationManager.cs`（2 行：`+1/-1`）：先頭行の UTF-8 BOM 消失のみ（コード中身は同一）。
+    - `Assets/Scripts/Core/GameSession.Save.cs`（2 行：`+1/-1`）：先頭行の UTF-8 BOM 消失のみ（コード中身は同一）。
+    - `ProjectSettings/ProjectSettings.asset`（4 行：`+2/-2`）：`bundleVersion`（`0.33.1 → 0.34.0`）と `AndroidBundleVersionCode`（`33001 → 34000`）の 2 行のみ変更。
+    - `Docs/spec/00_index.html`（4 行：`+2/-2`）：指示役による仕様書 版 2.30 への更新（版表記・リード文）。
+    - `Docs/spec/11_screens.html`（4 行：`+3/-1`）：指示役による仕様書 版 2.30 への更新（11.1 に 3D キャラのクラブカラー・敷地拡大・飾りダミーの記載追加）。
+    - `ai/REVIEW.md`（49 行：`+49/-0`）：確認役による T-011〜T-013 の確認記録追記。
+    - `ai/TASKS.md`（23 行：`+20/-3`）：指示役による T-011〜T-013 の完了更新と T-014 の追加。
+    - 未追跡 3 件：`Claude outputs/`、`agy-check.log`、`agy-tasks-check.bat`。
+  - **手順 2（差分退避）**：元に戻す前の全 `git diff` を `ai/assets/T-014/before.diff`（117,167 バイト、UTF-8）に保存し、コミットに含めた。
+  - **手順 3（コードファイルの片づけ）**：`Assets/Scripts/Match/MatchSimulationManager.cs` は意図したタスク変更ではない BOM 消失のみのため、`git checkout --` で元に戻した。同様の BOM 消失のみだった `Assets/Scripts/Core/GameSession.Save.cs` も、ユーザーへ事前確認し了承を得たうえで `git checkout --` で元に戻した。
+  - **手順 4（`ProjectSettings/ProjectSettings.asset`）**：差分が `bundleVersion` と `AndroidBundleVersionCode` の 2 項目のみ（ビルドで自動更新されたもの）であることを確認し、元に戻さずそのままコミットに含めた。
+  - **手順 5（`.gitignore` 更新）**：`Claude outputs/`、`agy-check.log`、`agy-tasks-check.bat` は削除せずそのまま残し、`.gitignore` 末尾に追記してコミット対象から除外した。
+  - **手順 6（`CHANGES_NEXT.md`）**：ゲーム機能の変更はないため未変更。
+  - **未コミットのまま残したものとその理由**：`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`（指示役による仕様書 版 2.30 の更新）、`ai/REVIEW.md`（確認役による T-011〜T-013 の確認記録）は、いずれも自分の役割外（指示役・確認役）の変更であるため触らず・コミットせず残した。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件・警告 0 件を確認）
+- CHANGES_NEXT.md：記載なし（ゲームは変えないため、手順 6 の指定どおり）
+- コミット：`T-014 作業フォルダに残っている、タスクに入っていない変更を片づける`
+- 気になったこと：
+  - 作業フォルダの `Assets/Scripts/Core/GameSession.Save.cs` にも `MatchSimulationManager.cs` と同じ先頭 UTF-8 BOM 消失があったため、事前にユーザーへ確認・了承を得たうえで元に戻しました。
+
 ## 2026-12-22 T-013 仕様書.html を章ごとのページに分ける（作業役）
 - 変えたファイル：`Docs/spec/` 配下 17 ファイル（`spec.css`、`00_index.html`、`01_player_role.html`、`02_time.html`、`03_players.html`、`04_match.html`、`05_lineup.html`、`06_personnel.html`、`07_economy.html`、`08_competitions.html`、`09_initial_world.html`、`10_daily_order.html`、`11_screens.html`、`12_constants.html`、`13_v19_changes.html`、`clubs.html`、`league.html`）、`Docs/仕様書.html`、`Docs/仕様書-クラブ.html`、`Docs/仕様書-リーグ.html`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

@@ -59,3 +59,8 @@ Desktop.ini
 # 指示役の作業ファイル置き場
 ClaudeWork/
 
+# ローカル補助・出力ファイル
+Claude outputs/
+agy-check.log
+agy-tasks-check.bat
+
