@@ -9,6 +9,7 @@ using SoccerClub.Facilities;
 using SoccerClub.Match;
 using SoccerClub.Personnel;
 using SoccerClub.Time;
+using SoccerClub.World;
 
 namespace SoccerClub.Core
 {
@@ -401,7 +402,9 @@ namespace SoccerClub.Core
                 Id = save.Id,
                 Name = save.Name ?? "",
                 EmblemIndex = save.EmblemIndex,
-                NumberTextIsWhite = save.NumberTextIsWhite,
+                NumberTextIsWhite = save.EmblemIndex >= 1 && save.EmblemIndex <= WorldFactory.Clubs.Length
+                    ? WorldFactory.Clubs[save.EmblemIndex - 1].NumberTextIsWhite
+                    : save.NumberTextIsWhite,
                 Coins = ReadMoney(save.Coins),
                 Reinforcement = ReadMoney(save.Reinforcement),
                 Advertising = ReadMoney(save.Advertising),

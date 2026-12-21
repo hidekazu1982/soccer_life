@@ -14,6 +14,21 @@
 
 ---
 
+## 2026-12-22 T-010 クラブの色とエンブレムを新しいクラブカラーに入れかえる（作業役）
+- 変えたファイル：`Assets/Resources/Master/ClubColors.csv`、`Assets/Resources/emblem/emblem_01.png`〜`emblem_20.png`（20 件、`.meta` は未変更）、`Assets/Scripts/Core/GameSession.Save.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、および `ai/assets/T-010/` 配下 22 件（新規コミット・ファイルはそのまま残置）
+- したこと：
+  - `ai/assets/T-010/ClubColors.csv` を `Assets/Resources/Master/ClubColors.csv` へ上書きコピー（20 クラブの名前・順番は従来どおり一致、色と `number` のみ更新）。
+  - `ai/assets/T-010/emblem_01.png`〜`emblem_20.png`（全 20 枚 `1601×1202`）を `Assets/Resources/emblem/` へ上書きコピー（`.meta` は未変更、`確認_エンブレム20.jpg` はコピーせず）。コピーした全 21 ファイルの SHA256 一致を確認。
+  - `GameSession.Save.cs` の `ReadClub` で、`save.EmblemIndex` が `1〜WorldFactory.Clubs.Length`（1〜20）のときは `WorldFactory.Clubs[save.EmblemIndex - 1].NumberTextIsWhite` を使うように変更（範囲外のみ `save.NumberTextIsWhite` を維持。他のセーブ項目は未変更）。
+  - コード内のクラブごとの色直書きを調査：`Assets/Scripts/` 全体で旧 `ClubColors.csv` の 16 進色コードを検索した結果、**クラブ固有の色を直接書いている箇所は 0 件**（すべてのクラブ色・背番号色は `WorldFactory.Clubs` → `AvatarLibrary.Kit` / `UniformColor` / `NumberColor` 経由で `ClubColors.csv` から参照。なおヒットした `#8B5A2B` は UI 共通の茶色アクセント、`#FF1700` は CSV 未登録・エラー時の共通ダミー／初期赤色のみ）。
+  - メイン画面 3D キャラの服色を調査：**`ClubColors.csv` は使っていない**（新モデル 2 頭身は `Main3DLoadTest.cs` の `BodyMat` で固定テクスチャ `Assets/SoccerLife/Resources/Load3D/char2_body.png` を白掛けで貼っており、旧モデル `char3d_load.prefab` も `TeamKitColors.cs` の固定色を使用）。
+  - `CHANGES_NEXT.md` に指定の 1 行を追記。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件を確認。ただし Unity エディタがバックグラウンドで再コンパイル・Play モード目視確認は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` と `Library/Bee/artifacts/1300b0aE.dag/SoccerClub.rsp` で `SoccerClub` アセンブリをビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- クラブのユニフォームとエンブレムの色を新しいクラブカラーに変更`
+- コミット：`T-010 クラブの色とエンブレムを新しいクラブカラーに入れかえる`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更・未追跡ファイル（`Docs/仕様書.html`、`ai/REVIEW.md`、`Claude outputs/`、`agy-check.log`、`agy-tasks-check.bat`）がありますが、本コミットには含めていません。`ai/assets/T-010/` は指示どおり削除せず残した上でコミットに含めています。
+
 ## 2026-12-22 T-009 止められたシュートを「セーブ・枠外・ポスト」に分け、「POST!」「MISS!」を出す（作業役）
 - 変えたファイル：`Assets/Scripts/Match/MatchModels.cs`、`Assets/Scripts/Match/MatchSimulationManager.cs`、`Assets/Scripts/Match/MatchRatings.cs`、`Assets/Scripts/UI/MatchScreenView.cs`、`Assets/Scripts/UI/MatchScreenView.Broadcast.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：
