@@ -13,6 +13,58 @@
 
 ---
 
+## 2026-12-22 T-010 クラブの色とエンブレムを新しいクラブカラーに入れかえる（確認役）
+- 判定：OK（ファイルとコードの確認として。画面での目視は残っている。下の「気になったこと」1つ目）
+- 見たもの：コミット c2b7f38（親 ad4ab00「T-009」との差分）、`ai/STATUS.md` の記録
+- 完了条件：ファイルとコードの上では満たしている
+  - このコミットで変わったのは `Assets/Resources/Master/ClubColors.csv`、`Assets/Resources/emblem/emblem_01.png`〜`emblem_20.png`、`Assets/Scripts/Core/GameSession.Save.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、それと新しく入った `ai/assets/T-010/` の 22 件だけ。範囲どおり。エンブレムの `.meta` は変わっていない。
+  - `ClubColors.csv` と `emblem_01〜20.png` は、コミットの中身が `ai/assets/T-010/` の同じ名前のファイルとまったく同じ（git のハッシュが一致）。
+  - `ClubColors.csv`：20 行で、クラブ名と順番は前と同じ。色と背番号の色だけが変わっている。例に挙がっている色も合っている（FCカピバラ＝えんじ 95001F＋黒、ペンギン・シティ＝紺 00025A、シマエナガ＝紺 00224F、ナマケモノ＝えんじ A70349、ハリネズミ＝青 0056A8、カワウソ＝赤 ED1A49）。
+  - `GameSession.Save.cs`：`ReadClub` で、`EmblemIndex` が 1〜`WorldFactory.Clubs.Length` なら `WorldFactory.Clubs[EmblemIndex - 1].NumberTextIsWhite` を使う。範囲の外のときは、セーブの値のまま。`using SoccerClub.World;` を足しただけで、ほかの読み込みは変えていない。ユニフォームの色はセーブに入っておらず、`ClubColors.csv` から読むので、古いセーブでも新しい色になる。
+  - 色の直書き：`STATUS` に「クラブごとの色を直接書いている所は 0 件」とある（直していない）。メイン画面の3Dキャラの服は `ClubColors.csv` を使っていないことも書いてある。指示どおり。
+  - `CHANGES_NEXT.md`：指定の1行が入っている。`ai/assets/T-010/` は消さずに残してある。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - Console はエラー 0（`Unity_ReadConsole`）で、Unity 付属のコンパイラでもエラー・警告 0。ただし、クラブ選択画面・試合画面での色の目視と、古いセーブの読み込みは試していない。次の開発ビルドで端末で見てほしい。
+  - 紺に近いシャツが 4 つある（ペンギン・シティ 00025A、シマエナガ 00224F、バク 002373、モモンガ 292199）。とくにペンギン・シティとシマエナガはほとんど同じ色なので、この2つが試合で当たると見分けにくいかもしれない（色はユーザーが決めたもので、このタスクの範囲の外）。
+
+## 2026-12-22 T-009 止められたシュートを「セーブ・枠外・ポスト」に分け、「POST!」「MISS!」を出す（確認役）
+- 判定：OK（コードの確認として。Play での目視は残っている。下の「気になったこと」1つ目）
+- 見たもの：コミット ad4ab00（親 7054295「T-008」との差分）、`ai/STATUS.md` の記録
+- 完了条件：コードの上では満たしている
+  - このコミットで変わったのは `MatchModels.cs`、`MatchSimulationManager.cs`、`MatchRatings.cs`、`MatchScreenView.cs`、`MatchScreenView.Broadcast.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md` だけ。範囲どおり。作業フォルダのファイルはコミットの中身と同じ（`MatchModels.cs` は改行コードが CRLF なだけで、中身は同じ）。
+  - `MatchModels.cs`：`ShotMiss { Save, Wide, Post }`、`DuelEvent.Miss`（既定 `Save`）、`Saved`・`Wide`・`HitPost` が指定どおり。
+  - `MatchSimulationManager.cs`：`goal` を決めたあと、`breakthrough && !goal` のときだけ `_random.NextDouble()` を1回使い、重み 6：3：1 で選ぶ。それ以外は乱数を使わず `Save`。`Breakthrough`・`Goal`・点数の決め方は変えていない。`new DuelEvent` に `Miss = miss` がある。
+  - `MatchRatings.cs`：ゴール −0.5、セーブ +0.7 と `Saves++`、枠外・ポスト +0.2（`Saves` は数えない）。前と同じく、セーブは +0.7。
+  - `MatchScreenView.cs`：`PostTarget`・`WideTarget` は `GoalTarget` と同じ点から上へ `PostRise`（185）・`WideRise`（250）、枠外は奥へ `WideReach`（60）動かし、`OnField` を通している。ポストは今の「逆へ跳ね返って消える」動き、枠外は `ShotEnd`〜`BounceEnd` で同じ向きへ 400 進みながら不透明度 1→0。残像も同じ `target` を使う。セーブと途中で奪われた回は前と同じ `BlockTarget`。
+  - `MatchScreenView.Broadcast.cs`：`DrawBroadcastStop` に名前を変え、呼ぶ所も直してある。`Breakthrough && !Goal` の回で、SAVE!／POST!／MISS! を同じ大きさ・色・影・出方・時間で出す。リプレイ中は出さない。
+  - 名前のぶつかり：足した名前はほかに無い。`.Saved` を使っているのは `MatchRatings.cs` とテロップだけ。試合後の画面（`PostShow`）の「○セーブ」「好セーブ」は `Saves` を見るので、枠外・ポストは数えられない（GK が止めていないので、正しい）。
+  - `CHANGES_NEXT.md`：指定の1行が T-008 の行の下に入っている。書き方の決まりにも合っている。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - Console はエラー 0（`Unity_ReadConsole`）で、Unity 付属のコンパイラでもエラー・警告 0。ただし Play での目視は未実施。ポストと枠外のボールの位置がゴールの絵と合っているかは、作業役が `field.png` の上に軌道を描いて確かめただけなので、次の開発ビルドで端末で見てほしい（とくに横長のスマホ）。
+  - `PostRise`・`WideRise` は目安（120・200）より大きい 185・250。作業役が絵のクロスバー（y=585、上端 577）を測って決めた値で、タスクの「ピッチの絵の上で確かめて決める」に合っている。
+  - 枠外のボールは、ゴールの上を越えたあと「蹴った所から到達点へのまっすぐな向き」に飛んでいく。弧の向きとは少し違うので、見て不自然なら調整してよい。
+  - 乱数を1回足したので、同じセーブから進めた試合は前と違う結果になる（指示役のメモどおり。勝ちやすさは変わらない）。
+
+## 2026-12-22 T-008 試合画面のシュートに、蹴った瞬間の光・ボールの残像・GK が止めたときの「SAVE!」を足す（確認役）
+- 判定：OK（コードの確認として。エディタの Console と Play での目視は残っている。下の「気になったこと」1つ目）
+- 見たもの：コミット 7054295（親 15dee2f「自動バックアップ 2026-12-21 03:17」との差分）、`ai/STATUS.md` の記録
+- 完了条件：コードの上では満たしている
+  - このコミットで変わったのは `MatchScreenView.cs`、`MatchScreenView.Broadcast.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md` だけ。範囲どおりで、試合の結果や記録（`MatchSimulationManager` など）は触っていない。作業フォルダの5つのファイルはコミットの中身と同じ。
+  - 蹴った瞬間の光：`DrawShotFlash` は `duel.Breakthrough` の回だけ、`BuildUpEnd`〜`BuildUpEnd + 0.04` のあいだ、白を 0.45 から 0 へ下げて重ねる。塗る四角は `DrawReplayFrame` の光と同じ形（端の余白 `HorizontalEdgeInset`・`VerticalEdgeInset` 込み）。定数 `ShotFlashUnits`・`ShotFlashAlpha` も指定どおり。
+  - ボールの残像：ボールの位置の計算を `ShotBallCenter` に分け、今のボールと残像で同じ計算を使っている。`duel.Breakthrough` かつ `BuildUpEnd`〜`ShotEnd` のあいだ、0.02 ずつ戻した 5 個を、遠いほうから不透明度 0.35→0.07・大きさ 1.0→0.6 倍で描く。`BuildUpEnd` より前に戻る残像は描かない。ゴールでない回も同じ。描き方は `DrawBallSprite` にまとめ、今のボールの描き方は前と同じ。
+  - 「SAVE!」：`DrawBroadcastSave` を `DrawBroadcastGoal` の近くに作り、呼ぶ所もその次。`duel.Saved` の回で `ShotEnd`〜`ShotEnd + 0.30`、中心 (960, 300)、大きさ 140、`BcGold`、黒い影（右下へ 4px）、最初の 0.08 で 1.3→1 倍、最後の 0.08 で消える。リプレイ中は描かない。
+  - 途中で奪われた回は、光・残像・SAVE! のどれも `Breakthrough`／`Saved` で止まるので出ない。GOAL!! のロゴ・得点者テロップ・リプレイの処理は変えていない。光と残像は `playUnits` で動くので、リプレイ中のシュートにも（ゆっくり）出る。これは完了条件で許されている。
+  - 名前のぶつかり：足した定数・関数・`_bcSave` は、ほかの `MatchScreenView*.cs` に無い。
+  - `CHANGES_NEXT.md`：指定の1行だけが入っている（前の行は APK でリリースノートへ移ったあと）。書き方の決まりにも合っている。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - Console のエラー 0 と Play での目視は確かめられていない（Unity が起動していなかったため）。作業役は Unity 付属のコンパイラで `SoccerClub` アセンブリをビルドし、エラー・警告 0 を確かめている。光・残像・SAVE! の見え方は、次の開発ビルドで端末で見てほしい。
+  - 「SAVE!」の字は `BarlowCondensed-Bold`（スコアや LIVE と同じ数字用の英字フォント）。指定には無かったが、英語のテロップには合う選び方。
+  - リプレイ中はボールがゆっくり動くので、蹴った瞬間の光も通常より長め（およそ 2.7 倍）に光る。気になるなら、あとで調整するとよい。
+  - 作業フォルダに未追跡の `agy-check.log`・`agy-tasks-*.bat` がある（範囲外なのでコミットされていない。消すかどうかはユーザーの判断）。
+
 ## 2026-12-18 T-007 メイン画面3Dの2頭身キャラの大きさを、髪を含めない体の高さでそろえる（確認役）
 - 判定：OK（コードと実測の確認として。Play モードでの目視は残っている。下の「気になったこと」1つ目）
 - 見たもの：コミット f47a73c（親 ea3c602「自動バックアップ 2026-12-17 23:01」との差分）、`ai/STATUS.md` の記録
