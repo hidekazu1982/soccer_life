@@ -98,6 +98,14 @@ namespace SoccerClub.Match
         public bool Scored;
     }
 
+    /// <summary>GK との勝負に負けたシュートの結果（既定は Save）。</summary>
+    public enum ShotMiss
+    {
+        Save,
+        Wide,
+        Post
+    }
+
     public sealed class DuelEvent
     {
         public int Round;
@@ -124,8 +132,14 @@ namespace SoccerClub.Match
         public bool Goal;
         /// <summary>ゴールの直前のパスの出し手（ゴールでなければ null）。版 1.75。</summary>
         public Player Assister;
+        /// <summary>GK との勝負に負けたシュートの結果（既定は Save）。</summary>
+        public ShotMiss Miss;
         /// <summary>GK がシュートを止めた。版 1.75。</summary>
-        public bool Saved => Breakthrough && !Goal && Goalkeeper != null;
+        public bool Saved => Breakthrough && !Goal && Goalkeeper != null && Miss == ShotMiss.Save;
+        /// <summary>シュートが枠を外れた。</summary>
+        public bool Wide => Breakthrough && !Goal && Miss == ShotMiss.Wide;
+        /// <summary>シュートがポスト（バー）に当たった。</summary>
+        public bool HitPost => Breakthrough && !Goal && Miss == ShotMiss.Post;
     }
 
     public sealed class Substitution

@@ -7,7 +7,9 @@
 
 | 番号 | 内容 | 担当 | 状態 |
 |---|---|---|---|
-| T-008 | 試合画面のシュートに、蹴った瞬間の光・ボールの残像・GK が止めたときの「SAVE!」を足す | 作業役 → 確認役 | 確認待ち |
+| T-010 | クラブの色とエンブレムを新しいクラブカラーに入れかえる | 作業役 → 確認役 | 未着手 |
+| T-009 | 止められたシュートを「セーブ・枠外・ポスト」に分け、「POST!」「MISS!」を出す | 作業役 → 確認役 | 確認待ち |
+| T-008 | 試合画面のシュートに、蹴った瞬間の光・ボールの残像・GK が止めたときの「SAVE!」を足す | 作業役 → 確認役 | 完了 |
 | T-007 | メイン画面3Dの2頭身キャラの大きさを、髪を含めない体の高さでそろえる | 作業役 → 確認役 | 完了 |
 | T-006 | メイン画面3Dのキャラに男女とも髪型をランダムで付ける（女性8種・共通4種を追加） | 作業役 → 確認役 | 完了 |
 | T-005 | メイン画面3Dの男性キャラに髪型9種をランダムで付ける | 作業役 → 確認役 | 完了 |
@@ -17,6 +19,37 @@
 | T-001 | 連携の動作確認 | 作業役 → 確認役 | 完了 |
 
 ## 詳細
+
+### T-010 クラブの色とエンブレムを新しいクラブカラーに入れかえる
+- 目的：2026-12-22 ユーザー決定。クラブ名は今の動物の名前20個のまま、ユニフォームの色を新しいクラブカラー（実在クラブの色を少しずらした20色）に入れかえ、エンブレムの色も合わせる。どのクラブにどの色を当てるかもユーザーが決めた（今の色に近いものから当て、シマエナガ＝紺・ナマケモノ＝えんじ・ハリネズミ＝青・カワウソ＝赤に入れかえ）。
+- 前提：新しいファイルは指示役（Claude）が作って `ai/assets/T-010/` に置いた。`ClubColors.csv`（20行、名前と順番は今と同じ。色と背番号の色だけ変えた）と `emblem_01.png`〜`emblem_20.png`（今のエンブレムの色だけ変えたもの。大きさ 1601×1202 は同じ）。並べた確認画像は `確認_エンブレム20.jpg`。
+- 範囲：
+  1. `ai/assets/T-010/ClubColors.csv` を `Assets/Resources/Master/ClubColors.csv` に上書きコピーする。
+  2. `ai/assets/T-010/emblem_01.png`〜`emblem_20.png` を `Assets/Resources/emblem/` に上書きコピーする（`.meta` はそのまま。消したり作り直したりしない）。
+  3. 古いセーブの背番号の文字色：`Club.NumberTextIsWhite` はセーブに入っていて、読み込むと古い値のままになる。`GameSession.Save.cs` の読み込み（`NumberTextIsWhite = save.NumberTextIsWhite` の所）で、`EmblemIndex` が 1〜20 なら `WorldFactory` の `Clubs[EmblemIndex - 1].NumberTextIsWhite` を使うように直す（ClubColors.csv を正にする）。ほかのセーブの中身は変えない。
+  4. コードで色を直接書いている所（クラブごとの色の16進数）が無いか探す。あれば STATUS に書くだけで、直さない。
+  5. `CHANGES_NEXT.md` に1行：`- クラブのユニフォームとエンブレムの色を新しいクラブカラーに変更`
+  6. コミットのあと、`ai/assets/T-010/` はそのまま残す（消さない）。
+- 完了条件：Console のエラー 0。新しいゲームで、クラブ選択画面・試合画面のエンブレムとユニフォームの色が新しい色になっている（例：FCカピバラはえんじ＋黒、ペンギン・シティは紺、シマエナガは紺の縁、ハリネズミは青）。古いセーブを読み込んでも新しい色と背番号の色になる。クラブ名は変わっていない。エディタで確かめた結果を STATUS に書く（確かめられなければ、そう書く）。コミットは `T-010 …` の1つ（`ai/assets/T-010/` も入れてよい）。
+- メモ（指示役）：メイン画面の3Dキャラの服の色がこの CSV を使っているかどうかは、確かめて STATUS に書くだけにする（今回は直さない）。
+
+### T-009 止められたシュートを「セーブ・枠外・ポスト」に分け、「POST!」「MISS!」を出す
+- 目的：ゴールシーン演出の続き（2026-12-22 ユーザー決定）。今は GK との勝負に負けたシュートが全部「セーブ」になる。止められたシュートを、セーブ・枠外・ポストのどれかにランダムで分け、画面にもそれぞれ「SAVE!」「MISS!」「POST!」を出す。割合はセーブ 6・枠外 3・ポスト 1（ユーザー決定）。
+- 前提：T-008 は完了。点が入るかどうか（`Goal`）と、GK との勝負まで行ったか（`Breakthrough`）は今までどおり。変えるのは「入らなかったシュートの見せ方」と GK の評価だけ。
+- 範囲：`Assets/Scripts/Match/MatchModels.cs`、`Assets/Scripts/Match/MatchSimulationManager.cs`、`Assets/Scripts/Match/MatchRatings.cs`、`Assets/Scripts/UI/MatchScreenView.cs`、`Assets/Scripts/UI/MatchScreenView.Broadcast.cs` だけ（＋いつもの `CHANGES_NEXT.md`・`ai/STATUS.md`・`ai/TASKS.md`）。セーブデータは変えない（`DuelEvent` はセーブされていない）。
+  1. `MatchModels.cs`：`public enum ShotMiss { Save, Wide, Post }` を足す。`DuelEvent` に `public ShotMiss Miss;`（既定は `Save`）を足す。`Saved` を `Breakthrough && !Goal && Goalkeeper != null && Miss == ShotMiss.Save` にする。`public bool Wide => Breakthrough && !Goal && Miss == ShotMiss.Wide;` と `public bool HitPost => Breakthrough && !Goal && Miss == ShotMiss.Post;` を足す。
+  2. `MatchSimulationManager.cs`：`goal` を決めたあと、`breakthrough && !goal` のときだけ `_random.NextDouble()` を1回使って `Miss` を選ぶ（定数 `MissSaveWeight = 6`・`MissWideWeight = 3`・`MissPostWeight = 1`）。ほかのときは `ShotMiss.Save` のまま（乱数を使わない）。`new DuelEvent { … }` に `Miss = miss` を足す。点数や勝敗の決め方は変えない。
+  3. `MatchRatings.cs`：GK の評価は、セーブなら今までどおり +0.7 と `Saves++`。枠外とポストは +0.2 で、`Saves` は数えない（GK が止めたのではないため）。
+  4. `MatchScreenView.cs`（ボールの動き）：今は止められたら `BlockTarget`（GK の体）へ飛んで、当たって逆へ跳ね返る。
+     - セーブ：今までどおり。
+     - ポスト：`PostTarget(attackLeft)` を作り、ボールをそこへ飛ばして、今と同じ「逆へ跳ね返って消える」動きにする。`PostTarget` は `GoalTarget` から上へ動かした、ゴールの絵のバー（上の枠）の位置。値はピッチの絵の上で確かめて定数 `PostRise` にする（目安 120。`OnField` を通す）。
+     - 枠外：`WideTarget(attackLeft)` を作る。`GoalTarget` から上へ `WideRise`（目安 200）、ゴールの奥へ `WideReach`（目安 60）の点で、バーの上を越える高さにする。`ShotEnd` のあとも同じ向きへ飛び続け、`BounceEnd` までに外へ 400 ほど進みながら消える（不透明度を 1→0）。
+     - 残像（T-008）も、同じ到達点で描く（`ShotBallCenter` に渡す `target` を同じものにする）。
+  5. `MatchScreenView.Broadcast.cs`（テロップ）：`DrawBroadcastSave` を、止められたシュート全部（`Breakthrough && !Goal`）で呼ばれるように直し、文字を `Saved` なら「SAVE!」、`HitPost` なら「POST!」、`Wide` なら「MISS!」にする。大きさ・色・影・出方・時間は SAVE! と同じ。関数の名前は `DrawBroadcastStop` などに変えてよい（呼ぶ所も直す）。
+  6. 名前のぶつかりがないか確かめる。
+  7. `CHANGES_NEXT.md` に1行：`- 試合で止められたシュートがポストに当たる・枠を外れる結果と、「POST!」「MISS!」の表示を追加`
+- 完了条件：Console のエラー 0。試合で、止められたシュートのうち、だいたい 6 割で SAVE!（ボールが GK に当たって跳ね返る）、3 割で MISS!（ボールがバーの上を越えて外へ飛んでいく）、1 割で POST!（ボールがバーに当たって跳ね返る）が出る。ゴールの回と、途中で奪われた回は今までどおり。ボールが GK の体に当たって見えるのは SAVE! だけ。試合の点数や勝敗の出方は変わらない。エディタで確かめた結果を STATUS に書く（確かめられなければ、そう書く。ポストと枠外のボールの位置は、ゴールの絵と合っているかを特に見る）。コミットは `T-009 …` の1つ。
+- メモ（指示役）：乱数を1回足すので、同じセーブから進めた試合の結果は前と同じにはならない（試合の強さの計算は変わらないので、勝ちやすさは変わらない）。
 
 ### T-008 試合画面のシュートに、蹴った瞬間の光・ボールの残像・GK が止めたときの「SAVE!」を足す
 - 目的：ゴールシーン演出の第1段（2026-12-21 ユーザー決定：今ある絵だけで作る、テロップは英語）。ゴールの回にはもう GOAL!! のロゴ・得点者テロップ・リプレイ（黒帯・寄り・白い光）があるので、足りない「シュートの瞬間の勢い」と「GK が止めたときの見せ場」を足す。

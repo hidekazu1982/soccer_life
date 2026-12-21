@@ -14,6 +14,22 @@
 
 ---
 
+## 2026-12-22 T-009 止められたシュートを「セーブ・枠外・ポスト」に分け、「POST!」「MISS!」を出す（作業役）
+- 変えたファイル：`Assets/Scripts/Match/MatchModels.cs`、`Assets/Scripts/Match/MatchSimulationManager.cs`、`Assets/Scripts/Match/MatchRatings.cs`、`Assets/Scripts/UI/MatchScreenView.cs`、`Assets/Scripts/UI/MatchScreenView.Broadcast.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `MatchModels.cs`：`public enum ShotMiss { Save, Wide, Post }` と `DuelEvent.Miss`（既定 `Save`）を追加し、`Saved` を `Breakthrough && !Goal && Goalkeeper != null && Miss == ShotMiss.Save` に変更、`Wide`・`HitPost` プロパティを追加。
+  - `MatchSimulationManager.cs`：定数 `MissSaveWeight = 6`・`MissWideWeight = 3`・`MissPostWeight = 1` を追加し、`breakthrough && !goal` のときだけ `_random.NextDouble()` を 1 回使って `Miss` を抽選（それ以外は `ShotMiss.Save` のままで乱数不使用）。点数・勝敗計算は未変更。
+  - `MatchRatings.cs`：GK の評価を、ゴール `-0.5`、セーブ `+0.7`・`Saves++`、枠外・ポスト `+0.2`（`Saves` は数えない）に変更。
+  - `MatchScreenView.cs`：`Assets/Resources/MainScreen/field.png`（1920×1080）の右ゴール枠を実測したところ、クロスバーと手前ポストの角が `x=1510, y=577〜593`（中心 `y=585`）だったため、`GoalTarget` `(1511, 770)` からの差として `PostRise = 185f`、`WideRise = 250f`（バー上端 577 をボール下端 545 がはっきり越える高さ）、`WideReach = 60f`、`WideFlyOut = 400f` を設定。`PostTarget(attackLeft)` と `WideTarget(attackLeft)`（どちらも `OnField` 経由）を追加し、`DrawBall` でポストはバーに当たって逆へ跳ね返り、枠外は `ShotEnd`〜`BounceEnd` で同じ向きへ 400 進みながら不透明度 1→0 で消えるように実装。残像も共通の `target` で描画。`field.png` 上への軌道プロットで、ポストがバー角に直撃し枠外がバー上を越え、いずれも GK の体に当たらないことを目視確認済み。
+  - `MatchScreenView.Broadcast.cs`：`DrawBroadcastSave` を `DrawBroadcastStop` に変更（`MatchScreenView.cs` の呼び出しも更新）し、`Breakthrough && !Goal` の回で `Saved`→`SAVE!`、`HitPost`→`POST!`、`Wide`→`MISS!` を同じスタイル・位置・アニメーションで描画するように変更（リプレイ中は描画しない）。
+  - 名前衝突およびプロジェクト全体の `.Saved` 参照漏れがないことを確認し、`CHANGES_NEXT.md` に指定の 1 行を追記。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件を確認。ただし Unity エディタがバックグラウンドで `Unity_RunCommand` 未接続のためエディタ上での再コンパイル・Play モード目視は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` と `Library/Bee/artifacts/1300b0aE.dag/SoccerClub.rsp` で `SoccerClub` アセンブリをビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 試合で止められたシュートがポストに当たる・枠を外れる結果と、「POST!」「MISS!」の表示を追加`
+- コミット：`T-009 止められたシュートを「セーブ・枠外・ポスト」に分け、「POST!」「MISS!」を出す`
+- 気になったこと：
+  - `PostRise` と `WideRise` はタスク記載の目安（120 / 200）では `field.png` のゴールクロスバー（`y=585`・上端 `577`）より下に届いてしまうため、実測値に基づき `PostRise = 185f`、`WideRise = 250f` に調整しました。
+  - 作業フォルダに範囲外の未コミット変更・未追跡ファイル（`Docs/仕様書.html`、`ai/REVIEW.md`、`ai/assets/`、`Claude outputs/`、`agy-check.log`、`agy-tasks-check.bat`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-008 試合画面のシュートに、蹴った瞬間の光・ボールの残像・GK が止めたときの「SAVE!」を足す（作業役）
 - 変えたファイル：`Assets/Scripts/UI/MatchScreenView.cs`、`Assets/Scripts/UI/MatchScreenView.Broadcast.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

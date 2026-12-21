@@ -289,10 +289,12 @@ namespace SoccerClub.UI
             DrawScorerTelop(fixture, result, round, duel, t);
         }
 
-        /// <summary>GK がシュートを止めたら、画面の上の真ん中に「SAVE!」を弾ませて出し、消す。</summary>
-        void DrawBroadcastSave(DuelEvent duel, float units)
+        /// <summary>シュートが入らなかったら、画面の上の真ん中に「SAVE!」「POST!」「MISS!」を弾ませて出し、消す。</summary>
+        void DrawBroadcastStop(DuelEvent duel, float units)
         {
-            if (_bcReplay || duel == null || !duel.Saved) return;
+            if (_bcReplay || duel == null || !duel.Breakthrough || duel.Goal) return;
+            string text = duel.Saved ? "SAVE!" : duel.HitPost ? "POST!" : duel.Wide ? "MISS!" : null;
+            if (text == null) return;
             float t = units - ShotEnd;
             if (t < 0f || t > BcSaveLength) return;
             EnsureBroadcast();
@@ -306,8 +308,8 @@ namespace SoccerClub.UI
             var rect = new Rect(BcSaveCenterX - width * 0.5f, BcSaveCenterY - height * 0.5f, width, height);
             var matrix = GUI.matrix;
             GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), matrix.MultiplyPoint3x4(rect.center));
-            Label(new Rect(rect.x + BcSaveShadow, rect.y + BcSaveShadow, rect.width, rect.height), "SAVE!", _bcSave, new Color(0f, 0f, 0f, alpha));
-            Label(rect, "SAVE!", _bcSave, BcAlpha(BcGold, alpha));
+            Label(new Rect(rect.x + BcSaveShadow, rect.y + BcSaveShadow, rect.width, rect.height), text, _bcSave, new Color(0f, 0f, 0f, alpha));
+            Label(rect, text, _bcSave, BcAlpha(BcGold, alpha));
             GUI.matrix = matrix;
         }
 

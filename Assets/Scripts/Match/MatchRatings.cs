@@ -102,8 +102,9 @@ namespace SoccerClub.Match
             if (duel.DefenseClub == club && duel.Goalkeeper != null && duel.Breakthrough)
             {
                 var row = Touch(map, duel.Goalkeeper);
-                row.Score += duel.Goal ? -0.5d : 0.7d;
-                if (duel.Saved) row.Saves++;
+                if (duel.Goal) row.Score -= 0.5d;
+                else if (duel.Saved) { row.Score += 0.7d; row.Saves++; }
+                else row.Score += 0.2d;
             }
         }
 

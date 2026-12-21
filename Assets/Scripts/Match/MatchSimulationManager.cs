@@ -12,6 +12,10 @@ namespace SoccerClub.Match
     public sealed class MatchSimulationManager : IMatchSimulation
     {
         public const int DrawCount = 10;
+        // 止められたシュートの内訳の重み（セーブ 6：枠外 3：ポスト 1）。
+        const int MissSaveWeight = 6;
+        const int MissWideWeight = 3;
+        const int MissPostWeight = 1;
         // 最大スタミナ 100 の選手の 1 回ごとの減り方（版 1.56 で 3・7 から調整）。
         // 平均的なチームで交代枠 5 人をほぼ使い切り、スタミナがリーグ平均の 1.3 倍のチームでも 3 人ほど交代する。
         public const double AllPlayersStaminaDrain = 6d;
@@ -263,6 +267,14 @@ namespace SoccerClub.Match
             bool breakthrough = attackers.Count > 0 && d >= field.Length;
             bool goal = defensePlayers.Length > 0 && d >= defensePlayers.Length && attackers.Count > 0;
             if (goal) attack.Goals++;
+            var miss = ShotMiss.Save;
+            if (breakthrough && !goal)
+            {
+                double roll = _random.NextDouble() * (MissSaveWeight + MissWideWeight + MissPostWeight);
+                if (roll < MissSaveWeight) miss = ShotMiss.Save;
+                else if (roll < MissSaveWeight + MissWideWeight) miss = ShotMiss.Wide;
+                else miss = ShotMiss.Post;
+            }
             var finalHolder = attackers.Count > 0 ? attackers[holder] : null;
             var attackerArray = attackers.ToArray();
 
@@ -285,6 +297,7 @@ namespace SoccerClub.Match
                 Goalkeeper = gk,
                 Breakthrough = breakthrough,
                 Goal = goal,
+                Miss = miss,
                 Assister = goal ? lastPasser : null
             });
         }

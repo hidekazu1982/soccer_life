@@ -101,6 +101,11 @@ namespace SoccerClub.UI
         const float ShotTrailScaleMin = 0.6f;
         const float SettleEnd = 0.65f;
         const float BounceEnd = 0.80f;
+        // ポスト（バー）と枠外の到達点（1920×1080 の GoalTarget からのずれ。field.png のクロスバー実測 y=585 基準）。
+        const float PostRise = 185f;
+        const float WideRise = 250f;
+        const float WideReach = 60f;
+        const float WideFlyOut = 400f;
         const float ScorePopLength = 0.5f;
         // チャンスの切り替わりのトランジション（版 1.59、タメは版 1.61）。回の終わりに TransitionUnits かけて幕が左から覆い、
         // 覆いきったまま TransitionHold だけ止めてエンブレムを見せ、次の回の最初の TransitionUnits で右へ抜ける。
@@ -241,7 +246,7 @@ namespace SoccerClub.UI
             DrawBroadcastDuel(result, duel, round, units);
             DrawBroadcastSubstitutions(fixture, result, round, units);
             DrawBroadcastGoal(fixture, result, round, duel, units);
-            DrawBroadcastSave(duel, units);
+            DrawBroadcastStop(duel, units);
             DrawShotFlash(duel, playUnits);
             if (_bcReplay) DrawReplayFrame(replayLocal);
             DrawBroadcastBoard(fixture, result, events, round, units);
@@ -885,7 +890,10 @@ namespace SoccerClub.UI
             }
             else
             {
-                Vector2 target = duel.Goal ? GoalTarget(attackLeft) : BlockTarget(duel, attackLeft);
+                Vector2 target = duel.Goal ? GoalTarget(attackLeft)
+                    : duel.HitPost ? PostTarget(attackLeft)
+                    : duel.Wide ? WideTarget(attackLeft)
+                    : BlockTarget(duel, attackLeft);
                 float flight = Mathf.Clamp01((units - BuildUpEnd) / (ShotEnd - BuildUpEnd));
                 float spin = (clock * 240f + flight * 900f) * direction;
                 if (units < ShotEnd)
@@ -918,9 +926,19 @@ namespace SoccerClub.UI
                     center.y -= Mathf.Sin(settle * Mathf.PI) * 20f;
                     angle = (900f + settle * 180f) * direction;
                 }
+                else if (duel.Wide)
+                {
+                    // バーの上を越えてそのまま外へ飛び続け、消える。
+                    float fly = Mathf.Clamp01((units - ShotEnd) / (BounceEnd - ShotEnd));
+                    Vector2 dir = target - feet;
+                    dir = dir.sqrMagnitude > 0.0001f ? dir.normalized : new Vector2(direction, -0.45f).normalized;
+                    center = target + dir * (WideFlyOut * fly);
+                    angle = (900f + fly * 720f) * direction;
+                    alpha = 1f - fly;
+                }
                 else
                 {
-                    // 当たって逆方向へ、放物線で飛んで消える。
+                    // 当たって逆方向へ、放物線で飛んで消える（セーブ・ポスト・途中奪取）。
                     float bounce = Mathf.Clamp01((units - ShotEnd) / (BounceEnd - ShotEnd));
                     center = new Vector2(
                         target.x - 620f * bounce * direction,
@@ -976,6 +994,22 @@ namespace SoccerClub.UI
             var keeper = DesignSlotOrigin(GoalkeeperSlot, attackLeft) + BodyCenter;
             float side = attackLeft ? 1f : -1f;
             return OnField(new Vector2(keeper.x + side * (70f + BallSize), keeper.y + 10f));
+        }
+
+        /// <summary>ポスト（ゴールの絵の上の枠・バー）の到達点。</summary>
+        static Vector2 PostTarget(bool attackLeft)
+        {
+            var keeper = DesignSlotOrigin(GoalkeeperSlot, attackLeft) + BodyCenter;
+            float side = attackLeft ? 1f : -1f;
+            return OnField(new Vector2(keeper.x + side * (70f + BallSize), keeper.y + 10f - PostRise));
+        }
+
+        /// <summary>枠外（バーの上を越えて奥へ抜ける）の到達点。</summary>
+        static Vector2 WideTarget(bool attackLeft)
+        {
+            var keeper = DesignSlotOrigin(GoalkeeperSlot, attackLeft) + BodyCenter;
+            float side = attackLeft ? 1f : -1f;
+            return OnField(new Vector2(keeper.x + side * (70f + BallSize + WideReach), keeper.y + 10f - WideRise));
         }
 
         /// <summary>ピッチの絵の倍率（1920×1080 のときを 1）。DrawField が毎回決める。</summary>
