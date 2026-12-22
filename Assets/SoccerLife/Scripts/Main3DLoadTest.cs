@@ -181,11 +181,22 @@ namespace SoccerLife.Characters
         const float Map2DX1 = 1888f;
         const float Map2DYTop = 469f;
         const float Map2DYBottom = 1048f;
-        const float MainTeleportUnits = 30f;
+        const float MainWarpThresholdUnits = 60f;
+        const float MainWarpAnimSeconds = 0.3f;
         const float MainMoveSpeedScale = 1.8f;
         const float MainExitSpeedScale = 2.5f;   // 帰る人・来る人だけ、ふつうに歩く速さの 2.5 倍
         const float MainExitMarginSeconds = 3f;
         const float MainExitMaxLimitSeconds = 40f;
+        const float DoorAnimSeconds = 0.4f;
+        const float DoorMinScale = 0.2f;
+        const float DoorStepUnits = 3.2f;
+        const float RecentDespawnSeconds = 2f;
+        const float MainPredictSeconds = 1.5f;
+        const float MainHeadOnDot = -0.5f;       // 角度差 120 度超（cos 120° = -0.5）
+        const float MainSideOffsetFactor = 1.2f; // すれ違いの横ずれ最大＝半径の和の 1.2 倍
+        const float MainSideReturnSeconds = 1.0f;
+        const float MainYieldSeconds = 0.6f;     // 横から来る相手を先に行かせる停止秒数
+        const float MainMaxDetourFactor = 2.0f;  // 2D の位置から離れてよい最大距離＝半径の和の 2 倍
         const float MainHeadHeightRatio = 1.15f;
         const float MainFocusHeightRatio = 0.55f;
         const float Main3DMinDistance = 50f;
@@ -193,8 +204,16 @@ namespace SoccerLife.Characters
         const float Main3DDefaultDistance = 100f;
         const string Main3DDistancePrefKey = "main3d_distance";
         const float MainSlideThreshold = 16f;
+        const int CrowdLogMaxFileLines = 2000;
+        const int CrowdLogOverlayCount = 6;
 
-        enum ActorState { Entering, Active, Exiting }
+        enum ActorState { EnteringDoor, Entering, Active, WarpOut, WarpIn, Exiting, ExitingDoor }
+
+        struct DespawnRecord
+        {
+            public Vector3 Pos;
+            public float Time;
+        }
 
         sealed class MainActor
         {
@@ -206,12 +225,27 @@ namespace SoccerLife.Characters
             public float Phase;
             public float Amp;
             public Vector3 LastPos;
+            public Vector3 Velocity;
+            public Vector3 TargetPos;
+            public Vector3 LastTargetPos;
+            public bool HasLastTarget;
+            public bool TargetMoving;
+            public bool Pinned;
+            public bool Stationary;
+            public float SideOffset;
+            public Vector3 SideRightAxis;
+            public float YieldTimer;
+            public float AnimScale = 1f;
+            public Vector3 AnimStartPos;
+            public Vector3 AnimEndPos;
+            public float Age;
             public float Alpha;
             public bool Squad;
             public bool Visible;
             public ActorState State;
             public float StateTimer;
             public float MaxStateSeconds;
+            public float ExitElapsed;
             public string ExitReason;
         }
 
@@ -219,6 +253,9 @@ namespace SoccerLife.Characters
         bool _mainInitialized;
         bool _mainCastVisible = true;
         string _mainHeldId;
+        string _mainFrozenId;
+        readonly HashSet<string> _mainSlowIds = new HashSet<string>();
+        readonly HashSet<string> _mainStandIds = new HashSet<string>();
         float _mainDistance = Main3DDefaultDistance;
         bool _mainDistanceDirty;
         bool _mainPinching;
@@ -233,6 +270,13 @@ namespace SoccerLife.Characters
         readonly List<MainActor> _mainActorList = new List<MainActor>();
         readonly HashSet<string> _mainSeenIds = new HashSet<string>();
         readonly List<string> _mainRemoveIds = new List<string>();
+        readonly Dictionary<string, DespawnRecord> _recentDespawns = new Dictionary<string, DespawnRecord>();
+        bool _showCrowdLog;
+        string _crowdLogDay = "";
+        bool _crowdLogLoaded;
+        readonly Queue<string> _crowdLogLines = new Queue<string>();
+        readonly List<string> _crowdOverlayLines = new List<string>();
+        GUIStyle _crowdLogStyle;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -533,6 +577,12 @@ namespace SoccerLife.Characters
                 ResetStats();
                 return true;
             }
+            if (code == 18)
+            {
+                if (!Debug.isDebugBuild) return false;
+                _showCrowdLog = !_showCrowdLog;
+                return true;
+            }
             if (code <= 0) { if (_mainMode) return false; DestroySite(); _clubColorManual = false; return true; }
 
             return LoadSiteCore(code, false);
@@ -603,10 +653,11 @@ namespace SoccerLife.Characters
                 foreach (var a in _mainActorList)
                 {
                     if (a.Go == null) continue;
-                    a.Go.transform.localScale = Vector3.one * CharScale;
+                    ApplyActorScale(a);
                     ApplyToon(a.Go, _toon);
                 }
                 ApplyClubColor();
+                RecordCrowdEvent("rebuild_site", "-", "敷地Lv" + code, false, "敷地作り直し", Vector3.zero, 0f, 0f);
             }
 
             // 光と環境光は控えめにする（芝が白く飛んで見えたため）
@@ -920,7 +971,13 @@ namespace SoccerLife.Characters
             foreach (var w in _walkers)
                 if (w.Go != null) w.Go.transform.localScale = Vector3.one * CharScale;
             foreach (var a in _mainActorList)
-                if (a.Go != null) a.Go.transform.localScale = Vector3.one * CharScale;
+                if (a.Go != null) ApplyActorScale(a);
+        }
+
+        void ApplyActorScale(MainActor a)
+        {
+            if (a == null || a.Go == null) return;
+            a.Go.transform.localScale = Vector3.one * (CharScale * Mathf.Max(0.05f, a.AnimScale));
         }
 
         /// <summary>指（マウス）のドラッグで注視点を動かす。動かす量は画面の上の地面の動きに合わせる。</summary>
@@ -1808,6 +1865,11 @@ namespace SoccerLife.Characters
         {
             if (_mainCastVisible == visible) return;
             _mainCastVisible = visible;
+            if (_mainActorList.Count > 0)
+            {
+                RecordCrowdEvent(visible ? "show_cast" : "hide_cast", "-", "全員(" + _mainActorList.Count + "人)", false,
+                    visible ? "閉鎖期間終了で再表示" : "閉鎖期間で全員非表示", Vector3.zero, 0f, 0f);
+            }
             for (int i = 0; i < _mainActorList.Count; i++)
             {
                 var a = _mainActorList[i];
@@ -1815,12 +1877,29 @@ namespace SoccerLife.Characters
             }
         }
 
+        internal void SetMainPinnedActors(string frozenId, HashSet<string> slowIds, HashSet<string> standIds)
+        {
+            _mainFrozenId = frozenId;
+            _mainSlowIds.Clear();
+            if (slowIds != null)
+                foreach (var id in slowIds) _mainSlowIds.Add(id);
+            _mainStandIds.Clear();
+            if (standIds != null)
+                foreach (var id in standIds) _mainStandIds.Add(id);
+        }
+
         void ClearMainActors()
         {
+            if (_mainActorList.Count > 0)
+            {
+                RecordCrowdEvent("clear_actors", "-", "全員(" + _mainActorList.Count + "人)", false,
+                    "3Dキャラ作り直し/終了", Vector3.zero, 0f, 0f);
+            }
             for (int i = 0; i < _mainActorList.Count; i++)
                 if (_mainActorList[i].Go != null) Destroy(_mainActorList[i].Go);
             _mainActors.Clear();
             _mainActorList.Clear();
+            _recentDespawns.Clear();
         }
 
         static uint StableHash(string text)
@@ -2008,14 +2087,81 @@ namespace SoccerLife.Characters
             return null;
         }
 
-        static void LogCrowd3D(string action, string id, string name, bool isSquad, string reason, float distUnits, float elapsedSeconds, float maxSeconds = -1f)
+        /// <summary>扉の奥へ向かう単位ベクトル（クラブハウス＝建物の奥、道の左端＝敷地の外）。</summary>
+        Vector3 DoorInwardDir(bool isSquad)
+        {
+            return isSquad ? -Vector3.Cross(Vector3.up, _back).normalized : _back.normalized;
+        }
+
+        bool IsWorldOnScreen(Vector3 worldPos)
+        {
+            if (_cam == null) return false;
+            Vector3 vp = _cam.WorldToViewportPoint(worldPos);
+            return vp.z > 0f && vp.x >= 0f && vp.x <= 1f && vp.y >= 0f && vp.y <= 1f;
+        }
+
+        void RecordCrowdEvent(string action, string id, string name, bool isSquad, string reason, Vector3 worldPos, float distUnits, float elapsedSeconds, float maxSeconds = -1f)
         {
             if (!Debug.isDebugBuild) return;
             string role = isSquad ? "選手" : "スタッフ";
+            bool onScreen = IsWorldOnScreen(worldPos);
+            string screenTag = onScreen ? "画面内" : "画面外";
             string extra = maxSeconds > 0f ? " max=" + maxSeconds.ToString("F1") + "s" : "";
-            Debug.Log("[Crowd3D] " + action + " id=" + id + " name=" + name + " role=" + role
-                + " reason=" + reason + " dist=" + distUnits.ToString("F1") + extra
-                + " elapsed=" + elapsedSeconds.ToString("F1") + "s");
+            string logLine = "[Crowd3D] " + action + " id=" + id + " name=" + name + " role=" + role
+                + " reason=" + reason + " pos=" + screenTag + " dist=" + distUnits.ToString("F1") + extra
+                + " elapsed=" + elapsedSeconds.ToString("F1") + "s";
+            Debug.Log(logLine);
+
+            var now = System.DateTime.Now;
+            string dayKey = now.ToString("yyyy-MM-dd");
+            string timeStr = now.ToString("HH:mm:ss");
+
+            // 画面左上の直近 6 件表示に追加
+            string shortLine = timeStr + " " + name + " " + reason + " (" + screenTag + ")";
+            _crowdOverlayLines.Add(shortLine);
+            while (_crowdOverlayLines.Count > CrowdLogOverlayCount) _crowdOverlayLines.RemoveAt(0);
+
+            // persistentDataPath/crowd3d_log.txt へ 1 日ぶん・最大 2,000 行で保存
+            try
+            {
+                string path = Path.Combine(Application.persistentDataPath, "crowd3d_log.txt");
+                if (!_crowdLogLoaded)
+                {
+                    _crowdLogLoaded = true;
+                    _crowdLogDay = dayKey;
+                    if (File.Exists(path))
+                    {
+                        var existing = File.ReadAllLines(path);
+                        for (int i = 0; i < existing.Length; i++)
+                        {
+                            if (existing[i].StartsWith(dayKey)) _crowdLogLines.Enqueue(existing[i]);
+                            while (_crowdLogLines.Count > CrowdLogMaxFileLines) _crowdLogLines.Dequeue();
+                        }
+                    }
+                }
+                if (_crowdLogDay != dayKey)
+                {
+                    _crowdLogDay = dayKey;
+                    _crowdLogLines.Clear();
+                }
+
+                string fileEntry = dayKey + " " + timeStr + " " + logLine;
+                _crowdLogLines.Enqueue(fileEntry);
+                bool trimmed = false;
+                while (_crowdLogLines.Count > CrowdLogMaxFileLines)
+                {
+                    _crowdLogLines.Dequeue();
+                    trimmed = true;
+                }
+                if (trimmed || _crowdLogLines.Count == 1)
+                    File.WriteAllLines(path, _crowdLogLines.ToArray());
+                else
+                    File.AppendAllText(path, fileEntry + "\n");
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[Crowd3D] log file: " + e.Message);
+            }
         }
 
         Vector3 Map2DToSite(Vector2 feet2D)
@@ -2037,7 +2183,7 @@ namespace SoccerLife.Characters
             return null;
         }
 
-        MainActor SpawnMainActor(GroundCrowd.PersonSnapshot snap, string personName, Vector3 startPos, ActorState state, float maxStateSeconds)
+        MainActor SpawnMainActor(GroundCrowd.PersonSnapshot snap, string personName, Vector3 startPos, ActorState state, float maxStateSeconds, float initialScale = 1f)
         {
             int g = snap.Gender == Gender.Female ? 1 : 0;
             uint h = StableHash(snap.Id);
@@ -2047,7 +2193,7 @@ namespace SoccerLife.Characters
 
             var root = new GameObject("main3d_" + snap.Id);
             root.transform.position = startPos;
-            root.transform.localScale = Vector3.one * CharScale;
+            root.transform.localScale = Vector3.one * (CharScale * initialScale);
             Vector3 toCam = _cam != null ? -_cam.transform.forward : -_back;
             toCam.y = 0f;
             if (toCam.sqrMagnitude > 1e-6f) root.transform.rotation = Quaternion.LookRotation(toCam.normalized, Vector3.up);
@@ -2068,6 +2214,8 @@ namespace SoccerLife.Characters
                 Phase = (h % 360u) * Mathf.Deg2Rad,
                 Amp = 0f,
                 LastPos = startPos,
+                AnimScale = initialScale,
+                Age = 0f,
                 Alpha = snap.Alpha,
                 Squad = snap.Squad,
                 Visible = true,
@@ -2083,13 +2231,39 @@ namespace SoccerLife.Characters
 
         void BeginMainActorExit(MainActor actor, string reason, float transitSpeed)
         {
-            if (actor == null || actor.Go == null || actor.State == ActorState.Exiting) return;
+            if (actor == null || actor.Go == null || actor.State == ActorState.Exiting || actor.State == ActorState.ExitingDoor) return;
+            actor.AnimScale = 1f;
+            ApplyActorScale(actor);
+            actor.SideOffset = 0f;
+            actor.YieldTimer = 0f;
             float pathDist = ExitPathDistance(actor.Squad, actor.Go.transform.position);
             actor.State = ActorState.Exiting;
             actor.StateTimer = 0f;
             actor.MaxStateSeconds = CalcTransitMaxSeconds(pathDist, transitSpeed);
             actor.ExitReason = reason;
-            LogCrowd3D("exit", actor.Id, actor.Name, actor.Squad, reason, pathDist / Mathf.Max(0.001f, _unit), 0f, actor.MaxStateSeconds);
+            RecordCrowdEvent("exit", actor.Id, actor.Name, actor.Squad, reason, actor.Go.transform.position,
+                pathDist / Mathf.Max(0.001f, _unit), 0f, actor.MaxStateSeconds);
+        }
+
+        void BeginMainActorExitDoor(MainActor actor)
+        {
+            var gate = EntranceBlenderFor(actor.Squad);
+            var gateWorld = SitePoint(gate.x, gate.y);
+            Vector3 inward = DoorInwardDir(actor.Squad);
+            actor.ExitElapsed = actor.StateTimer;
+            actor.State = ActorState.ExitingDoor;
+            actor.StateTimer = 0f;
+            actor.AnimStartPos = actor.Go.transform.position;
+            actor.AnimEndPos = gateWorld + inward * (DoorStepUnits * _unit);
+            actor.AnimScale = 1f;
+        }
+
+        static bool HasLowerYieldPriority(string idA, string idB)
+        {
+            uint ha = StableHash(idA);
+            uint hb = StableHash(idB);
+            if (ha != hb) return ha > hb;
+            return string.CompareOrdinal(idA, idB) > 0;
         }
 
         void MoveMainActorToward(MainActor actor, Vector3 waypoint, float maxStep, float dt, bool clampWalkArea)
@@ -2104,6 +2278,175 @@ namespace SoccerLife.Characters
             tr.position = clampWalkArea ? ClampToWalkArea(next) : next;
             var look = Quaternion.LookRotation(dir, Vector3.up);
             tr.rotation = Quaternion.RotateTowards(tr.rotation, look, AvoidTurnSpeed * dt);
+        }
+
+        /// <summary>メイン画面モード：向かい合い・交差・停止キャラの先読み回避と譲り（Active のみ）。</summary>
+        void StepActiveActorsWithYield(float dt, float baseSpeed, float transitSpeed)
+        {
+            float sumR = CharRadius * 2f;
+            float maxSide = sumR * MainSideOffsetFactor;
+            float maxDetour = sumR * MainMaxDetourFactor;
+            float sideReturnRate = maxSide / MainSideReturnSeconds;
+            float baseStep = baseSpeed * dt;
+            float fastStep = transitSpeed * dt;
+            float warpDist = MainWarpThresholdUnits * _unit;
+            float invUnit = 1f / Mathf.Max(0.001f, _unit);
+            int count = _mainActorList.Count;
+
+            // 1. 各 Active アクターの固定・停止状態と進行方向を準備
+            for (int i = 0; i < count; i++)
+            {
+                var a = _mainActorList[i];
+                if (a.State != ActorState.Active || a.Go == null) continue;
+                a.Pinned = (a.Id == _mainHeldId) || (a.Id == _mainFrozenId)
+                    || _mainSlowIds.Contains(a.Id) || _mainStandIds.Contains(a.Id);
+                Vector3 toTarget = a.TargetPos - a.Go.transform.position; toTarget.y = 0f;
+                bool nearTarget = toTarget.magnitude <= 0.4f * _unit;
+                a.Stationary = a.Pinned || (!a.TargetMoving && nearTarget);
+            }
+
+            // 2. 先読み（1.5 秒以内）で横ずれ・譲り停止を決定して移動
+            for (int i = 0; i < count; i++)
+            {
+                var ai = _mainActorList[i];
+                if (ai.State != ActorState.Active || ai.Go == null) continue;
+                var ti = ai.Go.transform;
+                Vector3 pos = ti.position;
+                Vector3 toTarget = ai.TargetPos - pos; toTarget.y = 0f;
+                float distToTarget = toTarget.magnitude;
+
+                // 60 より遠くへ写された場合だけ、画面外移設または 0.3 秒縮小→拡大演出
+                if (!ai.Pinned && distToTarget > warpDist)
+                {
+                    bool fromVis = IsWorldOnScreen(pos);
+                    bool toVis = IsWorldOnScreen(ai.TargetPos);
+                    if (!fromVis && !toVis)
+                    {
+                        ti.position = ai.TargetPos;
+                        ai.LastPos = ai.TargetPos;
+                        ai.SideOffset = 0f;
+                        ai.YieldTimer = 0f;
+                        RecordCrowdEvent("warp", ai.Id, ai.Name, ai.Squad, "大移動(画面外)", ai.TargetPos, distToTarget * invUnit, 0f);
+                    }
+                    else
+                    {
+                        ai.State = ActorState.WarpOut;
+                        ai.StateTimer = 0f;
+                        ai.AnimEndPos = ai.TargetPos;
+                        ai.SideOffset = 0f;
+                        ai.YieldTimer = 0f;
+                        RecordCrowdEvent("warp", ai.Id, ai.Name, ai.Squad, "大移動(縮小演出)", pos, distToTarget * invUnit, 0f);
+                    }
+                    continue;
+                }
+
+                // 吹き出し・向き合い中・タップ押下中・停止中の人は押さず動かさない
+                if (ai.Stationary)
+                {
+                    ai.YieldTimer = 0f;
+                    ai.SideOffset = Mathf.MoveTowards(ai.SideOffset, 0f, sideReturnRate * dt);
+                    if (!ai.Pinned && distToTarget > 0.08f * _unit)
+                        MoveMainActorToward(ai, ai.TargetPos, baseStep, dt, true);
+                    continue;
+                }
+
+                // 横から来る相手に譲って一時停止中
+                if (ai.YieldTimer > 0f)
+                {
+                    ai.YieldTimer = Mathf.Max(0f, ai.YieldTimer - dt);
+                    continue;
+                }
+
+                Vector3 myDir = distToTarget > 1e-4f ? toTarget / distToTarget : ti.forward;
+                myDir.y = 0f;
+                if (myDir.sqrMagnitude > 1e-6f) myDir.Normalize();
+                Vector3 myRight = Vector3.Cross(Vector3.up, myDir);
+                if (myRight.sqrMagnitude > 1e-6f) myRight.Normalize();
+                Vector3 myVel = myDir * baseSpeed;
+
+                float wantSide = 0f;
+                bool triggerYield = false;
+                float hitDist = sumR * 1.15f;
+                float hitDistSq = hitDist * hitDist;
+
+                for (int j = 0; j < count; j++)
+                {
+                    if (j == i) continue;
+                    var aj = _mainActorList[j];
+                    if (aj.Go == null || !aj.Visible) continue;
+                    if (aj.State != ActorState.Active && aj.State != ActorState.Entering && aj.State != ActorState.Exiting) continue;
+
+                    Vector3 relP = aj.Go.transform.position - pos; relP.y = 0f;
+                    float curDistSq = relP.sqrMagnitude;
+                    float searchR = sumR + baseSpeed * MainPredictSeconds * 2f;
+                    if (curDistSq > searchR * searchR) continue;
+                    // すでに完全に後ろへ過ぎた相手は無視
+                    if (Vector3.Dot(myDir, relP) < -sumR * 0.4f) continue;
+
+                    bool jStationary = aj.State == ActorState.Active && aj.Stationary;
+                    Vector3 otherVel = jStationary ? Vector3.zero : aj.Velocity;
+                    Vector3 relV = otherVel - myVel;
+                    float relVSq = relV.sqrMagnitude;
+                    float tClosest = relVSq > 1e-5f
+                        ? Mathf.Clamp(-Vector3.Dot(relP, relV) / relVSq, 0f, MainPredictSeconds)
+                        : 0f;
+                    Vector3 futureRel = relP + relV * tClosest;
+                    if (futureRel.sqrMagnitude >= hitDistSq) continue;
+
+                    if (jStationary)
+                    {
+                        // 止まっている人・吹き出し・向き合い中の人の前では、歩いている側が回り込む
+                        float sideSign = Vector3.Dot(myRight, relP) > 0f ? -1f : 1f;
+                        // 歩ける範囲内に収まる側を優先
+                        Vector3 probe = pos + myRight * (sideSign * maxSide);
+                        Vector3 clamped = ClampToWalkArea(probe);
+                        if ((clamped - probe).sqrMagnitude > 1f) sideSign = -sideSign;
+                        wantSide = sideSign * maxSide;
+                    }
+                    else
+                    {
+                        Vector3 otherDir = otherVel.sqrMagnitude > 0.04f ? otherVel.normalized : aj.Go.transform.forward;
+                        otherDir.y = 0f;
+                        if (otherDir.sqrMagnitude > 1e-6f) otherDir.Normalize();
+                        float dot = Vector3.Dot(myDir, otherDir);
+                        if (dot < MainHeadOnDot)
+                        {
+                            // 正面に近い（角度差 > 120 度）：2人とも自分の右へずれる
+                            wantSide = maxSide;
+                        }
+                        else if (HasLowerYieldPriority(ai.Id, aj.Id))
+                        {
+                            // 横から交差：id 順で後の人が 0.6 秒止まって先の人を通す
+                            triggerYield = true;
+                        }
+                    }
+                }
+
+                if (triggerYield)
+                {
+                    ai.YieldTimer = MainYieldSeconds;
+                    continue;
+                }
+
+                if (Mathf.Abs(wantSide) > 0.01f)
+                {
+                    ai.SideRightAxis = myRight;
+                    ai.SideOffset = Mathf.MoveTowards(ai.SideOffset, wantSide, maxSide * 3f * dt);
+                }
+                else
+                {
+                    ai.SideOffset = Mathf.MoveTowards(ai.SideOffset, 0f, sideReturnRate * dt);
+                }
+
+                Vector3 rightAxis = ai.SideRightAxis.sqrMagnitude > 1e-4f ? ai.SideRightAxis : myRight;
+                Vector3 detour = rightAxis * ai.SideOffset;
+                if (detour.magnitude > maxDetour) detour = detour.normalized * maxDetour;
+                Vector3 steerTarget = ClampToWalkArea(ai.TargetPos + detour);
+
+                // 2D 目標から離れているときは最大 2.5 倍速まで使って追いかける（瞬間移動なし）
+                float step = distToTarget > maxDetour ? fastStep : baseStep;
+                MoveMainActorToward(ai, steerTarget, step, dt, true);
+            }
         }
 
         internal void SyncMainScreen(float deltaTime, Club club, List<GroundCrowd.PersonSnapshot> people, bool stageSquadDeparture = false, bool hideNonSquad = false)
@@ -2131,11 +2474,10 @@ namespace SoccerLife.Characters
             float dt = Mathf.Max(0f, deltaTime);
             float baseSpeed = Speed * CharScale * NewModelSpeed * MainMoveSpeedScale;
             float transitSpeed = baseSpeed * MainExitSpeedScale;
-            float baseStep = baseSpeed * dt;
             float exitStep = transitSpeed * dt;
-            float teleportDist = MainTeleportUnits * _unit;
             float invUnit = 1f / Mathf.Max(0.001f, _unit);
             bool firstSync = !_mainInitialized;
+            float nowUnscaled = Time.unscaledTime;
 
             if (people != null)
             {
@@ -2154,28 +2496,58 @@ namespace SoccerLife.Characters
                         if (!exists)
                         {
                             string personName = FindPersonName(club, snap.Id);
-                            // 初回（切替直後）にすでにいる人はその場に出す。
-                            // それ以降に新しく現れた人（Arriving 等）は入口（選手＝道の左端、スタッフ・フロント＝クラブハウス正面）から歩いて入ってくる。
+                            DespawnRecord recent;
+                            bool reappearedFast = _recentDespawns.TryGetValue(snap.Id, out recent)
+                                && (nowUnscaled - recent.Time) < RecentDespawnSeconds;
+
                             if (firstSync && !snap.Arriving)
                             {
-                                var created = SpawnMainActor(snap, personName, target, ActorState.Active, 0f);
+                                var created = SpawnMainActor(snap, personName, target, ActorState.Active, 0f, 1f);
                                 if (created != null)
                                 {
+                                    created.TargetPos = target;
+                                    created.LastTargetPos = target;
+                                    created.HasLastTarget = true;
                                     float gateDist = ExitPathDistance(snap.Squad, target) * invUnit;
-                                    LogCrowd3D("spawn", created.Id, created.Name, created.Squad, "最初からいた", gateDist, 0f);
+                                    RecordCrowdEvent("spawn", created.Id, created.Name, created.Squad, "最初からいた", target, gateDist, 0f);
+                                }
+                            }
+                            else if (reappearedFast)
+                            {
+                                // 消してから 2 秒以内にまた来た人は、消した所から歩かせる
+                                _recentDespawns.Remove(snap.Id);
+                                float enterDist = EnterPathDistance(snap.Squad, recent.Pos, target);
+                                float maxSec = CalcTransitMaxSeconds(enterDist, transitSpeed);
+                                var created = SpawnMainActor(snap, personName, recent.Pos, ActorState.Entering, maxSec, 1f);
+                                if (created != null)
+                                {
+                                    created.TargetPos = target;
+                                    created.LastTargetPos = target;
+                                    created.HasLastTarget = true;
+                                    RecordCrowdEvent("spawn", created.Id, created.Name, created.Squad, "再出現(2秒以内)", recent.Pos, enterDist * invUnit, 0f, maxSec);
                                 }
                             }
                             else
                             {
+                                // 入口の奥から 0.4 秒で大きくしながら 1 歩出てくる
                                 var gate = EntranceBlenderFor(snap.Squad);
-                                var startPos = SitePoint(gate.x, gate.y);
-                                float enterDist = EnterPathDistance(snap.Squad, startPos, target);
+                                var gateWorld = SitePoint(gate.x, gate.y);
+                                Vector3 inward = DoorInwardDir(snap.Squad);
+                                Vector3 doorStart = gateWorld + inward * (DoorStepUnits * _unit);
+                                float enterDist = EnterPathDistance(snap.Squad, gateWorld, target);
                                 float maxSec = CalcTransitMaxSeconds(enterDist, transitSpeed);
-                                var created = SpawnMainActor(snap, personName, startPos, ActorState.Entering, maxSec);
+                                var created = SpawnMainActor(snap, personName, doorStart, ActorState.EnteringDoor, maxSec, DoorMinScale);
                                 if (created != null)
                                 {
-                                    LogCrowd3D("spawn", created.Id, created.Name, created.Squad, "来る", enterDist * invUnit, 0f, maxSec);
-                                    LogCrowd3D("enter", created.Id, created.Name, created.Squad, "来る", enterDist * invUnit, 0f, maxSec);
+                                    created.AnimStartPos = doorStart;
+                                    created.AnimEndPos = gateWorld;
+                                    created.TargetPos = target;
+                                    created.LastTargetPos = target;
+                                    created.HasLastTarget = true;
+                                    if (inward.sqrMagnitude > 1e-6f)
+                                        created.Go.transform.rotation = Quaternion.LookRotation(-inward, Vector3.up);
+                                    RecordCrowdEvent("spawn", created.Id, created.Name, created.Squad, "来る", gateWorld, enterDist * invUnit, 0f, maxSec);
+                                    RecordCrowdEvent("enter", created.Id, created.Name, created.Squad, "来る", gateWorld, enterDist * invUnit, 0f, maxSec);
                                 }
                             }
                             continue;
@@ -2184,23 +2556,44 @@ namespace SoccerLife.Characters
                         actor.Alpha = snap.Alpha;
                         actor.Squad = snap.Squad;
                         actor.Visible = true;
+                        actor.Age += dt;
+                        actor.TargetMoving = actor.HasLastTarget && (target - actor.LastTargetPos).sqrMagnitude > (0.02f * _unit) * (0.02f * _unit);
+                        actor.LastTargetPos = target;
+                        actor.HasLastTarget = true;
+                        actor.TargetPos = target;
                         if (actor.Go == null) continue;
                         if (actor.Go.activeSelf != _mainCastVisible) actor.Go.SetActive(_mainCastVisible);
 
-                        // 帰り途中だった人が再び在席に戻ったら、その場から引き返す
-                        if (actor.State == ActorState.Exiting)
+                        // 帰り途中（扉縮小中含む）だった人が再び在席に戻ったら、その場から引き返す
+                        if (actor.State == ActorState.Exiting || actor.State == ActorState.ExitingDoor)
                         {
+                            actor.AnimScale = 1f;
+                            ApplyActorScale(actor);
                             float enterDist = EnterPathDistance(actor.Squad, actor.Go.transform.position, target);
                             actor.State = ActorState.Entering;
                             actor.StateTimer = 0f;
                             actor.MaxStateSeconds = CalcTransitMaxSeconds(enterDist, transitSpeed);
-                            LogCrowd3D("enter", actor.Id, actor.Name, actor.Squad, "来る", enterDist * invUnit, 0f, actor.MaxStateSeconds);
+                            RecordCrowdEvent("enter", actor.Id, actor.Name, actor.Squad, "来る(Uターン)", actor.Go.transform.position, enterDist * invUnit, 0f, actor.MaxStateSeconds);
                         }
 
-                        if (actor.Id == _mainHeldId) continue;
-
-                        if (actor.State == ActorState.Entering)
+                        if (actor.State == ActorState.EnteringDoor)
                         {
+                            actor.StateTimer += dt;
+                            float t = Mathf.Clamp01(actor.StateTimer / DoorAnimSeconds);
+                            actor.Go.transform.position = Vector3.Lerp(actor.AnimStartPos, actor.AnimEndPos, t);
+                            actor.AnimScale = Mathf.Lerp(DoorMinScale, 1f, t);
+                            ApplyActorScale(actor);
+                            if (t >= 1f)
+                            {
+                                actor.AnimScale = 1f;
+                                ApplyActorScale(actor);
+                                actor.State = ActorState.Entering;
+                                actor.StateTimer = 0f;
+                            }
+                        }
+                        else if (actor.State == ActorState.Entering)
+                        {
+                            if (actor.Id == _mainHeldId) continue;
                             actor.StateTimer += dt;
                             var wp = NextEnterWaypoint(actor, actor.Go.transform.position, target);
                             bool onRoad = PosToBlender(actor.Go.transform.position).y <= CurStripY1 + 0.5f;
@@ -2213,30 +2606,45 @@ namespace SoccerLife.Characters
                                 actor.StateTimer = 0f;
                             }
                         }
-                        else
+                        else if (actor.State == ActorState.WarpOut)
                         {
-                            var tr = actor.Go.transform;
-                            Vector3 diff = target - tr.position; diff.y = 0f;
-                            if (diff.magnitude > teleportDist)
+                            actor.StateTimer += dt;
+                            float t = Mathf.Clamp01(actor.StateTimer / MainWarpAnimSeconds);
+                            actor.AnimScale = Mathf.Lerp(1f, DoorMinScale, t);
+                            ApplyActorScale(actor);
+                            if (t >= 1f)
                             {
-                                tr.position = target;
+                                actor.Go.transform.position = target;
                                 actor.LastPos = target;
+                                actor.State = ActorState.WarpIn;
+                                actor.StateTimer = 0f;
                             }
-                            else
+                        }
+                        else if (actor.State == ActorState.WarpIn)
+                        {
+                            actor.StateTimer += dt;
+                            float t = Mathf.Clamp01(actor.StateTimer / MainWarpAnimSeconds);
+                            actor.AnimScale = Mathf.Lerp(DoorMinScale, 1f, t);
+                            ApplyActorScale(actor);
+                            if (t >= 1f)
                             {
-                                MoveMainActorToward(actor, target, baseStep, dt, true);
+                                actor.AnimScale = 1f;
+                                ApplyActorScale(actor);
+                                actor.State = ActorState.Active;
+                                actor.StateTimer = 0f;
                             }
                         }
                     }
                     else
                     {
                         // 帰る（Leaving）または隠れた（HideNonSquad・Hidden）場合：
-                        // すでに 3D にいる人だけ入口へ向かって歩かせる（まだ 3D にいない人は新しく湧かせない）。
+                        // すでに 3D にいる人だけ入口へ向かって歩かせる（作って 2 秒以内の人もその場から入口へ歩かせる）。
                         if (exists && actor.Go != null)
                         {
                             _mainSeenIds.Add(snap.Id);
                             actor.Squad = snap.Squad;
-                            if (actor.State != ActorState.Exiting)
+                            actor.Age += dt;
+                            if (actor.State != ActorState.Exiting && actor.State != ActorState.ExitingDoor)
                             {
                                 string reason = (hideNonSquad && !snap.Squad) || (stageSquadDeparture && snap.Squad)
                                     ? "試合日の退場"
@@ -2252,31 +2660,56 @@ namespace SoccerLife.Characters
             for (int i = 0; i < _mainActorList.Count; i++)
             {
                 var a = _mainActorList[i];
-                if (!_mainSeenIds.Contains(a.Id) && a.State != ActorState.Exiting)
+                if (!_mainSeenIds.Contains(a.Id) && a.State != ActorState.Exiting && a.State != ActorState.ExitingDoor)
                     BeginMainActorExit(a, "退団", transitSpeed);
             }
 
-            // 帰っている途中のキャラを入口へ歩かせ、到着または「道のり÷速さ＋3秒（上限40秒）」で消す
+            // Active のキャラを先読み回避・譲り付きで進める
+            StepActiveActorsWithYield(dt, baseSpeed, transitSpeed);
+
+            // 帰っている途中のキャラを入口へ歩かせ、到着したら 0.4 秒で扉の奥へ小さくしながら消す
             _mainRemoveIds.Clear();
             for (int i = 0; i < _mainActorList.Count; i++)
             {
                 var a = _mainActorList[i];
-                if (a.State != ActorState.Exiting) continue;
+                if (a.State != ActorState.Exiting && a.State != ActorState.ExitingDoor) continue;
                 if (a.Go == null) { _mainRemoveIds.Add(a.Id); continue; }
                 a.StateTimer += dt;
                 a.Visible = true;
                 if (a.Go.activeSelf != _mainCastVisible) a.Go.SetActive(_mainCastVisible);
+
+                if (a.State == ActorState.ExitingDoor)
+                {
+                    float t = Mathf.Clamp01(a.StateTimer / DoorAnimSeconds);
+                    a.Go.transform.position = Vector3.Lerp(a.AnimStartPos, a.AnimEndPos, t);
+                    a.AnimScale = Mathf.Lerp(1f, DoorMinScale, t);
+                    ApplyActorScale(a);
+                    Vector3 inward = DoorInwardDir(a.Squad);
+                    if (inward.sqrMagnitude > 1e-6f)
+                        a.Go.transform.rotation = Quaternion.RotateTowards(a.Go.transform.rotation, Quaternion.LookRotation(inward, Vector3.up), AvoidTurnSpeed * dt);
+                    if (t >= 1f)
+                    {
+                        string baseReason = string.IsNullOrEmpty(a.ExitReason) ? "帰る" : a.ExitReason;
+                        RecordCrowdEvent("despawn", a.Id, a.Name, a.Squad, baseReason + "(扉退出)", a.Go.transform.position, 0f, a.ExitElapsed + a.StateTimer, a.MaxStateSeconds);
+                        _mainRemoveIds.Add(a.Id);
+                    }
+                    continue;
+                }
+
                 var gate = EntranceBlenderFor(a.Squad);
                 var gateWorld = SitePoint(gate.x, gate.y);
                 var wp = NextExitWaypoint(a, a.Go.transform.position);
                 MoveMainActorToward(a, wp, exitStep, dt, false);
                 Vector3 toGate = gateWorld - a.Go.transform.position; toGate.y = 0f;
                 float maxExit = a.MaxStateSeconds > 0f ? a.MaxStateSeconds : MainExitMaxLimitSeconds;
-                bool arrived = toGate.magnitude <= 1.5f * _unit;
-                if (arrived || a.StateTimer >= maxExit)
+                if (toGate.magnitude <= 1.5f * _unit)
+                {
+                    BeginMainActorExitDoor(a);
+                }
+                else if (a.StateTimer >= maxExit)
                 {
                     string baseReason = string.IsNullOrEmpty(a.ExitReason) ? "帰る" : a.ExitReason;
-                    LogCrowd3D("despawn", a.Id, a.Name, a.Squad, baseReason + (arrived ? "(入口到着)" : "(時間切れ)"),
+                    RecordCrowdEvent("despawn", a.Id, a.Name, a.Squad, baseReason + "(時間切れ)", a.Go.transform.position,
                         toGate.magnitude * invUnit, a.StateTimer, maxExit);
                     _mainRemoveIds.Add(a.Id);
                 }
@@ -2287,7 +2720,11 @@ namespace SoccerLife.Characters
                 string id = _mainRemoveIds[i];
                 MainActor a;
                 if (!_mainActors.TryGetValue(id, out a)) continue;
-                if (a.Go != null) Destroy(a.Go);
+                if (a.Go != null)
+                {
+                    _recentDespawns[id] = new DespawnRecord { Pos = a.Go.transform.position, Time = nowUnscaled };
+                    Destroy(a.Go);
+                }
                 _mainActors.Remove(id);
                 _mainActorList.Remove(a);
                 if (_mainHeldId == id) _mainHeldId = null;
@@ -2295,10 +2732,10 @@ namespace SoccerLife.Characters
 
             if (people != null && people.Count > 0) _mainInitialized = true;
 
-            // 見た目の重なり解消（地面上で押し離す。Active 同士のみクランプ付きで押し離す）
+            // 見た目の重なり解消（止まっている人・吹き出し・向き合い中の人は絶対に押さない）
             ResolveMainOverlaps(2);
 
-            // 実際の移動距離から歩きの足振りと向き（止まっているときはカメラのほう）を更新
+            // 実際の移動距離から速度・歩きの足振り・向き（止まっているときはカメラのほう）を更新
             Vector3 toCam = _cam != null ? -_cam.transform.forward : -_back;
             toCam.y = 0f;
             bool hasCamDir = toCam.sqrMagnitude > 1e-6f;
@@ -2311,10 +2748,12 @@ namespace SoccerLife.Characters
                 var tr = a.Go.transform;
                 Vector3 delta = tr.position - a.LastPos; delta.y = 0f;
                 float moved = delta.magnitude;
-                bool moving = dt > 1e-5f && a.Id != _mainHeldId && moved > 0.002f * _unit;
+                a.Velocity = dt > 1e-5f ? delta / dt : Vector3.zero;
+                bool doorAnim = a.State == ActorState.EnteringDoor || a.State == ActorState.ExitingDoor;
+                bool moving = dt > 1e-5f && a.Id != _mainHeldId && (moved > 0.002f * _unit || doorAnim);
                 if (moving && a.Rig != null)
-                    a.Phase += Mathf.PI * 2f * moved / (Stride * _unit * CharScale);
-                else if (!moving && hasCamDir && dt > 0f)
+                    a.Phase += Mathf.PI * 2f * Mathf.Max(moved, doorAnim ? baseSpeed * dt : 0f) / (Stride * _unit * CharScale);
+                else if (!moving && hasCamDir && dt > 0f && a.State == ActorState.Active)
                     tr.rotation = Quaternion.RotateTowards(tr.rotation, faceCam, 240f * dt);
                 PoseRig(a.Rig, tr, ref a.Amp, a.Phase, moving, dt);
                 a.LastPos = tr.position;
@@ -2339,6 +2778,8 @@ namespace SoccerLife.Characters
                     {
                         var aj = _mainActorList[j];
                         if (aj.Go == null || !aj.Visible || aj.State != ActorState.Active) continue;
+                        // 止まっている人・固定の人同士は動かさない
+                        if (ai.Stationary && aj.Stationary) continue;
                         var tj = aj.Go.transform;
                         Vector3 diff = ti.position - tj.position; diff.y = 0f;
                         float dSq = diff.sqrMagnitude;
@@ -2349,9 +2790,8 @@ namespace SoccerLife.Characters
                             ? diff / d
                             : new Vector3(Mathf.Cos(i * 1.7f + j), 0f, Mathf.Sin(i * 1.7f + j));
                         float overlap = minDist - d;
-                        bool iHold = ai.Id == _mainHeldId;
-                        bool jHold = aj.Id == _mainHeldId;
-                        float pushI = iHold == jHold ? 0.5f : iHold ? 0f : 1f;
+                        // 止まっている人（吹き出し・向き合い中含む）は絶対に押さず、歩いている側だけがよける
+                        float pushI = ai.Stationary ? 0f : aj.Stationary ? 1f : 0.5f;
                         float pushJ = 1f - pushI;
                         if (pushI > 0f) ti.position = ClampToWalkArea(ti.position + dir * (overlap * pushI));
                         if (pushJ > 0f) tj.position = ClampToWalkArea(tj.position - dir * (overlap * pushJ));
@@ -2359,6 +2799,14 @@ namespace SoccerLife.Characters
                 }
                 if (!any) break;
             }
+        }
+
+        bool IsActorInteractive(MainActor a)
+        {
+            return a != null && a.Visible && a.Go != null
+                && a.State != ActorState.Exiting
+                && a.State != ActorState.ExitingDoor
+                && a.State != ActorState.WarpOut;
         }
 
         bool TryProjectWorldToMain(Vector3 worldPos, out Vector2 pt, out float depth)
@@ -2378,7 +2826,7 @@ namespace SoccerLife.Characters
             pt = default;
             MainActor a;
             if (string.IsNullOrEmpty(id) || !_mainCastVisible || !_mainActors.TryGetValue(id, out a)) return false;
-            if (!a.Visible || a.State == ActorState.Exiting || a.Alpha < 0.35f || a.Go == null) return false;
+            if (!IsActorInteractive(a) || a.Alpha < 0.35f) return false;
             Vector3 world = a.Go.transform.position + Vector3.up * (_unit * CharScale * MainHeadHeightRatio);
             return TryProjectWorldToMain(world, out pt, out _);
         }
@@ -2388,7 +2836,7 @@ namespace SoccerLife.Characters
             pt = default;
             MainActor a;
             if (string.IsNullOrEmpty(id) || !_mainCastVisible || !_mainActors.TryGetValue(id, out a)) return false;
-            if (!a.Visible || a.State == ActorState.Exiting || a.Alpha < 0.35f || a.Go == null) return false;
+            if (!IsActorInteractive(a) || a.Alpha < 0.35f) return false;
             Vector3 world = a.Go.transform.position + Vector3.up * (_unit * CharScale * MainFocusHeightRatio);
             return TryProjectWorldToMain(world, out pt, out _);
         }
@@ -2404,7 +2852,7 @@ namespace SoccerLife.Characters
             for (int i = 0; i < _mainActorList.Count; i++)
             {
                 var a = _mainActorList[i];
-                if (!a.Visible || a.State == ActorState.Exiting || a.Alpha <= 0.01f || a.Go == null) continue;
+                if (!IsActorInteractive(a) || a.Alpha <= 0.01f) continue;
                 Vector3 feetW = a.Go.transform.position;
                 Vector3 headW = feetW + Vector3.up * headH;
                 Vector3 vpFeet = _cam.WorldToViewportPoint(feetW);
@@ -2552,8 +3000,12 @@ namespace SoccerLife.Characters
             if ((_count > 0 || _site != null) && _rt != null)
                 GUI.DrawTexture(new Rect(0f, 0f, 1920f, 1080f), _rt, ScaleMode.StretchToFill, true);
 
-            // メイン画面モードのときは負荷テスト用の FPS 表示バーを出さない
-            if (_mainMode) return;
+            // メイン画面モードのときは負荷テスト用の FPS 表示バーを出さない（出入りの記録表示がオンなら左上に出す）
+            if (_mainMode)
+            {
+                if (_showCrowdLog && Debug.isDebugBuild) DrawCrowdLogOverlay();
+                return;
+            }
 
             if (_style == null)
             {
@@ -2594,6 +3046,53 @@ namespace SoccerLife.Characters
             else
             {
                 DrawStatsRow(new Rect(box.x + padX, box.y + padY, innerW, boxH - padY * 2f), line1, k);
+            }
+            GUI.matrix = keep;
+        }
+
+        /// <summary>開発ビルド専用：3D キャラの直近 6 件の出入りを左上（情報カードの下）に小さく表示する。</summary>
+        void DrawCrowdLogOverlay()
+        {
+            if (_crowdLogStyle == null)
+            {
+                _crowdLogStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 18,
+                    fontStyle = FontStyle.Normal,
+                    wordWrap = false,
+                    clipping = TextClipping.Clip,
+                    alignment = TextAnchor.MiddleLeft,
+                };
+                _crowdLogStyle.normal.textColor = Color.white;
+            }
+
+            var keep = GUI.matrix;
+            GUI.matrix = Matrix4x4.identity;
+            float k = Screen.height / 1080f;
+            float x = 24f * k;
+            float y = 184f * k;
+            float w = Mathf.Min(680f * k, Screen.width * 0.48f);
+            float rowH = 24f * k;
+            float pad = 8f * k;
+            int rows = Mathf.Max(1, _crowdOverlayLines.Count);
+            float h = pad * 2f + rowH * (rows + 1);
+            var box = new Rect(x, y, w, h);
+
+            var prev = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.62f);
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = prev;
+
+            _crowdLogStyle.fontSize = Mathf.Max(11, Mathf.RoundToInt(17f * k));
+            GUI.Label(new Rect(x + pad, y + pad, w - pad * 2f, rowH), "3D出入り記録（直近6件 / crowd3d_log.txt）", _crowdLogStyle);
+            if (_crowdOverlayLines.Count == 0)
+            {
+                GUI.Label(new Rect(x + pad, y + pad + rowH, w - pad * 2f, rowH), "（記録なし）", _crowdLogStyle);
+            }
+            else
+            {
+                for (int i = 0; i < _crowdOverlayLines.Count; i++)
+                    GUI.Label(new Rect(x + pad, y + pad + rowH * (i + 1), w - pad * 2f, rowH), _crowdOverlayLines[i], _crowdLogStyle);
             }
             GUI.matrix = keep;
         }

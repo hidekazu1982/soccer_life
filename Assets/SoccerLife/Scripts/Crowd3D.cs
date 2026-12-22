@@ -17,6 +17,9 @@ namespace SoccerLife.Characters
         readonly GroundCrowd _inner = new GroundCrowd();
         readonly Main3DLoadTest _host;
         readonly List<GroundCrowd.PersonSnapshot> _snapshots = new List<GroundCrowd.PersonSnapshot>();
+        readonly HashSet<string> _slowIds = new HashSet<string>();
+        readonly HashSet<string> _standIds = new HashSet<string>();
+        string _frozenId;
 
         string _pressedId;
         Vector2 _pressMouse;
@@ -41,7 +44,11 @@ namespace SoccerLife.Characters
         {
             _inner.Tick(deltaTime, club, absentees, stageSquadDeparture, hideNonSquad);
             _inner.CopyPersonSnapshots(_snapshots);
-            if (_host != null) _host.SyncMainScreen(deltaTime, club, _snapshots, stageSquadDeparture, hideNonSquad);
+            if (_host != null)
+            {
+                _host.SetMainPinnedActors(_frozenId, _slowIds, _standIds);
+                _host.SyncMainScreen(deltaTime, club, _snapshots, stageSquadDeparture, hideNonSquad);
+            }
         }
 
         public void Draw(float dayElapsed, bool behindClubhouse, string talkingId = null)
@@ -124,11 +131,18 @@ namespace SoccerLife.Characters
 
         public void SetFrozen(string id)
         {
+            _frozenId = string.IsNullOrEmpty(id) ? null : id;
             _inner.SetFrozen(id);
         }
 
         public void SetSlow(HashSet<string> ids)
         {
+            _slowIds.Clear();
+            if (ids != null)
+            {
+                foreach (var id in ids)
+                    if (!string.IsNullOrEmpty(id)) _slowIds.Add(id);
+            }
             _inner.SetSlow(ids);
         }
 
@@ -148,11 +162,19 @@ namespace SoccerLife.Characters
 
         public bool BeginStand(string a, string b)
         {
-            return _inner.BeginStand(a, b);
+            bool ok = _inner.BeginStand(a, b);
+            if (ok)
+            {
+                if (!string.IsNullOrEmpty(a)) _standIds.Add(a);
+                if (!string.IsNullOrEmpty(b)) _standIds.Add(b);
+            }
+            return ok;
         }
 
         public void ReleaseStand(string a, string b)
         {
+            if (!string.IsNullOrEmpty(a)) _standIds.Remove(a);
+            if (!string.IsNullOrEmpty(b)) _standIds.Remove(b);
             _inner.ReleaseStand(a, b);
         }
 

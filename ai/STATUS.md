@@ -14,6 +14,32 @@
 
 ---
 
+## 2026-12-22 T-022 3Dのメイン画面：画面の中でキャラが消える原因を端末で見つけられるようにし、扉で消える見せ方と、向かい合ったときに譲る動きを足す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Crowd3D.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **手順 1（端末での原因特定ログ＆画面左上 6 件表示・開発ビルドのみ）**：
+    - `Main3DLoadTest.cs` の `RecordCrowdEvent` にて、`Debug.Log` に加えて `Application.persistentDataPath/crowd3d_log.txt` へ 1 日ぶん・最大 2,000 行（超過時は古い行から削除）で保存するように変更。
+    - デバッグメニュー「3D負荷テスト」に `"3Dキャラの出入りの記録を表示"`（`Main3DHook.RunSite(18)`）を 1 行追加。オンのあいだ画面左上（上の情報カードの下 `y=184 * k`）に直近 6 件の「時刻・名前・理由・画面内/画面外」を小さく表示（`DrawCrowdLogOverlay`）。
+    - 出入り以外の見えなくなり方（60u 超の大移動 `warp`、閉鎖期間の全員非表示 `hide_cast`、敷地作り直し `rebuild_site`、全キャラ破棄 `clear_actors`）も理由つきで 1 行ずつ記録。
+  - **手順 2（考えられる原因 (a)〜(c) のコード調査結果と修正）**：
+    - **(a) クラブハウスの扉が画面内に見える件**：**該当**。クラブハウス扉の前（`toGate <= 1.5 * _unit`）で即 `Destroy` していたため、画面内でぱっと消えて見えていた → 手順 3 の 0.4 秒扉アニメーションで修正。
+    - **(b) 30 より遠くへ写されたときの瞬間移動**：**該当**。`SyncMainScreen` に `if (diff.magnitude > teleportDist) { tr.position = target; }`（`teleportDist = 30 * _unit`）が残っており、2D の区域切替・ゲート通過・`BeginStand` 等で距離が 30 を超えると画面内でワープして見えていた → 30 での瞬間移動を廃止し、通常時も最大 2.5 倍速で歩いて追いかけるように変更。60u 超のときのみ、前後とも画面外なら移設、画面内なら `WarpOut`（0.3 秒で `1→0.2` 縮小）→ 移動 → `WarpIn`（0.3 秒で `0.2→1` 拡大）で移すように修正（いずれも `warp` ログ記録）。
+    - **(c) 2 秒以内の短い出入り**：**該当（起こりうる）**。作ってから 2 秒以内に帰ることになった人は即消しせずその場から入口へ歩かせ（`BeginMainActorExit`）、消してから 2 秒以内にまた来た人は `_recentDespawns` に記録した消去位置から再出現させて歩かせる（`再出現(2秒以内)` ログ記録）ように修正。
+  - **手順 3（扉で消える・出てくる見せ方）**：
+    - `ActorState` に `EnteringDoor`・`ExitingDoor` を追加。入口到着時は 0.4 秒かけて扉の奥（クラブハウスは建物の奥 `+_back`、道の左端は敷地の外 `-right`）へ 1 歩ぶん（`3.2 * _unit`）進みながらスケール `1.0 → 0.2` にして消去。来るときも逆に、扉の奥から 0.4 秒かけて `0.2 → 1.0` に拡大しながら 1 歩出てきてから歩き出すように実装。
+  - **手順 4（向かい合ったときに譲る動き・メイン画面モードのみ）**：
+    - `Crowd3D.cs` で `SetFrozen`・`SetSlow`（吹き出し・拾えるアイコン）・`BeginStand`/`ReleaseStand`（関係イベント向き合い）の id を追跡し、`SetMainPinnedActors` で `Main3DLoadTest` へ連携。
+    - `StepActiveActorsWithYield` を追加：1.5 秒以内に半径の和（`sumR`）より近づく相手を先読みし、①正面に近い（角度差 > 120 度：`Dot < -0.5`）ときは 2 人とも自分の右へ横ずれ（最大 `sumR * 1.2`、すれ違い後 1 秒で復帰）、②横から来るときは `StableHash(id)` 順（`Random` 不使用）で後の人が 0.6 秒停止して先を通す、③よけ中は 2D 位置から最大 `sumR * 2.0` まで離れてよい、④立ち止まっている人・吹き出し・向き合い中の人の前では歩いている側だけが回り込み、止まっている人は動かさない（`ResolveMainOverlaps` でも `Stationary` 側は一切押さない）。
+  - **手順 5・6（確認・検証）**：
+    - 名前の衝突なし、編集した既存 C# 3 ファイル（`Main3DLoadTest.cs`・`Crowd3D.cs`・`GameRunner.cs`）の BOM 変更なし（いずれも BOM なし）を確認。
+    - 数値シミュレーションで、正面対向の 2 人が `sumR=4.21` に対し最小間隔 `4.61` ですれ違い 1 秒後にレーン復帰すること、決定論的交差優先の非対称性、扉スケール `1.0→0.2` / `0.2→1.0` を確認（`ALL_OK`）。
+    - **エディタ Play モードでの目視確認（①〜④）**：`Unity_RunCommand` 未接続のため未実施（端末・エディタでの確認をお願いします）。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件・警告 1 件（既存の Unity AI Assistant のみ）を確認。`Unity_RunCommand` 未接続のためエディタ再コンパイルの代わりに Unity 6000.3.26f1 付属 Roslyn `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリをビルドし、エラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 3Dのメイン画面で、キャラが画面の中で消えて見えるのと、向かい合ったキャラが押し合うのを修正`
+- コミット：`T-022 3Dのメイン画面：画面の中でキャラが消える原因を端末で見つけられるようにし、扉で消える見せ方と、向かい合ったときに譲る動きを足す`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`ai/assets/T-018/build_lv2.py`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-021 3Dのメイン画面：帰る選手が入口に着く前に消えないようにし、作る・消すのログを足す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Crowd3D.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

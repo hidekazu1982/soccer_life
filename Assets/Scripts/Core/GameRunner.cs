@@ -1789,6 +1789,7 @@ namespace SoccerClub.Core
             // 3D キャラの負荷テスト：メイン画面に 3D キャラを歩かせて FPS を出す（Main3DLoadTest）。
             var load3d = new Color(0.20f, 0.48f, 0.58f, 1f);
             _debugMenu.Add("3D負荷テスト", "メイン画面 2D⇔3D を切替", load3d, ToggleMainView3D);
+            _debugMenu.Add("3D負荷テスト", "3Dキャラの出入りの記録を表示", load3d, () => Main3DHook.RunSite(18));
             // 0体・45体（敷地なし）は計測が済んだので外した（メニューが縦に長くなりすぎるため）
             // 3D の敷地（4施設、Blender 製）に 3D キャラ 45体を歩かせる。10体・25体は計測済みなので敷地に入れ替え
             _debugMenu.Add("3D負荷テスト", "3D敷地 Lv1＋45体", load3d, () => DebugStartLoad3DSite(1));
