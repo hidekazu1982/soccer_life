@@ -127,6 +127,8 @@ namespace SoccerClub.UI
 
         /// <summary>メニューの音量ゲージが操作する BGM。GameRunner が渡す。</summary>
         public ScreenBgm Bgm;
+        /// <summary>メニューの表示設定からメイン画面 2D/3D を切り替える。GameRunner が渡す。</summary>
+        public Action<bool> OnSetMainView3D;
         // 音量ゲージ。日送りゲージと同じ画像（599x87 の比率）を使う。
         const float VolumeGaugeWidth = 440f;
         const float VolumeGaugeHeight = VolumeGaugeWidth * 87f / 599f;
@@ -377,26 +379,30 @@ namespace SoccerClub.UI
                 return;
             }
 
-            DrawVolume(new Rect(area.xMax - VolumeGaugeWidth, area.y, VolumeGaugeWidth, 36f + 8f + VolumeGaugeHeight));
+            float rightX = area.xMax - VolumeGaugeWidth;
+            float leftWidth = Mathf.Max(300f, rightX - area.x - 24f);
+            float volumeHeight = 36f + 8f + VolumeGaugeHeight;
+            DrawVolume(new Rect(rightX, area.y, VolumeGaugeWidth, volumeHeight));
+            DrawDisplaySettings(new Rect(rightX, area.y + volumeHeight + 24f, VolumeGaugeWidth, area.height - volumeHeight - 24f));
 
             float y = area.y;
-            GUI.Label(new Rect(area.x, y, area.width, 36f), "クラブ: " + club.Name, _body);
+            GUI.Label(new Rect(area.x, y, leftWidth, 36f), "クラブ: " + club.Name, _body);
             y += 40f;
-            GUI.Label(new Rect(area.x, y, area.width, 36f), "資金: " + MoneyText.Format(club.Coins), _body);
+            GUI.Label(new Rect(area.x, y, leftWidth, 36f), "資金: " + MoneyText.Format(club.Coins), _body);
             y += 40f;
             GUI.Label(
-                new Rect(area.x, y, area.width, 36f),
+                new Rect(area.x, y, leftWidth, 36f),
                 "リーグLV" + session.LeagueLevel + "  "
                 + club.LeaguePoints + "点  " + club.Wins + "勝 " + club.Draws + "分 " + club.Losses + "敗",
                 _body);
             y += 40f;
-            GUI.Label(new Rect(area.x, y, area.width, 36f), "総合力: " + FormatRating(club), _body);
+            GUI.Label(new Rect(area.x, y, leftWidth, 36f), "総合力: " + FormatRating(club), _body);
             y += 40f;
-            GUI.Label(new Rect(area.x, y, area.width, 36f), "選手人数: " + club.Squad.Count, _body);
+            GUI.Label(new Rect(area.x, y, leftWidth, 36f), "選手人数: " + club.Squad.Count, _body);
             y += 40f;
-            GUI.Label(new Rect(area.x, y, area.width, 36f), SecretaryLine(session, club), _body);
+            GUI.Label(new Rect(area.x, y, leftWidth, 36f), SecretaryLine(session, club), _body);
             y += 48f;
-            GUI.Label(new Rect(area.x, y, area.width, 64f), status ?? "", _small);
+            GUI.Label(new Rect(area.x, y, leftWidth, 64f), status ?? "", _small);
             y += 80f;
             if (GUI.Button(new Rect(area.x, y, 280f, 52f), "スタジアム", _button))
                 Open(Kind.Stadium);
@@ -405,10 +411,99 @@ namespace SoccerClub.UI
             if (GUI.Button(new Rect(area.x + 600f, y, 280f, 52f), "クラブハウス", _button))
                 Open(Kind.Clubhouse);
             y += 72f;
-            GUI.Label(new Rect(area.x, y, area.width, 32f), "進行は自動で保存されます。", _small);
+            GUI.Label(new Rect(area.x, y, leftWidth, 32f), "進行は自動で保存されます。", _small);
             y += 40f;
             if (GUI.Button(new Rect(area.x, y, 280f, 52f), "データをリセット", _button))
                 _confirmReset = true;
+        }
+
+        static readonly float[] DistancePresets = { 70f, 100f, 140f };
+        static readonly string[] DistanceLabels = { "近い", "ふつう", "遠い" };
+        static readonly float[] AnglePresets = { 25f, 35f, 45f };
+        static readonly string[] AngleLabels = { "低め", "ふつう", "高め" };
+
+        /// <summary>メニュー右側（音量の下）の表示設定：メイン画面 2D/3D、カメラの距離・角度。</summary>
+        void DrawDisplaySettings(Rect area)
+        {
+            float y = area.y;
+            GUI.Label(new Rect(area.x, y, area.width, 34f), "表示の設定", _body);
+            y += 40f;
+
+            bool has3d = Main3DHook.CreateCrowd != null;
+            bool is3d = Main3DHook.UseMain3D;
+            const float btnH = 44f;
+
+            // 1. メイン画面：2D ／ 3D
+            GUI.Label(new Rect(area.x, y, area.width, 28f), "メイン画面", _small);
+            y += 30f;
+            float w2 = (area.width - 12f) * 0.5f;
+            if (DrawSettingButton(new Rect(area.x, y, w2, btnH), "2D", !is3d, true))
+                OnSetMainView3D?.Invoke(false);
+            if (DrawSettingButton(new Rect(area.x + w2 + 12f, y, w2, btnH), "3D", is3d, has3d))
+                OnSetMainView3D?.Invoke(true);
+            y += btnH + 14f;
+
+            // 2. カメラの距離：近い（70）／ ふつう（100）／ 遠い（140）
+            float curDist = Main3DHook.GetMainDistance != null
+                ? Main3DHook.GetMainDistance()
+                : PlayerPrefs.GetFloat("main3d_distance", 100f);
+            bool camEnabled = is3d && has3d;
+            GUI.Label(new Rect(area.x, y, area.width, 28f), "カメラの距離", _small);
+            y += 30f;
+            float w3 = (area.width - 20f) / 3f;
+            for (int i = 0; i < DistancePresets.Length; i++)
+            {
+                bool active = camEnabled && Mathf.Abs(curDist - DistancePresets[i]) < 0.5f;
+                var r = new Rect(area.x + i * (w3 + 10f), y, w3, btnH);
+                if (DrawSettingButton(r, DistanceLabels[i], active, camEnabled))
+                    Main3DHook.SetMainDistance?.Invoke(DistancePresets[i]);
+            }
+            y += btnH + 14f;
+
+            // 3. カメラの角度：低め（25）／ ふつう（35）／ 高め（45）
+            float curAngle = Main3DHook.GetMainAngle != null
+                ? Main3DHook.GetMainAngle()
+                : PlayerPrefs.GetFloat("main3d_angle", 35f);
+            GUI.Label(new Rect(area.x, y, area.width, 28f), "カメラの角度", _small);
+            y += 30f;
+            for (int i = 0; i < AnglePresets.Length; i++)
+            {
+                bool active = camEnabled && Mathf.Abs(curAngle - AnglePresets[i]) < 0.5f;
+                var r = new Rect(area.x + i * (w3 + 10f), y, w3, btnH);
+                if (DrawSettingButton(r, AngleLabels[i], active, camEnabled))
+                    Main3DHook.SetMainAngle?.Invoke(AnglePresets[i]);
+            }
+        }
+
+        bool DrawSettingButton(Rect rect, string label, bool selected, bool enabled)
+        {
+            var prevEnabled = GUI.enabled;
+            var prevColor = GUI.color;
+            var prevBg = GUI.backgroundColor;
+
+            GUI.enabled = enabled;
+            if (!enabled)
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.42f);
+                GUI.backgroundColor = new Color(0.55f, 0.58f, 0.60f, 1f);
+            }
+            else if (selected)
+            {
+                GUI.color = Color.white;
+                GUI.backgroundColor = new Color(0.32f, 0.92f, 0.56f, 1f);
+            }
+            else
+            {
+                GUI.color = new Color(0.88f, 0.90f, 0.92f, 1f);
+                GUI.backgroundColor = new Color(0.52f, 0.56f, 0.60f, 1f);
+            }
+
+            bool clicked = GUI.Button(rect, label, _button) && enabled;
+
+            GUI.backgroundColor = prevBg;
+            GUI.color = prevColor;
+            GUI.enabled = prevEnabled;
+            return clicked;
         }
 
         /// <summary>メニュー右上の音量。ゲージをクリック、またはドラッグして変える。</summary>

@@ -96,6 +96,11 @@ namespace SoccerLife.Characters
         bool _ambientSaved;
         UnityEngine.Rendering.AmbientMode _ambientMode;
         Color _ambientColor;
+        float _savedShadowDistance;
+        int _savedShadowCascades;
+        ShadowResolution _savedShadowResolution;
+        bool _mainRenderSuspended;
+        bool _appPaused;
         const float SiteWidth = 165.6f;          // Blender での敷地の幅（地面の端から端）
         // 敷地のカメラ（案A：寄った画面を指で動かす）。キャラの背の高さ＝1 の単位
         const float SiteFov = 30f;
@@ -103,7 +108,7 @@ namespace SoccerLife.Characters
         static readonly float[] SiteDistances = { 80f, 100f, 130f, 160f };
         static readonly float[] SiteTilts = { 25f, 35f, 45f };
         int _tiltIdx = 1;
-        float SiteTilt => SiteTilts[_tiltIdx];
+        float SiteTilt => _mainMode ? _mainAngle : SiteTilts[_tiltIdx];
         static readonly float[] CharScales = { 3f, 4f, 5f, 6f };
         int _distIdx = 1;                         // 100：80 でも引き足りなかった（ユーザー、v0.31.4）
         int _scaleIdx = 3;                        // ×6：2026-12-16 ユーザー決定（距離100・角度35・×6）
@@ -217,9 +222,14 @@ namespace SoccerLife.Characters
         const float Main3DMaxDistance = 180f;
         const float Main3DDefaultDistance = 100f;
         const string Main3DDistancePrefKey = "main3d_distance";
+        const float Main3DMinAngle = 25f;
+        const float Main3DMaxAngle = 45f;
+        const float Main3DDefaultAngle = 35f;
+        const string Main3DAnglePrefKey = "main3d_angle";
         const float MainSlideThreshold = 16f;
         const int CrowdLogMaxFileLines = 2000;
         const int CrowdLogOverlayCount = 6;
+        const float Bench10MinDuration = 600f;
 
         enum ActorState { EnteringDoor, Entering, Active, WarpOut, WarpIn, Exiting, ExitingDoor }
 
@@ -271,6 +281,7 @@ namespace SoccerLife.Characters
         readonly HashSet<string> _mainSlowIds = new HashSet<string>();
         readonly HashSet<string> _mainStandIds = new HashSet<string>();
         float _mainDistance = Main3DDefaultDistance;
+        float _mainAngle = Main3DDefaultAngle;
         bool _mainDistanceDirty;
         bool _mainPinching;
         bool _mainPinchCooldown;
@@ -292,10 +303,27 @@ namespace SoccerLife.Characters
         readonly List<string> _crowdOverlayLines = new List<string>();
         GUIStyle _crowdLogStyle;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        // 開発ビルド専用：10 分間の負荷・電池測定
+        bool _benchRunning;
+        float _benchElapsed;
+        float _benchExcluded;
+        float _benchFrameSum;
+        readonly List<float> _benchFrameTimes = new List<float>();
+        float _benchStartBattery;
+        BatteryStatus _benchStartBatteryStatus;
+        bool _benchSawCharging;
+        System.DateTime _benchPauseUtc;
+        bool _benchHasPauseUtc;
+        bool _benchSkipNextFrame;
+        string _benchResultText;
+        GUIStyle _benchStatusStyle;
+        GUIStyle _benchResultTitleStyle;
+        GUIStyle _benchResultBodyStyle;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Boot()
         {
-            if (!Debug.isDebugBuild) return;   // 開発ビルドとエディターだけ
+            if (Application.isBatchMode) return;
             var go = new GameObject("Main3DLoadTest");
             DontDestroyOnLoad(go);
             go.AddComponent<Main3DLoadTest>();
@@ -304,6 +332,7 @@ namespace SoccerLife.Characters
         void Awake()
         {
             LoadMainDistance();
+            LoadMainAngle();
             Main3DHook.Request = SetCount;
             Main3DHook.Site = SetSite;
             Main3DHook.DrawWorld = DrawWorld;
@@ -312,6 +341,13 @@ namespace SoccerLife.Characters
             Main3DHook.SetMainCastVisible = SetMainCastVisible;
             Main3DHook.SyncMainFacilities = SyncMainFacilityStages;
             Main3DHook.UpdateMainCamera = UpdateMainCameraInput;
+            Main3DHook.GetMainDistance = GetMainDistanceValue;
+            Main3DHook.SetMainDistance = SetMainDistanceValue;
+            Main3DHook.GetMainAngle = GetMainAngleValue;
+            Main3DHook.SetMainAngle = SetMainAngleValue;
+            Main3DHook.ToggleBench10Min = ToggleBench10Min;
+            Main3DHook.IsBench10MinRunning = () => _benchRunning;
+            Main3DHook.DrawDebugOverlay = DrawDebugOverlay;
             Main3DHook.BlocksWorldTap = false;
         }
 
@@ -325,17 +361,53 @@ namespace SoccerLife.Characters
             Main3DHook.SetMainCastVisible = null;
             Main3DHook.SyncMainFacilities = null;
             Main3DHook.UpdateMainCamera = null;
+            Main3DHook.GetMainDistance = null;
+            Main3DHook.SetMainDistance = null;
+            Main3DHook.GetMainAngle = null;
+            Main3DHook.SetMainAngle = null;
+            Main3DHook.ToggleBench10Min = null;
+            Main3DHook.IsBench10MinRunning = null;
+            Main3DHook.DrawDebugOverlay = null;
             Main3DHook.BlocksWorldTap = false;
             Main3DHook.UseMain3D = false;
             ClearMainActors();
+            DestroySite();
             DestroyDecos();
             if (_decoMesh != null) { Destroy(_decoMesh); _decoMesh = null; }
             if (_decoMat != null) { Destroy(_decoMat); _decoMat = null; }
             ReleaseTexture();
         }
 
+        void OnApplicationPause(bool paused)
+        {
+            _appPaused = paused;
+            if (paused)
+            {
+                if (_mainMode) SuspendMain3DRender();
+                if (_benchRunning)
+                {
+                    _benchPauseUtc = System.DateTime.UtcNow;
+                    _benchHasPauseUtc = true;
+                }
+            }
+            else
+            {
+                if (_benchRunning)
+                {
+                    if (_benchHasPauseUtc)
+                    {
+                        double away = (System.DateTime.UtcNow - _benchPauseUtc).TotalSeconds;
+                        if (away > 0d) _benchExcluded += (float)away;
+                        _benchHasPauseUtc = false;
+                    }
+                    _benchSkipNextFrame = true;
+                }
+            }
+        }
+
         bool SetCount(int count)
         {
+            if (!Debug.isDebugBuild) return false;
             if (count < 0)
             {
                 if (_mainMode)
@@ -513,6 +585,7 @@ namespace SoccerLife.Characters
 
         bool SetSite(int code)
         {
+            if (!Debug.isDebugBuild) return false;
             if (code == 9)
             {
                 if (_site == null) return false;
@@ -681,13 +754,7 @@ namespace SoccerLife.Characters
 
             // 光と環境光は控えめにする（芝が白く飛んで見えたため）
             _light.intensity = 0.85f;
-
-            if (!_ambientSaved)
-            {
-                _ambientSaved = true;
-                _ambientMode = RenderSettings.ambientMode;
-                _ambientColor = RenderSettings.ambientLight;
-            }
+            SaveOriginalRenderSettings();
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             ApplyLighting();
             _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * 1.4f).normalized);
@@ -773,18 +840,60 @@ namespace SoccerLife.Characters
             RecordCrowdEvent("rebuild_site", "-", "メイン敷地(lv1-3)", false, "敷地作り直し", Vector3.zero, 0f, 0f);
 
             _light.intensity = 0.85f;
-            if (!_ambientSaved)
-            {
-                _ambientSaved = true;
-                _ambientMode = RenderSettings.ambientMode;
-                _ambientColor = RenderSettings.ambientLight;
-            }
+            SaveOriginalRenderSettings();
+            _mainRenderSuspended = false;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             ApplyLighting();
             _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * 1.4f).normalized);
 
             PlaceSiteCamera();
             return true;
+        }
+
+        void SaveOriginalRenderSettings()
+        {
+            if (_ambientSaved) return;
+            _ambientSaved = true;
+            _ambientMode = RenderSettings.ambientMode;
+            _ambientColor = RenderSettings.ambientLight;
+            _savedShadowDistance = QualitySettings.shadowDistance;
+            _savedShadowCascades = QualitySettings.shadowCascades;
+            _savedShadowResolution = QualitySettings.shadowResolution;
+        }
+
+        void RestoreOriginalRenderSettings()
+        {
+            if (!_ambientSaved) return;
+            RenderSettings.ambientMode = _ambientMode;
+            RenderSettings.ambientLight = _ambientColor;
+            QualitySettings.shadowDistance = _savedShadowDistance;
+            QualitySettings.shadowCascades = _savedShadowCascades;
+            QualitySettings.shadowResolution = _savedShadowResolution;
+        }
+
+        /// <summary>試合・会議室・バックグラウンドなどで 3D メイン画面を描かない間、カメラを止め影設定を元に戻す。</summary>
+        void SuspendMain3DRender()
+        {
+            if (_mainRenderSuspended) return;
+            _mainRenderSuspended = true;
+            if (_cam != null) _cam.gameObject.SetActive(false);
+            if (_light != null) _light.gameObject.SetActive(false);
+            RestoreOriginalRenderSettings();
+        }
+
+        /// <summary>3D メイン画面に戻ったらカメラ・ライト・影設定を 3D 用へ戻す。</summary>
+        void ResumeMain3DRender()
+        {
+            if (!_mainRenderSuspended) return;
+            _mainRenderSuspended = false;
+            if (_cam != null) _cam.gameObject.SetActive(true);
+            if (_light != null) _light.gameObject.SetActive(true);
+            if (_site != null)
+            {
+                SaveOriginalRenderSettings();
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                ApplyLighting();
+            }
         }
 
         static int FacilitySlot(SitePartKind kind)
@@ -1553,10 +1662,10 @@ namespace SoccerLife.Characters
             _siteLv = 0;
             _siteTris = 0;
             _flip = false;
+            _mainRenderSuspended = false;
             if (_ambientSaved)
             {
-                RenderSettings.ambientMode = _ambientMode;
-                RenderSettings.ambientLight = _ambientColor;
+                RestoreOriginalRenderSettings();
                 _ambientSaved = false;
             }
             if (_cam != null) ResetCameraPose();
@@ -1682,6 +1791,7 @@ namespace SoccerLife.Characters
 
         void Update()
         {
+            if (Debug.isDebugBuild && _benchRunning) TickBench10Min();
             if (_count < 0) return;
             DragSite();
             float dt = Time.unscaledDeltaTime;
@@ -1944,6 +2054,44 @@ namespace SoccerLife.Characters
             _mainDistanceDirty = false;
             PlayerPrefs.SetFloat(Main3DDistancePrefKey, _mainDistance);
             PlayerPrefs.Save();
+        }
+
+        float GetMainDistanceValue()
+        {
+            return _mainDistance;
+        }
+
+        void SetMainDistanceValue(float dist)
+        {
+            _mainDistance = Mathf.Clamp(dist, Main3DMinDistance, Main3DMaxDistance);
+            SaveMainDistance();
+            if (_mainMode && _site != null)
+            {
+                PlaceSiteCamera();
+                if (!_mainRenderSuspended) ApplyLighting();
+            }
+        }
+
+        void LoadMainAngle()
+        {
+            _mainAngle = Mathf.Clamp(PlayerPrefs.GetFloat(Main3DAnglePrefKey, Main3DDefaultAngle), Main3DMinAngle, Main3DMaxAngle);
+        }
+
+        float GetMainAngleValue()
+        {
+            return _mainAngle;
+        }
+
+        void SetMainAngleValue(float angle)
+        {
+            _mainAngle = Mathf.Clamp(angle, Main3DMinAngle, Main3DMaxAngle);
+            PlayerPrefs.SetFloat(Main3DAnglePrefKey, _mainAngle);
+            PlayerPrefs.Save();
+            if (_mainMode && _site != null)
+            {
+                PlaceSiteCamera();
+                if (!_mainRenderSuspended) ApplyLighting();
+            }
         }
 
         void ClearBuildingPress()
@@ -2266,10 +2414,12 @@ namespace SoccerLife.Characters
             _count = -1;
             _clubColorManual = false;
             LoadMainDistance();
+            LoadMainAngle();
             ResetMainCameraGesture();
             _mainMode = true;
             _mainInitialized = false;
             _mainCastVisible = true;
+            _mainRenderSuspended = false;
             _mainHeldId = null;
             EnsureCamera();
         }
@@ -2286,9 +2436,9 @@ namespace SoccerLife.Characters
             _clubColorManual = false;
             if (_count < 0)
             {
-                if (_cam != null) _cam.gameObject.SetActive(false);
-                if (_light != null) _light.gameObject.SetActive(false);
                 ReleaseTexture();
+                if (_cam != null) { Destroy(_cam.gameObject); _cam = null; }
+                if (_light != null) { Destroy(_light.gameObject); _light = null; }
             }
         }
 
@@ -3321,11 +3471,17 @@ namespace SoccerLife.Characters
                 if (_newModel) ShowOldModel(false);
                 if (_layerFrames == 0) CountTriangles();
             }
-            // メイン画面が描かれている間だけ 3D を描く（試合中などは描かない）
-            if ((_count > 0 || _site != null) && Time.frameCount - _lastDrawFrame <= 2)
+            // メイン画面が描かれている間だけ 3D を描く（試合・会議室・バックグラウンドではカメラを止め影設定も戻す）
+            bool shouldRender = !_appPaused && (_count > 0 || _site != null) && Time.frameCount - _lastDrawFrame <= 2;
+            if (shouldRender)
             {
+                if (_mainMode && _mainRenderSuspended) ResumeMain3DRender();
                 EnsureTexture();
                 _cam.Render();
+            }
+            else if (_mainMode)
+            {
+                SuspendMain3DRender();
             }
         }
 
@@ -3427,6 +3583,13 @@ namespace SoccerLife.Characters
             if (Event.current == null || Event.current.type != EventType.Repaint) return;
             _lastDrawFrame = Time.frameCount;
 
+            if (_mainMode && _mainRenderSuspended && !_appPaused && _site != null && _cam != null)
+            {
+                ResumeMain3DRender();
+                EnsureTexture();
+                _cam.Render();
+            }
+
             if ((_count > 0 || _site != null) && _rt != null)
                 GUI.DrawTexture(new Rect(0f, 0f, 1920f, 1080f), _rt, ScaleMode.StretchToFill, true);
 
@@ -3436,6 +3599,7 @@ namespace SoccerLife.Characters
                 if (_showCrowdLog && Debug.isDebugBuild) DrawCrowdLogOverlay();
                 return;
             }
+            if (!Debug.isDebugBuild) return;
 
             if (_style == null)
             {
@@ -3525,6 +3689,241 @@ namespace SoccerLife.Characters
                     GUI.Label(new Rect(x + pad, y + pad + rowH * (i + 1), w - pad * 2f, rowH), _crowdOverlayLines[i], _crowdLogStyle);
             }
             GUI.matrix = keep;
+        }
+
+        // ---- 開発ビルド専用：10 分間の負荷・電池測定 ----
+
+        bool ToggleBench10Min()
+        {
+            if (!Debug.isDebugBuild) return false;
+            if (_benchRunning)
+            {
+                _benchRunning = false;
+                _benchFrameTimes.Clear();
+                return false;
+            }
+            _benchRunning = true;
+            _benchElapsed = 0f;
+            _benchExcluded = 0f;
+            _benchFrameSum = 0f;
+            _benchFrameTimes.Clear();
+            _benchStartBattery = SystemInfo.batteryLevel;
+            _benchStartBatteryStatus = SystemInfo.batteryStatus;
+            _benchSawCharging = _benchStartBatteryStatus == BatteryStatus.Charging || _benchStartBatteryStatus == BatteryStatus.Full;
+            _benchHasPauseUtc = false;
+            _benchSkipNextFrame = true;
+            _benchResultText = null;
+            return true;
+        }
+
+        void TickBench10Min()
+        {
+            if (!_benchRunning) return;
+            float dt = Time.unscaledDeltaTime;
+            var status = SystemInfo.batteryStatus;
+            if (status == BatteryStatus.Charging || status == BatteryStatus.Full) _benchSawCharging = true;
+
+            if (_benchSkipNextFrame)
+            {
+                _benchSkipNextFrame = false;
+                return;
+            }
+
+            bool onMain3D = _mainMode && !_appPaused && !_mainRenderSuspended && (Time.frameCount - _lastDrawFrame <= 2);
+            if (!onMain3D || dt > 1f || dt <= 0f)
+            {
+                if (dt > 0f && dt < 60f) _benchExcluded += dt;
+                return;
+            }
+
+            _benchFrameTimes.Add(dt);
+            _benchFrameSum += dt;
+            _benchElapsed += dt;
+            if (_benchElapsed >= Bench10MinDuration)
+                FinishBench10Min();
+        }
+
+        static string FormatMinutesSeconds(float seconds)
+        {
+            int total = Mathf.Max(0, Mathf.CeilToInt(seconds));
+            return (total / 60) + ":" + (total % 60).ToString("00");
+        }
+
+        static string FormatBatteryPercent(float level)
+        {
+            return level < 0f ? "不明" : Mathf.RoundToInt(level * 100f) + "%";
+        }
+
+        static string FormatBatteryStatus(BatteryStatus status, bool sawCharging)
+        {
+            switch (status)
+            {
+                case BatteryStatus.Charging: return "充電中";
+                case BatteryStatus.Full: return "満充電（充電接続）";
+                case BatteryStatus.Discharging: return sawCharging ? "放電中（途中で充電あり）" : "放電中";
+                case BatteryStatus.NotCharging: return sawCharging ? "非充電（途中で充電あり）" : "非充電";
+                default: return sawCharging ? "不明（途中で充電あり）" : "不明";
+            }
+        }
+
+        void FinishBench10Min()
+        {
+            _benchRunning = false;
+            int n = _benchFrameTimes.Count;
+            float avgFps = 0f, p99Fps = 0f, worstMs = 0f;
+            if (n > 0 && _benchFrameSum > 0f)
+            {
+                _benchFrameTimes.Sort();
+                float avg = _benchFrameSum / n;
+                float p99 = _benchFrameTimes[Mathf.Min(n - 1, (int)(n * 0.99f))];
+                float worst = _benchFrameTimes[n - 1];
+                avgFps = avg > 0f ? 1f / avg : 0f;
+                p99Fps = p99 > 0f ? 1f / p99 : 0f;
+                worstMs = worst * 1000f;
+            }
+            float endBattery = SystemInfo.batteryLevel;
+            var endStatus = SystemInfo.batteryStatus;
+            string batStart = FormatBatteryPercent(_benchStartBattery);
+            string batEnd = FormatBatteryPercent(endBattery);
+            string batDiff = (_benchStartBattery >= 0f && endBattery >= 0f)
+                ? " (" + (Mathf.RoundToInt((endBattery - _benchStartBattery) * 100f)).ToString("+0;-0;0") + "%)"
+                : "";
+            string batState = FormatBatteryStatus(endStatus, _benchSawCharging);
+            string excludedStr = FormatMinutesSeconds(_benchExcluded);
+            string device = SystemInfo.deviceModel;
+
+            _benchResultText =
+                "平均 FPS：" + avgFps.ToString("F1") + " fps\n"
+                + "1% low：" + p99Fps.ToString("F1") + " fps\n"
+                + "最遅フレーム：" + worstMs.ToString("F0") + " ms（" + n + " フレーム）\n"
+                + "電池の残り：" + batStart + " → " + batEnd + batDiff + "\n"
+                + "電池の状態：" + batState + "\n"
+                + "除いた時間：" + excludedStr + "\n"
+                + "端末：" + device;
+
+            string logLine = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+                + " duration=" + FormatMinutesSeconds(_benchElapsed)
+                + " excluded=" + excludedStr
+                + " avg=" + avgFps.ToString("F1") + "fps"
+                + " 1%low=" + p99Fps.ToString("F1") + "fps"
+                + " worst=" + worstMs.ToString("F0") + "ms"
+                + " frames=" + n
+                + " battery=" + batStart + "->" + batEnd + batDiff
+                + " status=" + batState
+                + " dist=" + _mainDistance.ToString("F0")
+                + " angle=" + _mainAngle.ToString("F0")
+                + " device=" + device + " / " + SystemInfo.graphicsDeviceName;
+            Debug.Log("[Bench10Min] " + logLine);
+            try
+            {
+                string path = Path.Combine(Application.persistentDataPath, "load10min_log.txt");
+                File.AppendAllText(path, logLine + "\n");
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[Bench10Min] log file: " + e.Message);
+            }
+            _benchFrameTimes.Clear();
+        }
+
+        void DrawDebugOverlay()
+        {
+            if (!Debug.isDebugBuild) return;
+            if (!_benchRunning && string.IsNullOrEmpty(_benchResultText)) return;
+
+            var keepMatrix = GUI.matrix;
+            var keepColor = GUI.color;
+            GUI.matrix = Matrix4x4.identity;
+            float k = Screen.height / 1080f;
+
+            if (_benchRunning)
+            {
+                if (_benchStatusStyle == null)
+                {
+                    var jpFont = JapaneseFont.Resolve();
+                    _benchStatusStyle = new GUIStyle(GUI.skin.label)
+                    {
+                        font = jpFont,
+                        fontSize = 18,
+                        fontStyle = FontStyle.Bold,
+                        alignment = TextAnchor.MiddleLeft,
+                        wordWrap = false,
+                        normal = { textColor = new Color(1f, 0.94f, 0.45f, 1f) }
+                    };
+                }
+                float remain = Mathf.Max(0f, Bench10MinDuration - _benchElapsed);
+                bool paused = !(_mainMode && !_appPaused && !_mainRenderSuspended && Time.frameCount - _lastDrawFrame <= 2);
+                string label = (paused ? "測定中(一時停止) 残り " : "測定中 残り ") + FormatMinutesSeconds(remain);
+                _benchStatusStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(18f * k));
+                float w = (paused ? 290f : 220f) * k;
+                float h = 30f * k;
+                var box = new Rect(250f * k, 142f * k, w, h);
+                GUI.color = new Color(0f, 0f, 0f, 0.68f);
+                GUI.DrawTexture(box, Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                GUI.Label(new Rect(box.x + 10f * k, box.y, box.width - 20f * k, box.height), label, _benchStatusStyle);
+            }
+
+            if (!string.IsNullOrEmpty(_benchResultText))
+            {
+                if (_benchResultTitleStyle == null)
+                {
+                    var jpFont = JapaneseFont.Resolve();
+                    _benchResultTitleStyle = new GUIStyle(GUI.skin.label)
+                    {
+                        font = jpFont,
+                        fontSize = 28,
+                        fontStyle = FontStyle.Bold,
+                        alignment = TextAnchor.MiddleCenter,
+                        normal = { textColor = Color.white }
+                    };
+                }
+                if (_benchResultBodyStyle == null)
+                {
+                    var jpFont = JapaneseFont.Resolve();
+                    _benchResultBodyStyle = new GUIStyle(GUI.skin.label)
+                    {
+                        font = jpFont,
+                        fontSize = 22,
+                        fontStyle = FontStyle.Normal,
+                        alignment = TextAnchor.UpperLeft,
+                        wordWrap = true,
+                        normal = { textColor = Color.white }
+                    };
+                }
+                _benchResultTitleStyle.fontSize = Mathf.Max(16, Mathf.RoundToInt(28f * k));
+                _benchResultBodyStyle.fontSize = Mathf.Max(13, Mathf.RoundToInt(22f * k));
+
+                GUI.color = new Color(0f, 0f, 0f, 0.55f);
+                GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+
+                float pw = Mathf.Min(780f * k, Screen.width * 0.86f);
+                float ph = 420f * k;
+                var panel = new Rect((Screen.width - pw) * 0.5f, (Screen.height - ph) * 0.5f, pw, ph);
+                GUI.color = new Color(0.08f, 0.12f, 0.15f, 0.96f);
+                GUI.DrawTexture(panel, Texture2D.whiteTexture);
+                GUI.color = Color.white;
+
+                float pad = 24f * k;
+                GUI.Label(new Rect(panel.x + pad, panel.y + 18f * k, panel.width - pad * 2f, 42f * k), "10分 負荷測定の結果", _benchResultTitleStyle);
+                GUI.Label(new Rect(panel.x + pad, panel.y + 72f * k, panel.width - pad * 2f, panel.height - 130f * k), _benchResultText, _benchResultBodyStyle);
+                GUI.Label(new Rect(panel.x + pad, panel.yMax - 48f * k, panel.width - pad * 2f, 34f * k), "タップして閉じる（load10min_log.txt に保存済み）", _benchResultTitleStyle);
+
+                var ev = Event.current;
+                if (ev != null)
+                {
+                    if (ev.type == EventType.MouseDown && ev.button == 0)
+                        ev.Use();
+                    else if (ev.type == EventType.MouseUp && ev.button == 0)
+                    {
+                        _benchResultText = null;
+                        ev.Use();
+                    }
+                }
+            }
+
+            GUI.color = keepColor;
+            GUI.matrix = keepMatrix;
         }
     }
 }

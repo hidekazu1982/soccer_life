@@ -49,6 +49,27 @@ namespace SoccerClub.UI
         /// <summary>3D のメイン画面で建物がタップされたときに、SoccerClub 側へ施設の種類を伝える。</summary>
         public static System.Action<FacilityKind> OnBuildingTapped;
 
+        /// <summary>3D メイン画面のカメラ距離（50〜180）を取得する。</summary>
+        public static System.Func<float> GetMainDistance;
+
+        /// <summary>3D メイン画面のカメラ距離を設定し、PlayerPrefs へ保存する。</summary>
+        public static System.Action<float> SetMainDistance;
+
+        /// <summary>3D メイン画面のカメラ見下ろし角度（25・35・45 度）を取得する。</summary>
+        public static System.Func<float> GetMainAngle;
+
+        /// <summary>3D メイン画面のカメラ見下ろし角度を設定し、PlayerPrefs へ保存する。</summary>
+        public static System.Action<float> SetMainAngle;
+
+        /// <summary>開発ビルド専用：10 分間の負荷測定を開始／中止する。測定中になったら true。</summary>
+        public static System.Func<bool> ToggleBench10Min;
+
+        /// <summary>開発ビルド専用：10 分間の負荷測定が実行中か。</summary>
+        public static System.Func<bool> IsBench10MinRunning;
+
+        /// <summary>開発ビルド専用：10 分測定の経過表示や結果パネルを画面の最前面に描く。</summary>
+        public static System.Action DrawDebugOverlay;
+
         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
         public static bool BlocksWorldTap;
     }

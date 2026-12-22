@@ -14,6 +14,37 @@
 
 ---
 
+## 2026-12-22 T-025 3Dのメイン画面を通常のビルドでも使えるようにし、MENU に表示の設定（2D/3D・カメラの距離・角度）と、10分の負荷の測定を足す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（`Crowd3D.cs` は変更なし）
+- したこと：
+  - **手順 1（通常ビルド対応・遅延生成・非表示中のカメラ停止と影設定復帰）**：
+    - `Main3DLoadTest.Boot()` の `Debug.isDebugBuild` 制限を外し、通常ビルドでも起動するよう変更（`RuntimeInitializeLoadType.BeforeSceneLoad` にして `GameRunner.Boot` の `AttachSession` より確実に先にフック登録されるようにした）。
+    - 起動直後（2D モード）では `Awake()` で `PlayerPrefs` 読み込みと `Main3DHook` 登録だけを行い、カメラ・光・RenderTexture・3D 敷地・3D キャラは 3D メイン画面を使うとき（または開発ビルドで負荷テスト開始時）に初めて生成する。3D→2D 切替時の `ExitMainMode()` でも敷地・キャラ・RenderTexture・カメラ・光を破棄する。
+    - 開発ビルド限定機能（`SetCount`・`SetSite`・負荷テスト FPS 帯・出入り記録・`[Crowd3D]` ログ・10 分負荷測定・デバッグメニュー等）に `Debug.isDebugBuild` ガードを配置し、通常ビルドでは一切出ないことを確認。
+    - `SaveOriginalRenderSettings` / `RestoreOriginalRenderSettings` で環境光と影設定（`shadowDistance`・`shadowCascades`・`shadowResolution`）の元値を保存し、試合・会議室・クラブ選択・バックグラウンド（`OnApplicationPause`）など 3D メイン画面を描いていない間は `SuspendMain3DRender` でカメラ・光を停止して影・環境光設定を元に戻し、メイン画面に戻ったら `ResumeMain3DRender` で即座に復帰（`DrawWorld` 復帰フレームで即時レンダリング）するように実装。
+  - **手順 2（MENU に「表示の設定」を追加）**：
+    - `ClubDialogView.cs` の `DrawMenu` 右カラム（音量の下、`x=1192..1632, y=398..688`、左側の施設ボタンと隙間 44px・下余白 132px で重なりなし）に「表示の設定」を追加し、`GameRunner.SetMainView3D`（`ToggleMainView3D` と共通化）・`Main3DHook`（`GetMainDistance`/`SetMainDistance`/`GetMainAngle`/`SetMainAngle`）と接続：
+      - メイン画面：`2D` ／ `3D`（現在側を明るく表示、`Main3DHook.CreateCrowd == null` なら 3D ボタン無効）。`PlayerPrefs` `main_view_3d` に保存。
+      - カメラの距離：`近い（70）` ／ `ふつう（100）` ／ `遠い（140）`。`PlayerPrefs` `main3d_distance` に保存。ピンチで変えた中間値（差 0.5 以上）のときはどのボタンも明るくしない。
+      - カメラの角度：`低め（25）` ／ `ふつう（35）` ／ `高め（45）`。`PlayerPrefs` `main3d_angle`（既定 35）に保存し、メイン画面専用 `_mainAngle` として負荷テストの `_tiltIdx` とは分離。
+      - 2D のときは距離・角度ボタンを薄く表示して押せないように制御。
+  - **手順 3（10 分の負荷測定・開発ビルド限定）**：
+    - `GameRunner.cs` のデバッグメニュー「3Dメイン画面」に `"10分の負荷を測る（開始／中止）"` を追加（3D メイン画面で開始、測定中は 2D でも中止可能）。
+    - `Main3DLoadTest.cs` に 600 秒測定（`ToggleBench10Min` / `TickBench10Min` / `FinishBench10Min` / `DrawDebugOverlay`）を実装。測定中は左上に「測定中 残り m:ss」（別画面中は一時停止表示）を小さく出し、試合・会議室・バックグラウンド等の時間は除いた時間へ分離（`OnApplicationPause` の実経過秒も除外時間へ加算）。
+    - 10 分完了後に平均 FPS・1% low・最遅フレーム ms・電池の残り（開始→終了と差分）・電池の状態（充電中か）・除いた時間・端末名（`SystemInfo.deviceModel`）を画面中央のパネルに表示（タップで閉じる）し、`Application.persistentDataPath/load10min_log.txt` へ 1 行追記（日本語フォントに `JapaneseFont.Resolve()` を適用）。
+    - `GameRunner.DrawGameGui()` の最前面で `if (Debug.isDebugBuild) Main3DHook.DrawDebugOverlay?.Invoke();` を呼び、全画面で経過・結果パネルを描画。
+  - **手順 4・5（確認・検証）**：
+    - 名前の衝突なし、編集した 4 つの C# ファイル（`Main3DLoadTest.cs`・`Main3DHook.cs`・`GameRunner.cs`・`ClubDialogView.cs`）すべて BOM なしを維持。
+    - MENU 右カラムの座標と余白を数値検証（重なり 0）。
+    - **エディタ Play モードでの目視確認（①〜⑥）**：未実施（Play モードおよび開発ビルド／通常ビルド実機での確認をお願いします）。
+- Unity Console のエラー：0 件（`Unity_RunCommand` で `AssetDatabase.Refresh()` 実行後、`Unity_ReadConsole` でエラー 0 件・既存の Unity AI Assistant の Account API 警告 1 件のみを確認）
+- CHANGES_NEXT.md：`- MENU に表示の設定（メイン画面の2D/3D、カメラの距離と角度）を追加し、3Dのメイン画面を通常のビルドでも使えるように追加`
+- コミット：`T-025 3Dのメイン画面を通常のビルドでも使えるようにし、MENU に表示の設定（2D/3D・カメラの距離・角度）と、10分の負荷の測定を足す`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`ai/assets/T-018/build_lv2.py`）がありますが、本コミットには含めていません。
+
+---
+
 ## 2026-12-22 T-024 デバッグメニューを整理する（見出しを押して開く形・はみ出したらスクロール・3D の項目を分けて古い項目を消す）（作業役）
 - 変えたファイル：`Assets/Scripts/UI/DebugMenuView.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

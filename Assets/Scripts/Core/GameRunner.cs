@@ -299,6 +299,7 @@ namespace SoccerClub.Core
                 _mainScreen = new MainScreenView();
             _mainScreen.Load();
             _dialogs.Load();
+            _dialogs.OnSetMainView3D = use3d => SetMainView3D(use3d);
             _worldUiReady = true;
         }
 
@@ -815,6 +816,12 @@ namespace SoccerClub.Core
 
         // 版 2.10：OnGUI はタイトル画面（GameRunner.Title.cs）が受け、ゲームの画面はここで描く。
         void DrawGameGui()
+        {
+            DrawGameGuiCore();
+            if (Debug.isDebugBuild) Main3DHook.DrawDebugOverlay?.Invoke();
+        }
+
+        void DrawGameGuiCore()
         {
             if (_bootError != null)
             {
@@ -1810,11 +1817,12 @@ namespace SoccerClub.Core
                 _debugMenu.Add("季節", seasons[i].Title, seasonal, () => DebugOpenSeasonal(id));
             }
 
-            // 3D メイン画面：ふだんのメイン画面の 3D 切替・施設レベル・出入り記録。
+            // 3D メイン画面：ふだんのメイン画面の 3D 切替・施設レベル・出入り記録・10 分負荷測定。
             var main3d = new Color(0.18f, 0.56f, 0.54f, 1f);
             _debugMenu.Add("3Dメイン画面", "メイン画面 2D⇔3D を切替", main3d, ToggleMainView3D);
             _debugMenu.Add("3Dメイン画面", "3D：施設のレベルを切替（1→10→25→81→1）", main3d, DebugCycleFacilityLevels);
             _debugMenu.Add("3Dメイン画面", "3Dキャラの出入りの記録を表示", main3d, () => Main3DHook.RunSite(18));
+            _debugMenu.Add("3Dメイン画面", "10分の負荷を測る（開始／中止）", main3d, DebugToggleBench10Min);
 
             // 3D キャラの負荷テスト：メイン画面に 3D キャラを歩かせて FPS を出す（Main3DLoadTest）。
             var load3d = new Color(0.20f, 0.48f, 0.58f, 1f);
@@ -1831,8 +1839,14 @@ namespace SoccerClub.Core
 
         bool ToggleMainView3D()
         {
-            if (Session == null || Main3DHook.CreateCrowd == null) return false;
-            bool next3d = !Main3DHook.UseMain3D;
+            return SetMainView3D(!Main3DHook.UseMain3D);
+        }
+
+        bool SetMainView3D(bool next3d)
+        {
+            if (Session == null) return false;
+            if (next3d && Main3DHook.CreateCrowd == null) return false;
+            if (Main3DHook.UseMain3D == next3d) return true;
             PlayerPrefs.SetInt(MainView3DPrefKey, next3d ? 1 : 0);
             PlayerPrefs.Save();
             ClearBubbleFocus();
@@ -1842,6 +1856,20 @@ namespace SoccerClub.Core
             _companionRefresh = 0f;
             TickCrowd(0f);
             _status = next3d ? "メイン画面を 3D に切り替えました。" : "メイン画面を 2D に戻しました。";
+            return true;
+        }
+
+        bool DebugToggleBench10Min()
+        {
+            if (!Debug.isDebugBuild || Main3DHook.ToggleBench10Min == null) return false;
+            bool running = Main3DHook.IsBench10MinRunning != null && Main3DHook.IsBench10MinRunning();
+            if (!running && !Main3DHook.UseMain3D)
+            {
+                _status = "3Dメイン画面に切り替えてから測定を開始してください。";
+                return false;
+            }
+            bool started = Main3DHook.ToggleBench10Min();
+            _status = started ? "10分の負荷測定を開始しました。" : "10分の負荷測定を中止しました。";
             return true;
         }
 
