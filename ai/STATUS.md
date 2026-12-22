@@ -14,6 +14,40 @@
 
 ---
 
+## 2026-12-22 T-023 3Dのメイン画面：施設ごとに段階1〜3を切り替え、建物をタップしたらダイアログを開く（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（`Crowd3D.cs`・FBX は変更なし）
+- したこと：
+  - **手順 1（施設ごとの段階 1〜3 切替・メイン画面モード専用）**：
+    - `Main3DLoadTest.cs` に `LoadMainSites`・`ApplyFacilityStages`・`SyncMainFacilityStages` を追加。3D 負荷テスト（`LoadSiteCore`）は従来どおり敷地全体のまま残し、メイン画面モードでは `site_lv1`・`site_lv2`・`site_lv3` の 3 つを同じ位置 `(0,0,0)`・同じ大きさ（`site_lv1` から算出した倍率で統一）で `_site` 配下に読み込み、道・広場・木は `site_lv1` のみ表示、4 施設はそれぞれの段階の部品だけを表示し他段階は `SetActive(false)` で非表示化。
+    - 段階のしきい値：スタジアム（`FacilityKind.Stadium`）＝Lv1〜20 段階 1 / 21〜80 段階 2 / 81〜 段階 3、練習場（`TrainingGround`）・トレーニング室（`TrainingFacility`）・クラブハウス（`Clubhouse`）＝Lv1〜9 段階 1 / 10〜24 段階 2 / 25〜 段階 3。
+    - `Main3DHook.SyncMainFacilities` を追加し、`GameRunner.DrawGameGui` でメイン画面を描くたびに（および `SyncMainScreen` でも）施設の Lv を確認し、段階が変わった施設だけ部品を入れ替えるように実装。
+    - `FixTextures`・`FixMaterials`・`ApplyToon`（`GetComponentsInChildren<Renderer>(true)`）・`ApplySiteExpand`（施設×段階ごとの中心を `_siteStageGroupCenters` に保持して非表示部品も含めて ×1.5 展開）を 3 敷地すべてに適用。クラブハウス正面の扉座標（`_clubhouseDoorByStage`）も段階 1〜3 ごとに保持し、`ClubhouseEntranceBlender()` が現在表示中の段階の扉前を返すように変更（×1.5 での扉座標：段階 1 `(-18.25, 49.53)` / 段階 2 `(-19.04, 48.75)` / 段階 3 `(-19.00, 47.22)`）。
+    - **施設の段階組み合わせごとの三角形数**（道・広場 60 ＋ 木 3,158 ＝ 共通 3,218、＋地面 Quad 2 三角形）：
+      - 1-1-1-1（ス1・練1・ト1・ク1）：**7,858**（地面込 7,860）
+      - 1-2-2-2（ス1・練2・ト2・ク2）：**8,682**（地面込 8,684）
+      - 2-2-2-2（ス2・練2・ト2・ク2）：**8,658**（地面込 8,660）
+      - 3-1-1-1（ス3・練1・ト1・ク1）：**12,886**（地面込 12,888）
+      - 3-3-3-3（ス3・練3・ト3・ク3）：**17,616**（地面込 17,618）
+    - 全 3×3×3×3＝81 通りの組み合わせで ×1.0 / ×1.5 / ×2.0 すべて建物同士の重なり 0 件を数値検証で確認済み。
+  - **手順 2（3D 建物のタップ・押下ハイライト・ダイアログ起動）**：
+    - `Main3DHook.UpdateMainCamera` に `canTapBuilding` 引数を追加し、`Main3DHook.OnBuildingTapped`（`Action<FacilityKind>`）を新設。
+    - `TryGetBuildingScreenRect`・`HitMainBuilding` を追加：4 施設の現在表示中部品の `Bounds` 8 頂点を 3D カメラでメイン画面座標（1920×1080）の四角へ投影し、重なった場合はカメラに近い（`depth` が最小の）施設を選択。
+    - タップ（16 以下で離したとき・ピンチやスライドでないとき）がキャラ・吹き出し・拾えるアイコン・UI に当たらず、キャラ詳細・ダイアログ・関係イベント・デバッグメニューが開いていないとき（2D と同じ条件）に `OnBuildingTapped` を発火し、`GameRunner.OnMain3DBuildingTapped` から `OpenPlace(PlaceKind(kind))` でダイアログを開く。`PlaceKind` に `FacilityKind.TrainingFacility → ClubDialogView.Kind.Training`（トレーニング室→練習場のダイアログ）を追加。開いた同フレームの `ClosePlaceOnOutsideClick` で即閉じしないよう `_buildingOpenedFrame` ガードを追加。
+    - 押下ハイライト（`SetBuildingHighlight`）：押している間、その施設の表示中レンダラー各マテリアルスロットに `MaterialPropertyBlock` で `_Color` を 1.15 倍明るく適用し、離したとき・指が外れたとき・スライド/ピンチ開始時・キャンセル時に `SetPropertyBlock(null)` で復帰（共有マテリアルは汚さず、名前・グレードの札も出さない）。
+  - **確認用デバッグ項目（開発ビルド限定）**：
+    - `GameRunner.cs` のデバッグメニュー「3D負荷テスト」に `"3D：施設のレベルを切替（1→10→25→81→1）"` を追加（Lv1: 1-1-1-1 → Lv10: 1-2-2-2 → Lv25: 2-3-3-3 → Lv81: 3-3-3-3 → Lv1）。
+  - **手順 3・4（確認・検証）**：
+    - 名前の衝突なし、編集した C# 3 ファイル（`Main3DLoadTest.cs`・`Main3DHook.cs`・`GameRunner.cs`）の BOM 変更なし（いずれも BOM なし）を確認。
+    - Unity エディタ上で `AssetDatabase.Refresh()` による再コンパイル成功＋Console エラー 0 件を確認。また Roslyn `csc.dll` でも `SoccerClub`・`Assembly-CSharp` 両アセンブリのビルド（エラー 0 件・警告 0 件）を確認済み。
+    - **エディタ Play モードでの目視確認（①〜⑤）**：未実施（Play モードの実操作・端末での目視確認をお願いします。②×1.5 での重なり無しと段階しきい値は全 81 通り数値検証済み）。
+- Unity Console のエラー：0 件（`Unity_RunCommand` で `AssetDatabase.Refresh()` 実行後、`Unity_ReadConsole` でエラー 0 件・既存の Unity AI Assistant の Account API 警告のみを確認。あわせて Unity 6000.3.26f1 付属 Roslyn `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリのエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 3Dのメイン画面で、施設ごとのレベルに合わせて建物を3段階で出し、建物をタップしてダイアログを開けるように追加`
+- コミット：`T-023 3Dのメイン画面：施設ごとに段階1〜3を切り替え、建物をタップしたらダイアログを開く`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`ai/assets/T-018/build_lv2.py`）がありますが、本コミットには含めていません。
+
+---
+
 ## 2026-12-22 T-022 3Dのメイン画面：画面の中でキャラが消える原因を端末で見つけられるようにし、扉で消える見せ方と、向かい合ったときに譲る動きを足す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Crowd3D.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

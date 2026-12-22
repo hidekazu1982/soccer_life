@@ -158,14 +158,28 @@ namespace SoccerLife.Characters
         sealed class SitePart
         {
             public Transform Tr;
+            public Renderer[] Renderers;
             public Vector3 OrigPos;
             public Vector3 OrigScale;
             public Vector2 OrigBlender;
             public SitePartKind Kind;
+            public int Stage;
         }
         readonly List<SitePart> _siteParts = new List<SitePart>();
-        readonly Dictionary<SitePartKind, Vector2> _siteGroupCenters = new Dictionary<SitePartKind, Vector2>();
+        readonly Dictionary<int, Vector2> _siteStageGroupCenters = new Dictionary<int, Vector2>();
+        readonly GameObject[] _mainSiteRoots = new GameObject[3];
+        readonly Vector2[] _clubhouseDoorByStage =
+        {
+            new Vector2(-6f, 26f),
+            new Vector2(-6f, 26f),
+            new Vector2(-6f, 26f),
+        };
+        readonly int[] _facilityStages = { 1, 1, 1, 1 }; // 0:Stadium, 1:Clubhouse, 2:Training, 3:Practice
         Vector3 _groundOrigScale;
+        const float BuildingHighlightFactor = 1.15f;
+        SitePartKind? _pressedBuilding;
+        SitePartKind? _highlightedBuilding;
+        MaterialPropertyBlock _highlightBlock;
 
         static readonly int[] DecoCounts = { 0, 10, 20, 40 };
         int _decoIdx;
@@ -296,6 +310,7 @@ namespace SoccerLife.Characters
             Main3DHook.CreateCrowd = () => new Crowd3D(this);
             Main3DHook.CloseMain3D = ExitMainMode;
             Main3DHook.SetMainCastVisible = SetMainCastVisible;
+            Main3DHook.SyncMainFacilities = SyncMainFacilityStages;
             Main3DHook.UpdateMainCamera = UpdateMainCameraInput;
             Main3DHook.BlocksWorldTap = false;
         }
@@ -308,6 +323,7 @@ namespace SoccerLife.Characters
             Main3DHook.CreateCrowd = null;
             Main3DHook.CloseMain3D = null;
             Main3DHook.SetMainCastVisible = null;
+            Main3DHook.SyncMainFacilities = null;
             Main3DHook.UpdateMainCamera = null;
             Main3DHook.BlocksWorldTap = false;
             Main3DHook.UseMain3D = false;
@@ -540,12 +556,15 @@ namespace SoccerLife.Characters
             if (code == 14)
             {
                 if (_site == null) return false;
+                var keepHighlight = _highlightedBuilding;
+                SetBuildingHighlight(null);
                 _renderStyle = (_renderStyle + 1) % StyleNames.Length;
                 ApplyToon(_site, _toon, _renderStyle == 0);
                 foreach (var c in _newChars) if (c != null) ApplyToon(c, _toon);
                 foreach (var a in _mainActorList) if (a.Go != null) ApplyToon(a.Go, _toon);
                 ApplyClubColor();
                 ApplyLighting();
+                if (keepHighlight.HasValue) SetBuildingHighlight(keepHighlight);
                 return true;
             }
             if (code == 15)
@@ -681,6 +700,198 @@ namespace SoccerLife.Characters
                     + " unit=" + _unit.ToString("F2"));
             }
             return true;
+        }
+
+        /// <summary>
+        /// メイン画面モード専用：site_lv1〜3 をすべて同じ位置・同じ大きさ（site_lv1 基準）で読み込み、
+        /// 道・広場・木は site_lv1 のみ、4 施設はそれぞれの段階の部品だけを表示する。
+        /// </summary>
+        bool LoadMainSites(Club club)
+        {
+            var prefabs = new GameObject[3];
+            for (int s = 0; s < 3; s++)
+            {
+                prefabs[s] = Resources.Load<GameObject>("Load3D/site_lv" + (s + 1));
+                if (prefabs[s] == null)
+                {
+                    Debug.LogError("[Load3D] Resources/Load3D/site_lv" + (s + 1) + " がありません");
+                    if (s == 0) return false;
+                }
+            }
+
+            EnsureCamera();
+            DestroySite();
+
+            _site = new GameObject("site3d_main");
+            _site.transform.position = Vector3.zero;
+            _site.transform.rotation = Quaternion.identity;
+            _site.transform.localScale = Vector3.one;
+
+            for (int s = 0; s < 3; s++)
+            {
+                var src = prefabs[s] != null ? prefabs[s] : prefabs[0];
+                var inst = Instantiate(src, Vector3.zero, Quaternion.identity, _site.transform);
+                inst.name = "site3d_lv" + (s + 1);
+                foreach (var c in inst.GetComponentsInChildren<Camera>(true)) c.enabled = false;
+                foreach (var l in inst.GetComponentsInChildren<Light>(true)) l.enabled = false;
+                _mainSiteRoots[s] = inst;
+            }
+            _siteLv = 1;
+            SetLayer(_site);
+
+            // 大きさは site_lv1 で決めて、site_lv2・site_lv3 も同じ位置・同じ大きさにそろえる
+            _unit = 1f;
+            var b1 = BoundsOf(_mainSiteRoots[0]);
+            float raw1 = Mathf.Max(b1.size.x, b1.size.z);
+            float scale = raw1 > 0.01f ? _unit * SiteWidth / raw1 : 1f;
+            for (int s = 0; s < 3; s++)
+                _mainSiteRoots[s].transform.localScale *= scale;
+            b1 = BoundsOf(_mainSiteRoots[0]);
+
+            if (Mathf.Abs(b1.center.z) >= Mathf.Abs(b1.center.x)) _back = new Vector3(0f, 0f, Mathf.Sign(b1.center.z));
+            else _back = new Vector3(Mathf.Sign(b1.center.x), 0f, 0f);
+
+            FixTextures(_site);
+            FixMaterials(_site);
+            CacheSiteParts();
+            AddGround();
+            ApplyToon(_site, _toon, _renderStyle == 0);
+            _look = new Vector2(20f, -14f);
+            _lookFar = new Vector2(8f, 40f);
+            _appliedExpand = 1f;
+            ApplySiteExpand();
+            RebuildDecos();
+            ApplyFacilityStages(club, true);
+
+            foreach (var a in _mainActorList)
+            {
+                if (a.Go == null) continue;
+                ApplyActorScale(a);
+                ApplyToon(a.Go, _toon);
+            }
+            ApplyClubColor();
+            RecordCrowdEvent("rebuild_site", "-", "メイン敷地(lv1-3)", false, "敷地作り直し", Vector3.zero, 0f, 0f);
+
+            _light.intensity = 0.85f;
+            if (!_ambientSaved)
+            {
+                _ambientSaved = true;
+                _ambientMode = RenderSettings.ambientMode;
+                _ambientColor = RenderSettings.ambientLight;
+            }
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            ApplyLighting();
+            _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * 1.4f).normalized);
+
+            PlaceSiteCamera();
+            return true;
+        }
+
+        static int FacilitySlot(SitePartKind kind)
+        {
+            switch (kind)
+            {
+                case SitePartKind.Stadium: return 0;
+                case SitePartKind.Clubhouse: return 1;
+                case SitePartKind.Training: return 2;
+                case SitePartKind.Practice: return 3;
+                default: return -1;
+            }
+        }
+
+        static int StageGroupKey(SitePartKind kind, int stage) => (int)kind * 4 + stage;
+
+        static int StageForStadiumLevel(int lv) => lv >= 81 ? 3 : lv >= 21 ? 2 : 1;
+
+        static int StageForGrowthLevel(int lv) => lv >= 25 ? 3 : lv >= 10 ? 2 : 1;
+
+        static int StageForFacility(Club club, SitePartKind kind)
+        {
+            if (club == null || club.Facilities == null) return 1;
+            switch (kind)
+            {
+                case SitePartKind.Stadium: return StageForStadiumLevel(club.Facilities.Get(FacilityKind.Stadium).Level);
+                case SitePartKind.Clubhouse: return StageForGrowthLevel(club.Facilities.Get(FacilityKind.Clubhouse).Level);
+                case SitePartKind.Training: return StageForGrowthLevel(club.Facilities.Get(FacilityKind.TrainingFacility).Level);
+                case SitePartKind.Practice: return StageForGrowthLevel(club.Facilities.Get(FacilityKind.TrainingGround).Level);
+                default: return 1;
+            }
+        }
+
+        static FacilityKind SitePartToFacilityKind(SitePartKind kind)
+        {
+            switch (kind)
+            {
+                case SitePartKind.Stadium: return FacilityKind.Stadium;
+                case SitePartKind.Practice: return FacilityKind.TrainingGround;
+                case SitePartKind.Training: return FacilityKind.TrainingFacility;
+                default: return FacilityKind.Clubhouse;
+            }
+        }
+
+        void SyncMainFacilityStages(Club club)
+        {
+            if (!_mainMode) return;
+            if (_site == null || _mainSiteRoots[0] == null)
+            {
+                LoadMainSites(club);
+                return;
+            }
+            ApplyFacilityStages(club, false);
+        }
+
+        /// <summary>メイン画面モード：4 施設の Lv に合わせて各施設の表示段階だけを切り替える。</summary>
+        void ApplyFacilityStages(Club club, bool force)
+        {
+            if (_site == null || _mainSiteRoots[0] == null) return;
+            int sStadium = StageForFacility(club, SitePartKind.Stadium);
+            int sClubhouse = StageForFacility(club, SitePartKind.Clubhouse);
+            int sTraining = StageForFacility(club, SitePartKind.Training);
+            int sPractice = StageForFacility(club, SitePartKind.Practice);
+
+            if (!force
+                && _facilityStages[0] == sStadium
+                && _facilityStages[1] == sClubhouse
+                && _facilityStages[2] == sTraining
+                && _facilityStages[3] == sPractice)
+                return;
+
+            var keepHighlight = _highlightedBuilding;
+            if (keepHighlight.HasValue) SetBuildingHighlight(null);
+
+            _facilityStages[0] = sStadium;
+            _facilityStages[1] = sClubhouse;
+            _facilityStages[2] = sTraining;
+            _facilityStages[3] = sPractice;
+
+            for (int i = 0; i < _siteParts.Count; i++)
+            {
+                var p = _siteParts[i];
+                if (p.Tr == null) continue;
+                int slot = FacilitySlot(p.Kind);
+                bool active = slot < 0 ? p.Stage == 1 : p.Stage == _facilityStages[slot];
+                if (p.Tr.gameObject.activeSelf != active)
+                    p.Tr.gameObject.SetActive(active);
+            }
+            _siteTris = ActiveSiteTriangles();
+
+            if (keepHighlight.HasValue) SetBuildingHighlight(keepHighlight);
+        }
+
+        long ActiveSiteTriangles()
+        {
+            if (_site == null) return 0;
+            long n = 0;
+            foreach (var r in _site.GetComponentsInChildren<Renderer>(false))
+            {
+                if (!r.enabled) continue;
+                Mesh m = null;
+                if (r is SkinnedMeshRenderer s) m = s.sharedMesh;
+                else { var mf = r.GetComponent<MeshFilter>(); if (mf != null) m = mf.sharedMesh; }
+                if (m == null) continue;
+                for (int i = 0; i < m.subMeshCount; i++) n += (long)m.GetIndexCount(i) / 3;
+            }
+            return n;
         }
 
         void PlaceSiteCamera()
@@ -1010,14 +1221,57 @@ namespace SoccerLife.Characters
         void CacheSiteParts()
         {
             _siteParts.Clear();
-            _siteGroupCenters.Clear();
+            _siteStageGroupCenters.Clear();
             if (_site == null) return;
             var right = Vector3.Cross(Vector3.up, _back);
-            var groupBounds = new Dictionary<SitePartKind, Bounds>();
-            for (int i = 0; i < _site.transform.childCount; i++)
+            var groupBounds = new Dictionary<int, Bounds>();
+            bool multiStage = _mainSiteRoots[0] != null;
+
+            if (multiStage)
             {
-                var t = _site.transform.GetChild(i);
-                if (t.GetComponentInChildren<Renderer>(true) == null) continue;
+                for (int s = 0; s < 3; s++)
+                {
+                    if (_mainSiteRoots[s] != null)
+                        CacheSitePartsRoot(_mainSiteRoots[s].transform, s + 1, right, groupBounds);
+                }
+            }
+            else
+            {
+                CacheSitePartsRoot(_site.transform, Mathf.Clamp(_siteLv, 1, 3), right, groupBounds);
+            }
+
+            foreach (var kv in groupBounds)
+            {
+                var c = kv.Value.center;
+                _siteStageGroupCenters[kv.Key] = new Vector2(Vector3.Dot(c, right) / _unit, Vector3.Dot(c, _back) / _unit);
+            }
+
+            for (int stage = 1; stage <= 3; stage++)
+            {
+                if (groupBounds.TryGetValue(StageGroupKey(SitePartKind.Clubhouse, stage), out var chb))
+                {
+                    float cbx = Vector3.Dot(chb.center, right) / _unit;
+                    float cby = Vector3.Dot(chb.center, _back) / _unit;
+                    float halfBy = (Mathf.Abs(chb.extents.x * _back.x)
+                        + Mathf.Abs(chb.extents.y * _back.y)
+                        + Mathf.Abs(chb.extents.z * _back.z)) / _unit;
+                    _clubhouseDoorByStage[stage - 1] = new Vector2(cbx, cby - halfBy);
+                }
+                else
+                {
+                    _clubhouseDoorByStage[stage - 1] = new Vector2(-6f, 26f);
+                }
+            }
+            _clubhouseDoorOrigBlender = _clubhouseDoorByStage[Mathf.Clamp(_siteLv, 1, 3) - 1];
+        }
+
+        void CacheSitePartsRoot(Transform root, int stage, Vector3 right, Dictionary<int, Bounds> groupBounds)
+        {
+            for (int i = 0; i < root.childCount; i++)
+            {
+                var t = root.GetChild(i);
+                var rs = t.GetComponentsInChildren<Renderer>(true);
+                if (rs.Length == 0) continue;
                 var wp = t.position;
                 float bx = Vector3.Dot(wp, right) / _unit;
                 float by = Vector3.Dot(wp, _back) / _unit;
@@ -1036,38 +1290,24 @@ namespace SoccerLife.Characters
                 _siteParts.Add(new SitePart
                 {
                     Tr = t,
+                    Renderers = rs,
                     OrigPos = wp,
                     OrigScale = t.localScale,
                     OrigBlender = new Vector2(bx, by),
                     Kind = kind,
+                    Stage = stage,
                 });
 
-                if (kind == SitePartKind.Stadium || kind == SitePartKind.Clubhouse
-                    || kind == SitePartKind.Training || kind == SitePartKind.Practice)
+                if (FacilitySlot(kind) >= 0)
                 {
-                    var r = t.GetComponentInChildren<Renderer>(true);
-                    var rb = r != null ? r.bounds : new Bounds(wp, Vector3.zero);
-                    if (groupBounds.TryGetValue(kind, out var gb)) { gb.Encapsulate(rb); groupBounds[kind] = gb; }
-                    else groupBounds[kind] = rb;
+                    int key = StageGroupKey(kind, stage);
+                    for (int k = 0; k < rs.Length; k++)
+                    {
+                        var rb = rs[k].bounds;
+                        if (groupBounds.TryGetValue(key, out var gb)) { gb.Encapsulate(rb); groupBounds[key] = gb; }
+                        else groupBounds[key] = rb;
+                    }
                 }
-            }
-            foreach (var kv in groupBounds)
-            {
-                var c = kv.Value.center;
-                _siteGroupCenters[kv.Key] = new Vector2(Vector3.Dot(c, right) / _unit, Vector3.Dot(c, _back) / _unit);
-            }
-            if (groupBounds.TryGetValue(SitePartKind.Clubhouse, out var chb))
-            {
-                float cbx = Vector3.Dot(chb.center, right) / _unit;
-                float cby = Vector3.Dot(chb.center, _back) / _unit;
-                float halfBy = (Mathf.Abs(chb.extents.x * _back.x)
-                    + Mathf.Abs(chb.extents.y * _back.y)
-                    + Mathf.Abs(chb.extents.z * _back.z)) / _unit;
-                _clubhouseDoorOrigBlender = new Vector2(cbx, cby - halfBy);
-            }
-            else
-            {
-                _clubhouseDoorOrigBlender = new Vector2(-6f, 26f);
             }
         }
 
@@ -1101,7 +1341,8 @@ namespace SoccerLife.Characters
                 }
                 else
                 {
-                    var anchor = _siteGroupCenters.TryGetValue(p.Kind, out var gc) ? gc : p.OrigBlender;
+                    int key = StageGroupKey(p.Kind, p.Stage);
+                    var anchor = _siteStageGroupCenters.TryGetValue(key, out var gc) ? gc : p.OrigBlender;
                     var d = (anchor - ExpandCenter) * (s - 1f);
                     p.Tr.position = p.OrigPos + right * (d.x * _unit) + _back * (d.y * _unit);
                     p.Tr.localScale = p.OrigScale;
@@ -1291,9 +1532,12 @@ namespace SoccerLife.Characters
 
         void DestroySite()
         {
+            ClearBuildingPress();
             DestroyDecos();
             _siteParts.Clear();
-            _siteGroupCenters.Clear();
+            _siteStageGroupCenters.Clear();
+            for (int s = 0; s < _mainSiteRoots.Length; s++) _mainSiteRoots[s] = null;
+            for (int i = 0; i < _facilityStages.Length; i++) _facilityStages[i] = 1;
             _expandIdx = DefaultExpandIdx;
             _appliedExpand = 1f;
             _decoIdx = 0;
@@ -1702,17 +1946,168 @@ namespace SoccerLife.Characters
             PlayerPrefs.Save();
         }
 
+        void ClearBuildingPress()
+        {
+            _pressedBuilding = null;
+            SetBuildingHighlight(null);
+        }
+
+        void SetBuildingHighlight(SitePartKind? kind)
+        {
+            if (_highlightedBuilding == kind) return;
+
+            if (_highlightedBuilding.HasValue)
+            {
+                var prev = _highlightedBuilding.Value;
+                for (int i = 0; i < _siteParts.Count; i++)
+                {
+                    var p = _siteParts[i];
+                    if (p.Kind != prev || p.Renderers == null) continue;
+                    for (int k = 0; k < p.Renderers.Length; k++)
+                    {
+                        var r = p.Renderers[k];
+                        if (r == null) continue;
+                        var mats = r.sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++) r.SetPropertyBlock(null, m);
+                        r.SetPropertyBlock(null);
+                    }
+                }
+            }
+
+            _highlightedBuilding = kind;
+
+            if (kind.HasValue)
+            {
+                if (_highlightBlock == null) _highlightBlock = new MaterialPropertyBlock();
+                var next = kind.Value;
+                int slot = FacilitySlot(next);
+                int activeStage = _mainSiteRoots[0] != null && slot >= 0 ? _facilityStages[slot] : Mathf.Clamp(_siteLv, 1, 3);
+                for (int i = 0; i < _siteParts.Count; i++)
+                {
+                    var p = _siteParts[i];
+                    if (p.Kind != next || p.Stage != activeStage || p.Tr == null || !p.Tr.gameObject.activeInHierarchy || p.Renderers == null) continue;
+                    for (int k = 0; k < p.Renderers.Length; k++)
+                    {
+                        var r = p.Renderers[k];
+                        if (r == null) continue;
+                        var mats = r.sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            var mat = mats[m];
+                            if (mat == null || !mat.HasProperty("_Color")) continue;
+                            Color c = mat.color;
+                            var bright = new Color(c.r * BuildingHighlightFactor, c.g * BuildingHighlightFactor, c.b * BuildingHighlightFactor, c.a);
+                            _highlightBlock.Clear();
+                            _highlightBlock.SetColor("_Color", bright);
+                            r.SetPropertyBlock(_highlightBlock, m);
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>指定施設の現在表示中部品のまとまりの Bounds を 3D カメラでメイン画面座標（1920×1080）の四角に写す。</summary>
+        bool TryGetBuildingScreenRect(SitePartKind kind, out Rect rect, out float depth)
+        {
+            rect = default;
+            depth = float.PositiveInfinity;
+            if (_cam == null || _site == null) return false;
+            int slot = FacilitySlot(kind);
+            if (slot < 0) return false;
+            int activeStage = _mainSiteRoots[0] != null ? _facilityStages[slot] : Mathf.Clamp(_siteLv, 1, 3);
+
+            bool hasBounds = false;
+            Bounds bounds = default;
+            for (int i = 0; i < _siteParts.Count; i++)
+            {
+                var p = _siteParts[i];
+                if (p.Kind != kind || p.Stage != activeStage || p.Tr == null || !p.Tr.gameObject.activeInHierarchy || p.Renderers == null) continue;
+                for (int k = 0; k < p.Renderers.Length; k++)
+                {
+                    var r = p.Renderers[k];
+                    if (r == null || !r.enabled) continue;
+                    if (!hasBounds) { bounds = r.bounds; hasBounds = true; }
+                    else bounds.Encapsulate(r.bounds);
+                }
+            }
+            if (!hasBounds) return false;
+
+            Vector3 min = bounds.min;
+            Vector3 max = bounds.max;
+            float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+            float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
+            float minZ = float.PositiveInfinity;
+            int visibleCorners = 0;
+            for (int ix = 0; ix < 2; ix++)
+            {
+                float x = ix == 0 ? min.x : max.x;
+                for (int iy = 0; iy < 2; iy++)
+                {
+                    float y = iy == 0 ? min.y : max.y;
+                    for (int iz = 0; iz < 2; iz++)
+                    {
+                        float z = iz == 0 ? min.z : max.z;
+                        Vector3 vp = _cam.WorldToViewportPoint(new Vector3(x, y, z));
+                        if (vp.z <= 0f) continue;
+                        visibleCorners++;
+                        float sx = vp.x * 1920f;
+                        float sy = (1f - vp.y) * 1080f;
+                        if (sx < minX) minX = sx;
+                        if (sx > maxX) maxX = sx;
+                        if (sy < minY) minY = sy;
+                        if (sy > maxY) maxY = sy;
+                        if (vp.z < minZ) minZ = vp.z;
+                    }
+                }
+            }
+            if (visibleCorners == 0 || maxX <= minX || maxY <= minY) return false;
+            rect = new Rect(minX, minY, maxX - minX, maxY - minY);
+            Vector3 vpCenter = _cam.WorldToViewportPoint(bounds.center);
+            depth = vpCenter.z > 0f ? vpCenter.z : minZ;
+            return true;
+        }
+
+        static readonly SitePartKind[] BuildingKinds =
+        {
+            SitePartKind.Stadium,
+            SitePartKind.Clubhouse,
+            SitePartKind.Training,
+            SitePartKind.Practice,
+        };
+
+        bool HitMainBuilding(Vector2 world1920, out SitePartKind hitKind)
+        {
+            hitKind = SitePartKind.Stadium;
+            if (_cam == null || !_mainMode || _site == null) return false;
+            bool found = false;
+            float bestDepth = float.PositiveInfinity;
+            for (int i = 0; i < BuildingKinds.Length; i++)
+            {
+                var k = BuildingKinds[i];
+                if (!TryGetBuildingScreenRect(k, out var rect, out var depth)) continue;
+                if (!rect.Contains(world1920)) continue;
+                if (depth < bestDepth)
+                {
+                    bestDepth = depth;
+                    hitKind = k;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
         void ResetMainCameraGesture()
         {
             _mainPinching = false;
             _mainPinchCooldown = false;
             _mainPointerActive = false;
             _mainSliding = false;
+            ClearBuildingPress();
             Main3DHook.BlocksWorldTap = false;
             if (_mainDistanceDirty) SaveMainDistance();
         }
 
-        void UpdateMainCameraInput(bool canControl, bool uiBlocked, Vector2 world1920)
+        void UpdateMainCameraInput(bool canControl, bool uiBlocked, bool canTapBuilding, Vector2 world1920)
         {
             bool suppressTap = false;
             if (!_mainMode || _site == null || !canControl)
@@ -1743,6 +2138,7 @@ namespace SoccerLife.Characters
                 _mainPinchCooldown = true;
                 _mainPointerActive = false;
                 _mainSliding = false;
+                ClearBuildingPress();
                 Main3DHook.BlocksWorldTap = true;
                 return;
             }
@@ -1756,6 +2152,7 @@ namespace SoccerLife.Characters
             // ピンチ直後は全ての指が離れるまでスライド・タップとして扱わない
             if (_mainPinchCooldown)
             {
+                ClearBuildingPress();
                 if (Input.touchCount > 0 || Input.GetMouseButton(0) || Input.GetMouseButtonUp(0))
                 {
                     Main3DHook.BlocksWorldTap = true;
@@ -1778,7 +2175,7 @@ namespace SoccerLife.Characters
                 }
             }
 
-            // 3. 1本指スライド：UI 外で押し始め、16（メイン画面座標）より大きく動いたら注視点を動かす
+            // 3. 1本指スライド＆建物タップ：UI 外で押し始め、16 より大きく動いたらスライド、16 以下で離したらタップ
             bool hasTouch = Input.touchCount == 1;
             bool down = hasTouch ? Input.GetTouch(0).phase == TouchPhase.Began : Input.GetMouseButtonDown(0);
             bool up = hasTouch
@@ -1793,6 +2190,15 @@ namespace SoccerLife.Characters
                 _mainPointerActive = !uiBlocked;
                 _mainDownWorld = world1920;
                 _mainLastScreen = screenPos;
+                if (!uiBlocked && canTapBuilding && HitMainBuilding(world1920, out var hitKind))
+                {
+                    _pressedBuilding = hitKind;
+                    SetBuildingHighlight(hitKind);
+                }
+                else
+                {
+                    ClearBuildingPress();
+                }
             }
             else if (_mainPointerActive && held)
             {
@@ -1800,6 +2206,7 @@ namespace SoccerLife.Characters
                 {
                     _mainSliding = true;
                     _mainLastScreen = screenPos;
+                    ClearBuildingPress();
                 }
                 if (_mainSliding)
                 {
@@ -1817,13 +2224,37 @@ namespace SoccerLife.Characters
                     }
                     suppressTap = true;
                 }
+                else if (_pressedBuilding.HasValue)
+                {
+                    if (!canTapBuilding)
+                    {
+                        ClearBuildingPress();
+                    }
+                    else
+                    {
+                        bool stillOver = TryGetBuildingScreenRect(_pressedBuilding.Value, out var rect, out _) && rect.Contains(world1920);
+                        SetBuildingHighlight(stillOver ? _pressedBuilding : null);
+                    }
+                }
             }
 
             if (up)
             {
+                bool canceled = hasTouch && Input.GetTouch(0).phase == TouchPhase.Canceled;
+                SitePartKind? tappedBuilding = null;
+                if (!canceled && !_mainSliding && _pressedBuilding.HasValue && canTapBuilding)
+                {
+                    if (HitMainBuilding(world1920, out var upKind))
+                        tappedBuilding = upKind;
+                    else if (TryGetBuildingScreenRect(_pressedBuilding.Value, out var rect, out _) && rect.Contains(world1920))
+                        tappedBuilding = _pressedBuilding.Value;
+                }
+                ClearBuildingPress();
                 if (_mainSliding) suppressTap = true;
                 _mainPointerActive = false;
                 _mainSliding = false;
+                if (tappedBuilding.HasValue)
+                    Main3DHook.OnBuildingTapped?.Invoke(SitePartToFacilityKind(tappedBuilding.Value));
             }
 
             Main3DHook.BlocksWorldTap = suppressTap;
@@ -1914,14 +2345,6 @@ namespace SoccerLife.Characters
             return h;
         }
 
-        static int SiteLevelForStadium(Club club)
-        {
-            int lv = club != null ? club.Facilities.Get(FacilityKind.Stadium).Level : 1;
-            if (lv >= 81) return 3;
-            if (lv >= 21) return 2;
-            return 1;
-        }
-
         Vector2 PosToBlender(Vector3 pos)
         {
             var right = Vector3.Cross(Vector3.up, _back);
@@ -1935,9 +2358,11 @@ namespace SoccerLife.Characters
 
         Vector2 ClubhouseEntranceBlender()
         {
-            Vector2 anchor = _siteGroupCenters.TryGetValue(SitePartKind.Clubhouse, out var gc) ? gc : _clubhouseDoorOrigBlender;
+            int stage = _mainMode && _mainSiteRoots[0] != null ? _facilityStages[1] : Mathf.Clamp(_siteLv, 1, 3);
+            Vector2 doorOrig = _mainMode && _mainSiteRoots[0] != null ? _clubhouseDoorByStage[stage - 1] : _clubhouseDoorOrigBlender;
+            Vector2 anchor = _siteStageGroupCenters.TryGetValue(StageGroupKey(SitePartKind.Clubhouse, stage), out var gc) ? gc : doorOrig;
             Vector2 shift = (anchor - ExpandCenter) * (SiteExpand - 1f);
-            return _clubhouseDoorOrigBlender + shift;
+            return doorOrig + shift;
         }
 
         /// <summary>選手は道の左端、スタッフ・フロントはクラブハウス正面の入口を返す。</summary>
@@ -2452,9 +2877,14 @@ namespace SoccerLife.Characters
         internal void SyncMainScreen(float deltaTime, Club club, List<GroundCrowd.PersonSnapshot> people, bool stageSquadDeparture = false, bool hideNonSquad = false)
         {
             if (!_mainMode) EnterMainMode();
-            int desiredLv = SiteLevelForStadium(club);
-            if (_site == null || _siteLv != desiredLv)
-                if (!LoadSiteCore(desiredLv, true)) return;
+            if (_site == null || _mainSiteRoots[0] == null)
+            {
+                if (!LoadMainSites(club)) return;
+            }
+            else
+            {
+                ApplyFacilityStages(club, false);
+            }
 
             if (!_clubColorManual && club != null)
             {

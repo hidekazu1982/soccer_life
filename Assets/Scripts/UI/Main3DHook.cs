@@ -1,3 +1,5 @@
+using SoccerClub.Data;
+
 namespace SoccerClub.UI
 {
     /// <summary>
@@ -38,8 +40,14 @@ namespace SoccerClub.UI
         /// <summary>メイン画面の 3D キャラ全体の表示・非表示を切り替える（閉鎖期間用）。</summary>
         public static System.Action<bool> SetMainCastVisible;
 
-        /// <summary>メイン画面の 3D カメラ操作（スライド・ピンチ・ホイール）を処理する。(canControl, uiBlocked, world1920)</summary>
-        public static System.Action<bool, bool, UnityEngine.Vector2> UpdateMainCamera;
+        /// <summary>メイン画面を描くたびに施設の Lv を確認し、段階が変わった施設だけ 3D の部品を入れ替える。</summary>
+        public static System.Action<Club> SyncMainFacilities;
+
+        /// <summary>メイン画面の 3D カメラ操作（スライド・ピンチ・ホイール）と建物のタップを処理する。(canControl, uiBlocked, canTapBuilding, world1920)</summary>
+        public static System.Action<bool, bool, bool, UnityEngine.Vector2> UpdateMainCamera;
+
+        /// <summary>3D のメイン画面で建物がタップされたときに、SoccerClub 側へ施設の種類を伝える。</summary>
+        public static System.Action<FacilityKind> OnBuildingTapped;
 
         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
         public static bool BlocksWorldTap;

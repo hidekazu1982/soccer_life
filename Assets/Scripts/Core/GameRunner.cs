@@ -195,6 +195,7 @@ namespace SoccerClub.Core
         bool _negotiationDetail;
         const float NegotiationAutoSeconds = 4f;
         int _storyStepFrame = -1;
+        int _buildingOpenedFrame = -1;
         readonly ClubDialogView _dialogs = new ClubDialogView();
         bool _suppressOwnerOpen;
         readonly ClubSelectView _clubSelect = new ClubSelectView();
@@ -263,6 +264,7 @@ namespace SoccerClub.Core
                 _font = JapaneseFont.Resolve();
                 _clubSelect.Load();
                 SetupDebugMenu();
+                Main3DHook.OnBuildingTapped = OnMain3DBuildingTapped;
                 _mainScreen = new MainScreenView();
                 _infoFrame = Resources.Load<Texture2D>("MainScreen/frame_00");
                 _nextDayButton = Resources.Load<Texture2D>("MainScreen/button_nextday");
@@ -308,6 +310,20 @@ namespace SoccerClub.Core
         void OnApplicationQuit()
         {
             TryAutoSave();
+        }
+
+        void OnDestroy()
+        {
+            if (Main3DHook.OnBuildingTapped == (Action<FacilityKind>)OnMain3DBuildingTapped)
+                Main3DHook.OnBuildingTapped = null;
+        }
+
+        void OnMain3DBuildingTapped(FacilityKind kind)
+        {
+            if (Session == null || CoveringScreen || _title.Active || _dialogs.IsOpen || MiniEventBlocksWorld || _debugMenu.IsOpen) return;
+            if (_crowd != null && _crowd.SelectedId != null) return;
+            _buildingOpenedFrame = UnityEngine.Time.frameCount;
+            OpenPlace(PlaceKind(kind));
         }
 
         void BeginGame(int clubIndex)
@@ -536,7 +552,12 @@ namespace SoccerClub.Core
                     var world3d = ScreenTo(MainViewMatrix(), Input.mousePosition);
                     var chrome3d = ScreenTo(UiFitMatrix(), Input.mousePosition);
                     bool uiBlocked3d = HitsMainChromeForCamera(chrome3d);
-                    Main3DHook.UpdateMainCamera?.Invoke(canControl3d, uiBlocked3d, world3d);
+                    bool canTapBuilding3d = canControl3d
+                        && !uiBlocked3d
+                        && !HitsSupportCallout(chrome3d)
+                        && (_crowd == null || _crowd.SelectedId == null)
+                        && (hideCast || _crowd == null || !_crowd.IsPointerBusy(world3d));
+                    Main3DHook.UpdateMainCamera?.Invoke(canControl3d, uiBlocked3d, canTapBuilding3d, world3d);
                 }
                 if (!CoveringScreen && !hideCast && !_title.Active)
                 {
@@ -1056,6 +1077,7 @@ namespace SoccerClub.Core
             string talking = _miniEvents.Active && !_miniEvents.Spotlight ? _miniEvents.SpeakerId : null;
             if (Main3DHook.UseMain3D)
             {
+                Main3DHook.SyncMainFacilities?.Invoke(club);
                 Main3DHook.SetMainCastVisible?.Invoke(!hideCast);
                 Main3DHook.DrawWorld?.Invoke();
                 if (_crowd != null && !hideCast)
@@ -1183,14 +1205,16 @@ namespace SoccerClub.Core
             switch (kind)
             {
                 case FacilityKind.Stadium: return ClubDialogView.Kind.Stadium;
-                case FacilityKind.TrainingGround: return ClubDialogView.Kind.Training;
+                case FacilityKind.TrainingGround:
+                case FacilityKind.TrainingFacility:
+                    return ClubDialogView.Kind.Training;
                 default: return ClubDialogView.Kind.Clubhouse;
             }
         }
 
         void ClosePlaceOnOutsideClick(bool wasOpen)
         {
-            if (!wasOpen || !_dialogs.IsOpen) return;
+            if (!wasOpen || !_dialogs.IsOpen || _buildingOpenedFrame == UnityEngine.Time.frameCount) return;
             var click = Event.current;
             if (click.type != EventType.MouseUp || click.button != 0) return;
             var ui = ScreenTo(UiFitMatrix(), Input.mousePosition);
@@ -1789,6 +1813,7 @@ namespace SoccerClub.Core
             // 3D キャラの負荷テスト：メイン画面に 3D キャラを歩かせて FPS を出す（Main3DLoadTest）。
             var load3d = new Color(0.20f, 0.48f, 0.58f, 1f);
             _debugMenu.Add("3D負荷テスト", "メイン画面 2D⇔3D を切替", load3d, ToggleMainView3D);
+            _debugMenu.Add("3D負荷テスト", "3D：施設のレベルを切替（1→10→25→81→1）", load3d, DebugCycleFacilityLevels);
             _debugMenu.Add("3D負荷テスト", "3Dキャラの出入りの記録を表示", load3d, () => Main3DHook.RunSite(18));
             // 0体・45体（敷地なし）は計測が済んだので外した（メニューが縦に長くなりすぎるため）
             // 3D の敷地（4施設、Blender 製）に 3D キャラ 45体を歩かせる。10体・25体は計測済みなので敷地に入れ替え
@@ -1819,6 +1844,30 @@ namespace SoccerClub.Core
             _companionRefresh = 0f;
             TickCrowd(0f);
             _status = next3d ? "メイン画面を 3D に切り替えました。" : "メイン画面を 2D に戻しました。";
+            return true;
+        }
+
+        static readonly int[] DebugFacilityLevels = { 1, 10, 25, 81 };
+
+        bool DebugCycleFacilityLevels()
+        {
+            if (!Debug.isDebugBuild || Session == null || Session.PlayerClub == null) return false;
+            var f = Session.PlayerClub.Facilities;
+            int cur = f.Stadium.Level;
+            int next = DebugFacilityLevels[0];
+            for (int i = 0; i < DebugFacilityLevels.Length; i++)
+            {
+                if (cur < DebugFacilityLevels[i]) { next = DebugFacilityLevels[i]; break; }
+            }
+            f.Stadium.Level = next;
+            f.TrainingGround.Level = next;
+            f.TrainingFacility.Level = next;
+            f.Clubhouse.Level = next;
+            if (Main3DHook.UseMain3D)
+                Main3DHook.SyncMainFacilities?.Invoke(Session.PlayerClub);
+            int stStage = next >= 81 ? 3 : next >= 21 ? 2 : 1;
+            int grStage = next >= 25 ? 3 : next >= 10 ? 2 : 1;
+            _status = "3D施設Lvを " + next + " に切替（スタジアム段階" + stStage + " / 他3施設段階" + grStage + "）";
             return true;
         }
 
