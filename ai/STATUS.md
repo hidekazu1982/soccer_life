@@ -14,6 +14,23 @@
 
 ---
 
+## 2026-12-22 T-016 3D負荷テストで敷地 ×1.5 を最初の値にし、キャラ同士がぶつからないようによける（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **手順 1（初期倍率を ×1.5 に変更）**：`DefaultExpandIdx = 1`（×1.5）を追加し、`_expandIdx` の初期値および `DestroySite()` 時のリセット先を `DefaultExpandIdx` に変更。デバッグメニューの切替順は ×1.5 → ×2 → ×1 → ×1.5 … となる。
+  - **手順 2（キャラ同士の回避・押し離し・スタック解除）**：新旧モデル共通で動く回避処理を `Main3DLoadTest.cs` に追加（名前の衝突なし）。
+    - 体の半径定数：`char2_m.fbx` の体幅実測（高さ 1 あたり体素体幅 0.48・頭髪込み 0.54）に基づき、`CharWidthRatio = 0.54f`・`CharGapRatio = 0.15f` を定義し、`CharRadius = _unit * CharScale * CharWidthRatio * (0.5f + CharGapRatio)` とした。
+    - 歩行ステアリング：行き先への向きに、半径の和の 2.5 倍以内（`AvoidRangeFactor = 2.5f`）にいる他キャラから離れる向きを近いほど強く加算。正面から来る相手（相手の歩く向きとの内積 `< -0.5`、かつ自分の前 60 度以内 `cos 60° = 0.5`）にはお互いに自分の右方向へよける力を加算。旋回速度は `AvoidTurnSpeed = 360f`（最大 360 度/秒）。
+    - 押し離しと歩行範囲クランプ：`ResolveOverlaps` で全組の距離を確認し、半径の和より近い組は重なった分だけ地面上で押し離す（`Wait` 中のキャラも `WaitPushFactor = 0.25f` の割合で少し動く）。押し離し後と移動後は `ClampToWalkArea` で L 字の歩行範囲（道＋広場）の内側へ必ず収める。初期配置・倍率変更時にも `ResolveOverlaps(4)` を適用。
+    - スタック解除：押し離し後の実移動量が期待移動量の 25% 未満の状態が `StuckSeconds = 1.5f` 秒続いたら行き先を選び直す。足振り `Phase` も実移動量に合わせて空回りを防止。
+  - **手順 4**：`CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **シミュレーション検証**：Lv3・×1.5・45 体・×6（目標最小距離 `minDist = 4.212`）で 60 秒（1,800 フレーム）のランダム歩行と正面衝突すれ違いを検証。45 体 60 秒間で最小ペア距離 `4.154`（体幅 `3.24` に対し十分なすき間あり、深いめり込み 0 件）、歩行範囲外への逸脱 0 回、目的地到着 176 回。正面対向テストでは最小ペア距離 `6.361` で両者が右へ約 4.0 単位よけて接触せずにすれ違い完了を確認済み（なお Unity エディタ Play モード目視は `Unity_RunCommand` 未接続のため未実施）。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件を確認。既存の Unity AI Assistant の Account API 警告 1 件のみ。ただし `Unity_RunCommand` 未接続のためエディタ上での再コンパイル・Play モード目視確認は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` で `Assembly-CSharp` をビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- メイン画面3Dのテストで、敷地を1.5倍にして、キャラ同士がぶつからないようによける動きを追加`
+- コミット：`T-016 3D負荷テストで敷地 ×1.5 を最初の値にし、キャラ同士がぶつからないようによける`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更・未追跡ファイル（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`ai/assets/T-018/`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-015 3D負荷テストの画面下の表示を2行にして、fps が切れずに見えるようにする（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

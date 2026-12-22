@@ -37,6 +37,8 @@ namespace SoccerLife.Characters
             public WalkRig Rig;     // 新しい 2 頭身キャラの骨（旧モデルのときは null）
             public float Phase;     // 歩きの周期（ラジアン）
             public float Amp;       // 歩きの大きさ（0＝止まっている、1＝歩いている）
+            public float Stuck;     // ほとんど進めなかった連続時間（秒）
+            public Vector3 LastPos; // 前フレームの位置
         }
 
         /// <summary>新しい 2 頭身キャラの骨。歩きはコードで骨を回して作る（アニメのファイルは使わない）。</summary>
@@ -56,6 +58,16 @@ namespace SoccerLife.Characters
 
         const float NewModelSpeed = 0.6f;   // 新しいキャラは歩く速さを 0.6 倍に（足の動きと合わせるため）
         const float Stride = 0.5f;          // 1 周期（2 歩）で進む距離（背の高さに対する割合）
+        // キャラ同士のぶつかり防止・よけの定数
+        const float CharWidthRatio = 0.54f;         // 背の高さ 1 あたりの体の幅（2頭身の体＋頭の実測）
+        const float CharGapRatio = 0.15f;           // 体の幅に対するすき間
+        const float AvoidRangeFactor = 2.5f;        // よけ始める距離（半径の和の 2.5 倍以内）
+        const float AvoidTurnSpeed = 360f;          // 向きを変える速さの上限（度/秒）
+        const float HeadOnDotLimit = -0.5f;         // 正面から来る判定（歩く向きの内積が -0.5 より小さい）
+        const float HeadOnCosHalfAngle = 0.5f;      // 正面 60 度以内（cos 60° = 0.5）
+        const float StuckSeconds = 1.5f;            // ほとんど進めない状態が続いたら行き先を選び直す秒数
+        const float WaitPushFactor = 0.25f;         // 立ち止まっている（Wait 中の）キャラが押されたときに動く割合
+        float CharRadius => _unit * CharScale * CharWidthRatio * (0.5f + CharGapRatio);
 
         readonly List<Walker> _walkers = new List<Walker>();
         readonly Queue<float> _frames = new Queue<float>();
@@ -136,8 +148,9 @@ namespace SoccerLife.Characters
 
         // 敷地の拡大倍率（×1 / ×1.5 / ×2）と飾りのダミー（0 / 10 / 20 / 40 個）
         static readonly float[] SiteExpands = { 1f, 1.5f, 2f };
+        const int DefaultExpandIdx = 1;                                 // 最初は ×1.5（切替は ×1.5 → ×2 → ×1 → ×1.5 …）
         static readonly Vector2 ExpandCenter = new Vector2(20f, -14f);   // 広場の中心（Blender 座標）
-        int _expandIdx;
+        int _expandIdx = DefaultExpandIdx;
         float _appliedExpand = 1f;
         float SiteExpand => _site != null ? SiteExpands[_expandIdx] : 1f;
         enum SitePartKind { WalkBoard, Tree, Stadium, Clubhouse, Training, Practice }
@@ -232,7 +245,7 @@ namespace SoccerLife.Characters
                 anim.Update(Random.Range(0f, 1f));   // 走りのタイミングをずらす
             }
             SetLayer(go);
-            _walkers.Add(new Walker { Go = go, Target = RandomPoint(pos), Wait = Random.Range(0f, 1.5f) });
+            _walkers.Add(new Walker { Go = go, Target = RandomPoint(pos), Wait = Random.Range(0f, 1.5f), LastPos = pos });
         }
 
         void Clear()
@@ -468,10 +481,15 @@ namespace SoccerLife.Characters
             foreach (var w in _walkers)
             {
                 if (w.Go == null) continue;
-                w.Go.transform.position = RandomPoint();
-                w.Target = RandomPoint(w.Go.transform.position);
+                var p = RandomPoint();
+                w.Go.transform.position = p;
+                w.Target = RandomPoint(p);
+                w.LastPos = p;
+                w.Stuck = 0f;
             }
             ApplyCharScale();
+            ResolveOverlaps(4);
+            foreach (var w in _walkers) if (w.Go != null) w.LastPos = w.Go.transform.position;
             SetNewModel(true);
 
             // 光と環境光は控えめにする（芝が白く飛んで見えたため）
@@ -900,9 +918,14 @@ namespace SoccerLife.Characters
                     float by = Vector3.Dot(pos, _back) / _unit;
                     float nbx = ExpandCenter.x + (bx - ExpandCenter.x) * ratio;
                     float nby = ExpandCenter.y + (by - ExpandCenter.y) * ratio;
-                    w.Go.transform.position = SitePoint(nbx, nby);
-                    w.Target = RandomPoint(w.Go.transform.position);
+                    var np = ClampToWalkArea(SitePoint(nbx, nby));
+                    w.Go.transform.position = np;
+                    w.Target = RandomPoint(np);
+                    w.LastPos = np;
+                    w.Stuck = 0f;
                 }
+                ResolveOverlaps(4);
+                foreach (var w in _walkers) if (w.Go != null) w.LastPos = w.Go.transform.position;
                 _look = Clamp(_look);
                 _lookFar = Clamp(_lookFar);
                 _appliedExpand = s;
@@ -1056,7 +1079,7 @@ namespace SoccerLife.Characters
             DestroyDecos();
             _siteParts.Clear();
             _siteGroupCenters.Clear();
-            _expandIdx = 0;
+            _expandIdx = DefaultExpandIdx;
             _appliedExpand = 1f;
             _decoIdx = 0;
             if (_site != null) Destroy(_site);
@@ -1210,35 +1233,182 @@ namespace SoccerLife.Characters
             while (_frameSum > WindowSeconds && _frames.Count > 1) _frameSum -= _frames.Dequeue();
 
             float step = Time.deltaTime;
-            foreach (var w in _walkers)
+            float radius = CharRadius;
+            float minDist = radius * 2f;
+            float avoidRange = minDist * AvoidRangeFactor;
+            float avoidRangeSq = avoidRange * avoidRange;
+            float arriveSq = Mathf.Max(0.04f, radius * radius * 0.25f);
+            int count = _walkers.Count;
+
+            // 1. 各キャラの向き決定（よけ・正面右よけ）と移動
+            for (int i = 0; i < count; i++)
             {
+                var w = _walkers[i];
                 if (w.Go == null) continue;
                 var tr = w.Go.transform;
                 if (w.Wait > 0f)
                 {
                     // 立ち止まっている間はカメラのほうを向く（顔を見せる）
                     w.Wait -= step;
+                    w.Stuck = 0f;
                     var face = Quaternion.LookRotation(new Vector3(0f, 0f, -1f), Vector3.up);
                     tr.rotation = Quaternion.RotateTowards(tr.rotation, face, 240f * step);
                     continue;
                 }
                 var to = w.Target - tr.position; to.y = 0f;
-                if (to.sqrMagnitude < 0.04f)
+                if (to.sqrMagnitude < arriveSq)
                 {
                     w.Target = RandomPoint(tr.position);
                     w.Wait = Random.Range(0f, 1.2f);
+                    w.Stuck = 0f;
                     continue;
                 }
-                var look = Quaternion.LookRotation(to.normalized, Vector3.up);
-                tr.rotation = Quaternion.RotateTowards(tr.rotation, look, 360f * step);
+
+                Vector3 desired = to.normalized;
+                Vector3 myDir = tr.forward; myDir.y = 0f;
+                myDir = myDir.sqrMagnitude > 1e-6f ? myDir.normalized : desired;
+                Vector3 myRight = Vector3.Cross(Vector3.up, myDir);
+                if (myRight.sqrMagnitude > 1e-6f) myRight.Normalize();
+
+                Vector3 avoid = Vector3.zero;
+                for (int j = 0; j < count; j++)
+                {
+                    if (j == i) continue;
+                    var o = _walkers[j];
+                    if (o.Go == null) continue;
+                    Vector3 diff = tr.position - o.Go.transform.position; diff.y = 0f;
+                    float dSq = diff.sqrMagnitude;
+                    if (dSq >= avoidRangeSq) continue;
+                    float d = Mathf.Sqrt(dSq);
+                    Vector3 away = d > 1e-4f
+                        ? diff / d
+                        : new Vector3(Mathf.Cos(i * 1.7f + j), 0f, Mathf.Sin(i * 1.7f + j));
+                    float t = 1f - d / avoidRange;
+                    avoid += away * (t * t * 2.2f + t * 0.8f);
+
+                    // 正面から来る相手（歩く向きの内積が -0.5 未満、かつ自分の前 60 度以内）にはお互いに右へよける
+                    if (o.Wait <= 0f)
+                    {
+                        Vector3 otherDir = o.Go.transform.forward; otherDir.y = 0f;
+                        if (otherDir.sqrMagnitude > 1e-6f)
+                        {
+                            otherDir.Normalize();
+                            if (Vector3.Dot(myDir, -away) > HeadOnCosHalfAngle
+                                && Vector3.Dot(myDir, otherDir) < HeadOnDotLimit)
+                            {
+                                avoid += myRight * (t * 2.0f + 0.5f);
+                            }
+                        }
+                    }
+                }
+
+                Vector3 steer = desired + avoid; steer.y = 0f;
+                if (steer.sqrMagnitude < 1e-6f) steer = myRight.sqrMagnitude > 1e-6f ? myRight : desired;
+                var look = Quaternion.LookRotation(steer.normalized, Vector3.up);
+                tr.rotation = Quaternion.RotateTowards(tr.rotation, look, AvoidTurnSpeed * step);
                 float move = Speed * CharScale * (w.Rig != null ? NewModelSpeed : 1f) * step;
-                tr.position += tr.forward * move;
-                if (w.Rig != null) w.Phase += Mathf.PI * 2f * move / (Stride * _unit * CharScale);
+                tr.position = ClampToWalkArea(tr.position + tr.forward * move);
+            }
+
+            // 2. 重なったキャラ同士を押し離す（Wait 中のキャラも押されたら少し動く。歩ける所の外には出さない）
+            ResolveOverlaps(2);
+
+            // 3. 実際の移動量から歩きの足振りとスタック（1.5 秒以上ほとんど進めない）を更新
+            for (int i = 0; i < count; i++)
+            {
+                var w = _walkers[i];
+                if (w.Go == null) continue;
+                var pos = w.Go.transform.position;
+                Vector3 delta = pos - w.LastPos; delta.y = 0f;
+                float moved = delta.magnitude;
+                if (w.Wait <= 0f)
+                {
+                    float expected = Speed * CharScale * (w.Rig != null ? NewModelSpeed : 1f) * step;
+                    if (w.Rig != null) w.Phase += Mathf.PI * 2f * Mathf.Min(moved, expected) / (Stride * _unit * CharScale);
+                    if (expected > 1e-5f && moved < expected * 0.25f)
+                    {
+                        w.Stuck += step;
+                        if (w.Stuck >= StuckSeconds)
+                        {
+                            w.Target = RandomPoint(pos);
+                            w.Stuck = 0f;
+                        }
+                    }
+                    else
+                    {
+                        w.Stuck = Mathf.Max(0f, w.Stuck - step * 2f);
+                    }
+                }
+                w.LastPos = pos;
             }
             foreach (var w in _walkers) PoseWalker(w, step);
 
             _logTimer += dt;
             if (_logTimer >= 10f) { _logTimer = 0f; WriteLog(StatsLine()); }
+        }
+
+        /// <summary>地面上の位置を歩ける範囲（敷地ありなら道＋広場の L 字）の内側に収める。</summary>
+        Vector3 ClampToWalkArea(Vector3 pos)
+        {
+            pos.y = 0f;
+            if (_site == null)
+            {
+                pos.x = Mathf.Clamp(pos.x, AreaX.x, AreaX.y);
+                pos.z = Mathf.Clamp(pos.z, AreaZ.x, AreaZ.y);
+                return pos;
+            }
+            var right = Vector3.Cross(Vector3.up, _back);
+            float bx = Vector3.Dot(pos, right) / _unit;
+            float by = Vector3.Dot(pos, _back) / _unit;
+            // 長方形 A（道・帯）と長方形 B（広場＋帯右）の近い方へクランプ
+            float ax = Mathf.Clamp(bx, CurRoadX0, CurRoadX1);
+            float ay = Mathf.Clamp(by, CurStripY0, CurStripY1);
+            float px = Mathf.Clamp(bx, CurPlazaX0, CurPlazaX1);
+            float py = Mathf.Clamp(by, CurPlazaY0, CurStripY1);
+            float da = (bx - ax) * (bx - ax) + (by - ay) * (by - ay);
+            float dp = (bx - px) * (bx - px) + (by - py) * (by - py);
+            return da <= dp ? SitePoint(ax, ay) : SitePoint(px, py);
+        }
+
+        /// <summary>半径の和より近い組を、重なった分だけ地面上で押し離す。</summary>
+        void ResolveOverlaps(int iterations)
+        {
+            int count = _walkers.Count;
+            if (count < 2) return;
+            float minDist = CharRadius * 2f;
+            float minDistSq = minDist * minDist;
+            for (int iter = 0; iter < iterations; iter++)
+            {
+                bool any = false;
+                for (int i = 0; i < count; i++)
+                {
+                    var wi = _walkers[i];
+                    if (wi.Go == null) continue;
+                    var ti = wi.Go.transform;
+                    for (int j = i + 1; j < count; j++)
+                    {
+                        var wj = _walkers[j];
+                        if (wj.Go == null) continue;
+                        var tj = wj.Go.transform;
+                        Vector3 diff = ti.position - tj.position; diff.y = 0f;
+                        float dSq = diff.sqrMagnitude;
+                        if (dSq >= minDistSq) continue;
+                        any = true;
+                        float d = Mathf.Sqrt(dSq);
+                        Vector3 dir = d > 1e-4f
+                            ? diff / d
+                            : new Vector3(Mathf.Cos(i * 1.7f + j), 0f, Mathf.Sin(i * 1.7f + j));
+                        float overlap = minDist - d;
+                        bool iWait = wi.Wait > 0f;
+                        bool jWait = wj.Wait > 0f;
+                        float pushI = iWait == jWait ? 0.5f : iWait ? WaitPushFactor : (1f - WaitPushFactor);
+                        float pushJ = 1f - pushI;
+                        ti.position = ClampToWalkArea(ti.position + dir * (overlap * pushI));
+                        tj.position = ClampToWalkArea(tj.position - dir * (overlap * pushJ));
+                    }
+                }
+                if (!any) break;
+            }
         }
 
         static WalkRig MakeRig(GameObject c)
