@@ -224,8 +224,12 @@ namespace SoccerLife.Characters
         const string Main3DDistancePrefKey = "main3d_distance";
         const float Main3DMinAngle = 25f;
         const float Main3DMaxAngle = 45f;
-        const float Main3DDefaultAngle = 35f;
+        const float Main3DDefaultAngle = 25f;
         const string Main3DAnglePrefKey = "main3d_angle";
+        const float MainStuckMinTargetDist = 0.4f;
+        const float MainStuckMinSpeed = 0.3f;
+        const float MainStuckTriggerSeconds = 2.0f;
+        const float MainGhostDurationSeconds = 1.5f;
         const float MainSlideThreshold = 16f;
         const int CrowdLogMaxFileLines = 2000;
         const int CrowdLogOverlayCount = 6;
@@ -259,6 +263,8 @@ namespace SoccerLife.Characters
             public float SideOffset;
             public Vector3 SideRightAxis;
             public float YieldTimer;
+            public float StuckTimer;
+            public float GhostTimer;
             public float AnimScale = 1f;
             public Vector3 AnimStartPos;
             public Vector3 AnimEndPos;
@@ -576,6 +582,7 @@ namespace SoccerLife.Characters
         void ResetCameraPose()
         {
             _cam.fieldOfView = Fov;
+            _cam.nearClipPlane = 0.1f;
             _cam.farClipPlane = 100f;
             _cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
             var dir = Quaternion.Euler(Tilt, 0f, 0f);
@@ -1012,7 +1019,10 @@ namespace SoccerLife.Characters
             var look = _flip ? _lookFar : _look;
             var target = (side * look.x + _back * look.y) * _unit;
             _cam.fieldOfView = SiteFov;
-            _cam.farClipPlane = 400f * _unit * SiteExpand;
+            // カメラ距離に応じて nearClipPlane を上げ、farClipPlane を敷地に足りる範囲に絞ることで、
+            // Android（非 Reversed-Z 深度バッファ）でカメラを引いたときのスタジアムの Z ファイティングを防ぐ
+            _cam.nearClipPlane = Mathf.Max(0.3f * _unit, SiteDistance * _unit * 0.2f);
+            _cam.farClipPlane = (SiteDistance + 200f * SiteExpand) * _unit;
             _cam.backgroundColor = Sky;
             var rot = Quaternion.LookRotation(dir) * Quaternion.Euler(SiteTilt, 0f, 0f);
             _cam.transform.rotation = rot;
@@ -1129,9 +1139,10 @@ namespace SoccerLife.Characters
             _light.color = dio ? new Color(1f, 0.96f, 0.88f) : Color.white;
             _light.shadows = dio ? LightShadows.Soft : LightShadows.None;
             _light.shadowStrength = 1f;
-            _light.shadowBias = 0.05f;
-            _light.shadowNormalBias = 0.4f;
-            QualitySettings.shadowDistance = (SiteDistance + 90f * SiteExpand) * _unit;
+            _light.shadowBias = 0.08f;
+            _light.shadowNormalBias = 0.5f;
+            // 画面に写る範囲の奥の建物に足りる上限に抑え、遠距離でのシャドウ解像度低下とアクネを防ぐ
+            QualitySettings.shadowDistance = Mathf.Min((SiteDistance + 75f * SiteExpand) * _unit, 265f * _unit);
             QualitySettings.shadowCascades = 1;
             QualitySettings.shadowResolution = ShadowResolution.Medium;
             RenderSettings.ambientLight = dio ? new Color(0.50f, 0.56f, 0.66f, 1f) : new Color(0.42f, 0.44f, 0.50f, 1f);
@@ -1396,6 +1407,13 @@ namespace SoccerLife.Characters
                 else if (by < -10f && bx < 12f) kind = SitePartKind.Practice;
                 else kind = SitePartKind.Tree;
 
+                // 水平面の重なり（コンコース 0.015〜0.02 / エプロン 0.03 / ピッチ 0.06）による Z ファイティングを防ぐ微小オフセット
+                if (n == "apron" || n.StartsWith("apron.") || n == "st2_apron")
+                    wp.y += 0.02f * _unit;
+                else if (n.StartsWith("pitch_surface") || n == "st2_pitch" || n.StartsWith("pr2_pitch"))
+                    wp.y += 0.05f * _unit;
+                t.position = wp;
+
                 _siteParts.Add(new SitePart
                 {
                     Tr = t,
@@ -1624,7 +1642,7 @@ namespace SoccerLife.Characters
             if (col != null) Destroy(col);
             _ground.transform.SetParent(_site.transform, true);
             _ground.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            _ground.transform.position = new Vector3(0f, -0.03f * _unit, 0f) + _back * (30f * _unit);
+            _ground.transform.position = new Vector3(0f, -0.15f * _unit, 0f) + _back * (30f * _unit);
             _ground.transform.localScale = Vector3.one;
             _ground.transform.localScale = new Vector3(600f, 600f, 1f) * _unit / Mathf.Max(0.0001f, _site.transform.lossyScale.x);
             _groundOrigScale = _ground.transform.localScale;
@@ -2811,6 +2829,8 @@ namespace SoccerLife.Characters
             ApplyActorScale(actor);
             actor.SideOffset = 0f;
             actor.YieldTimer = 0f;
+            actor.StuckTimer = 0f;
+            actor.GhostTimer = 0f;
             float pathDist = ExitPathDistance(actor.Squad, actor.Go.transform.position);
             actor.State = ActorState.Exiting;
             actor.StateTimer = 0f;
@@ -2919,9 +2939,22 @@ namespace SoccerLife.Characters
                 if (ai.Stationary)
                 {
                     ai.YieldTimer = 0f;
+                    ai.StuckTimer = 0f;
+                    ai.GhostTimer = 0f;
                     ai.SideOffset = Mathf.MoveTowards(ai.SideOffset, 0f, sideReturnRate * dt);
                     if (!ai.Pinned && distToTarget > 0.08f * _unit)
                         MoveMainActorToward(ai, ai.TargetPos, baseStep, dt, true);
+                    continue;
+                }
+
+                // 詰まりからのすり抜け脱出中（1.5 秒間）：よける・譲るをやめて他キャラをすり抜けて目標へ進む
+                if (ai.GhostTimer > 0f)
+                {
+                    ai.GhostTimer = Mathf.Max(0f, ai.GhostTimer - dt);
+                    ai.YieldTimer = 0f;
+                    ai.SideOffset = 0f;
+                    float ghostStep = distToTarget > maxDetour ? fastStep : baseStep;
+                    MoveMainActorToward(ai, ai.TargetPos, ghostStep, dt, true);
                     continue;
                 }
 
@@ -2950,6 +2983,7 @@ namespace SoccerLife.Characters
                     var aj = _mainActorList[j];
                     if (aj.Go == null || !aj.Visible) continue;
                     if (aj.State != ActorState.Active && aj.State != ActorState.Entering && aj.State != ActorState.Exiting) continue;
+                    if (aj.GhostTimer > 0f) continue;
 
                     Vector3 relP = aj.Go.transform.position - pos; relP.y = 0f;
                     float curDistSq = relP.sqrMagnitude;
@@ -2986,12 +3020,22 @@ namespace SoccerLife.Characters
                         float dot = Vector3.Dot(myDir, otherDir);
                         if (dot < MainHeadOnDot)
                         {
-                            // 正面に近い（角度差 > 120 度）：2人とも自分の右へずれる
-                            wantSide = maxSide;
+                            // 正面に近い（角度差 > 120 度）：基本は右へずれる。道の外に出て戻される側は反対側を選ぶ
+                            float sideSign = 1f;
+                            Vector3 probeR = pos + myRight * maxSide;
+                            Vector3 clampedR = ClampToWalkArea(probeR);
+                            if ((clampedR - probeR).sqrMagnitude > (0.5f * _unit) * (0.5f * _unit))
+                            {
+                                Vector3 probeL = pos - myRight * maxSide;
+                                Vector3 clampedL = ClampToWalkArea(probeL);
+                                if ((clampedL - probeL).sqrMagnitude < (clampedR - probeR).sqrMagnitude)
+                                    sideSign = -1f;
+                            }
+                            wantSide = sideSign * maxSide;
                         }
-                        else if (HasLowerYieldPriority(ai.Id, aj.Id))
+                        else if (dot < 0.7f && HasLowerYieldPriority(ai.Id, aj.Id))
                         {
-                            // 横から交差：id 順で後の人が 0.6 秒止まって先の人を通す
+                            // 横から交差：id 順で後の人が 0.6 秒止まって先の人を通す（同方向追従では止めない）
                             triggerYield = true;
                         }
                     }
@@ -3017,6 +3061,13 @@ namespace SoccerLife.Characters
                 Vector3 detour = rightAxis * ai.SideOffset;
                 if (detour.magnitude > maxDetour) detour = detour.normalized * maxDetour;
                 Vector3 steerTarget = ClampToWalkArea(ai.TargetPos + detour);
+                // 横ずれ先が道の外で戻されて現在位置に重なり前進できないときは、目標へ寄せて止まらないようにする
+                Vector3 toSteer = steerTarget - pos; toSteer.y = 0f;
+                if (distToTarget > MainStuckMinTargetDist * _unit && toSteer.magnitude < 0.2f * _unit)
+                {
+                    ai.SideOffset = 0f;
+                    steerTarget = ai.TargetPos;
+                }
 
                 // 2D 目標から離れているときは最大 2.5 倍速まで使って追いかける（瞬間移動なし）
                 float step = distToTarget > maxDetour ? fastStep : baseStep;
@@ -3336,6 +3387,43 @@ namespace SoccerLife.Characters
                 else if (!moving && hasCamDir && dt > 0f && a.State == ActorState.Active)
                     tr.rotation = Quaternion.RotateTowards(tr.rotation, faceCam, 240f * dt);
                 PoseRig(a.Rig, tr, ref a.Amp, a.Phase, moving, dt);
+
+                // 進みたいのに進めていない時間を監視（目標から 0.4 超・非 Stationary・速度 0.3/s 未満が 2 秒続いたら 1.5 秒すり抜け）
+                if (a.State == ActorState.Active && !a.Stationary && dt > 1e-5f)
+                {
+                    Vector3 rem = a.TargetPos - tr.position; rem.y = 0f;
+                    float remDist = rem.magnitude;
+                    if (remDist > MainStuckMinTargetDist * _unit && a.GhostTimer <= 0f)
+                    {
+                        float speedNow = moved / dt;
+                        if (speedNow < MainStuckMinSpeed * _unit)
+                        {
+                            a.StuckTimer += dt;
+                            if (a.StuckTimer >= MainStuckTriggerSeconds)
+                            {
+                                float stuckSec = a.StuckTimer;
+                                a.StuckTimer = 0f;
+                                a.GhostTimer = MainGhostDurationSeconds;
+                                a.YieldTimer = 0f;
+                                a.SideOffset = 0f;
+                                RecordCrowdEvent("stuck", a.Id, a.Name, a.Squad, "詰まり脱出", tr.position, remDist * invUnit, stuckSec);
+                            }
+                        }
+                        else
+                        {
+                            a.StuckTimer = Mathf.Max(0f, a.StuckTimer - dt * 2f);
+                        }
+                    }
+                    else
+                    {
+                        a.StuckTimer = 0f;
+                    }
+                }
+                else
+                {
+                    a.StuckTimer = 0f;
+                }
+
                 a.LastPos = tr.position;
             }
         }
@@ -3352,12 +3440,12 @@ namespace SoccerLife.Characters
                 for (int i = 0; i < count; i++)
                 {
                     var ai = _mainActorList[i];
-                    if (ai.Go == null || !ai.Visible || ai.State != ActorState.Active) continue;
+                    if (ai.Go == null || !ai.Visible || ai.State != ActorState.Active || ai.GhostTimer > 0f) continue;
                     var ti = ai.Go.transform;
                     for (int j = i + 1; j < count; j++)
                     {
                         var aj = _mainActorList[j];
-                        if (aj.Go == null || !aj.Visible || aj.State != ActorState.Active) continue;
+                        if (aj.Go == null || !aj.Visible || aj.State != ActorState.Active || aj.GhostTimer > 0f) continue;
                         // 止まっている人・固定の人同士は動かさない
                         if (ai.Stationary && aj.Stationary) continue;
                         var tj = aj.Go.transform;

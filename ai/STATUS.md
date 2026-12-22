@@ -14,6 +14,36 @@
 
 ---
 
+## 2026-12-22 T-026 3Dのメイン画面：カメラを引くとスタジアムの見た目が壊れるのを直し、道で動けなくなるキャラを直し、角度の最初を「低め」にする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-026/verify_d50_a25.png`、`ai/assets/T-026/verify_d180_a25.png`
+- したこと：
+  - **手順 1（スタジアムの見た目が壊れる原因の調査・切り分け結果）**：
+    - 原因の主因は **(a) 深度バッファの精度不足による Z ファイティング**、副因は **(b) 影の距離過大によるシャドウ解像度低下・アクネ**（(c) カリング欠けではない）。
+    - `site_lv1`〜`site_lv3` のスタジアム部品の段差を実測したところ、`concourse (+0.015〜0.020)` vs `apron (+0.030)` が差 **0.010〜0.015**、`seat` vs `aisle` が差 **0.020**、`apron (+0.030)` vs `pitch_surface (+0.060)` が差 **0.030**、`site3d_ground (-0.030)` vs `concourse (-0.015〜-0.020)` が差 **0.010〜0.015** と非常に薄く重なっていた。
+    - Windows エディタ（DirectX 11 Reversed-Z）では綺麗に見える一方、カメラが `nearClipPlane = 0.1f`・`farClipPlane = 600f`（比 1:6,000）のままだったため、Android（OpenGL ES 非 Reversed-Z 24bit 深度バッファ）でカメラを引くと 1 深度ステップ幅が距離 140 で `0.0215`、距離 180 で `0.0315` まで悪化し、上記の段差（`0.010〜0.030`）を上回って床・スタンド座席・ピッチ白線が激しく Z ファイティングする状態だった。また `shadowDistance` が距離 180・×1.5 で `315` まで伸び、`near = 0.1` と相まってシャドウマップ解像度が粗くなっていた。
+  - **手順 2（深度・影・重なり面の修正）**：
+    - `PlaceSiteCamera()` で `_cam.nearClipPlane = Mathf.Max(0.3f * _unit, SiteDistance * _unit * 0.2f)`（距離 50→10、70→14、100→20、140→28、180→36）、`_cam.farClipPlane = (SiteDistance + 200f * SiteExpand) * _unit`（×1.5 で 350〜480）に変更し、`ResetCameraPose()` で `nearClipPlane = 0.1f` へ戻すようにした。
+      - これにより Android 24bit 深度分解能が **100〜360 倍向上**（距離 180 でも `0.03153 → 0.000088`）、`far / near` 比は 13.3〜35.0 に収まる。距離 50・角度 25° でも手前キャラ頭（カメラ距離 23.5）に対し `near = 10.0` で余裕 13.5 あり切れないことを数値検証＋エディタ実写（`ai/assets/T-026/verify_d50_a25.png`）で確認済み。
+    - `ApplyLighting()` で `QualitySettings.shadowDistance = Mathf.Min((SiteDistance + 75f * SiteExpand) * _unit, 265f * _unit)`、`_light.shadowBias = 0.08f`、`_light.shadowNormalBias = 0.5f` に調整。解像度は `ShadowResolution.Medium`・`shadowCascades = 1` のまま維持したため、描画負荷・fps は悪化しない（むしろ `near` 引き上げと `shadowDistance` 上限によりシャドウ実効密度が改善）。距離 180・角度 25° のスタジアム・影もエディタ実写（`ai/assets/T-026/verify_d180_a25.png`）で確認済み。
+    - FBX は変えず読み込み後に重なり面を微小オフセット：`site3d_ground` を `y = -0.15 * _unit`（旧 `-0.03`）、`apron` / `st2_apron` を `+0.02 * _unit`、`pitch_surface` / `st2_pitch` / `pr2_pitch` を `+0.05 * _unit` 浮かせて各層を 0.03〜0.13 以上分離。
+  - **手順 3（道で動けなくなるキャラの修正）**：
+    - 原因分析：コード確認の結果、2D の目標待ち（`Stationary`）とは別に、①同方向（`dot >= -0.5`）の相手にも交差譲り停止（0.6 秒）が連続発動して A→B→C で連鎖停止するケース、②道の端で右へ横ずれした先が `ClampToWalkArea` で戻されて相手と壁に挟まり進めないケース、③メイン画面キャラに詰まり監視が無かったことが原因だった。
+    - `MainActor` に `StuckTimer`・`GhostTimer` を追加。目標から `0.4` より遠く・`Stationary` でもないのに実移動速さ `0.3 /s` 未満（譲り停止中を含む）が `2.0` 秒続いたら、`1.5` 秒間だけよける・譲る・押し離し（`ResolveMainOverlaps`）をやめて他キャラをすり抜けて前進させ、元に戻す。抜け出し時に `RecordCrowdEvent("stuck", ...)`（開発ビルドのみ）で名前・画面内外・残り距離・止まっていた秒数を記録。
+    - 横ずれ先が `ClampToWalkArea` で道の外から戻される場合は反対側（左）を優先し、それでもクランプで現在位置に重なって前進できない場合は `SideOffset = 0` で目標方向へ寄せるように修正。さらに同方向追従（`dot >= 0.7`）では交差譲り停止を発動しないようにした。
+    - 目標に着いて立っているだけのキャラ（`Stationary`）は従来どおり動かさない。シミュレーションでデッドロック状態でも `2.02` 秒で `stuck` 発動・すり抜け脱出することを確認済み。
+  - **手順 4（角度の初期値を低め 25 度に変更）**：
+    - `Main3DDefaultAngle` を `35f → 25f` に変更（すでに `main3d_angle` を保存済みの人はそのまま）。
+  - **手順 5・6（確認・検証）**：
+    - 名前の衝突なし、`Main3DLoadTest.cs` の BOM なしを維持。
+    - **エディタ Play モードでの 20 日進行目視確認（③ `stuck` 実数・④ PlayerPrefs クリア後の MENU 確認）**：未実施（Play モードおよび Android 実機での最終確認をお願いします）。①②のカメラ距離 50・180 × 角度 25° でのスタジアム・手前キャラ・影はエディタレンダリング実写 2 枚（`ai/assets/T-026/`）および数値計算で確認済み。fps 悪化要因（解像度・カスケード増加等）は追加していないため負荷増なし。
+- Unity Console のエラー：0 件（`Unity_RunCommand` で `AssetDatabase.Refresh()` 実行後、`Unity_ReadConsole` でエラー 0 件・既存の Unity AI Assistant の Account API 警告 1 件のみを確認。あわせて Roslyn `csc.dll` でも `SoccerClub`・`Assembly-CSharp` 両アセンブリのエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 3Dのメイン画面で、カメラを引くとスタジアムの見た目が崩れるのと、キャラが道で動けなくなるのを修正し、カメラの角度の最初を低めに変更`
+- コミット：`T-026 3Dのメイン画面：カメラを引くとスタジアムの見た目が壊れるのを直し、道で動けなくなるキャラを直し、角度の最初を「低め」にする`
+- 気になったこと：
+  - `Assets/Scripts/UI/ClubDialogView.cs`（本タスクの範囲外）に、`Main3DHook.GetMainAngle == null` のときのフォールバック値 `PlayerPrefs.GetFloat("main3d_angle", 35f)` が残っています（実行時は常に `Main3DLoadTest` が `Main3DHook.GetMainAngle` を登録するため初回から 25 度になりますが、必要なら別タスクで 25f に揃えてもよいです）。
+
+---
+
 ## 2026-12-22 T-025 3Dのメイン画面を通常のビルドでも使えるようにし、MENU に表示の設定（2D/3D・カメラの距離・角度）と、10分の負荷の測定を足す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（`Crowd3D.cs` は変更なし）
 - したこと：
