@@ -1810,24 +1810,22 @@ namespace SoccerClub.Core
                 _debugMenu.Add("季節", seasons[i].Title, seasonal, () => DebugOpenSeasonal(id));
             }
 
+            // 3D メイン画面：ふだんのメイン画面の 3D 切替・施設レベル・出入り記録。
+            var main3d = new Color(0.18f, 0.56f, 0.54f, 1f);
+            _debugMenu.Add("3Dメイン画面", "メイン画面 2D⇔3D を切替", main3d, ToggleMainView3D);
+            _debugMenu.Add("3Dメイン画面", "3D：施設のレベルを切替（1→10→25→81→1）", main3d, DebugCycleFacilityLevels);
+            _debugMenu.Add("3Dメイン画面", "3Dキャラの出入りの記録を表示", main3d, () => Main3DHook.RunSite(18));
+
             // 3D キャラの負荷テスト：メイン画面に 3D キャラを歩かせて FPS を出す（Main3DLoadTest）。
             var load3d = new Color(0.20f, 0.48f, 0.58f, 1f);
-            _debugMenu.Add("3D負荷テスト", "メイン画面 2D⇔3D を切替", load3d, ToggleMainView3D);
-            _debugMenu.Add("3D負荷テスト", "3D：施設のレベルを切替（1→10→25→81→1）", load3d, DebugCycleFacilityLevels);
-            _debugMenu.Add("3D負荷テスト", "3Dキャラの出入りの記録を表示", load3d, () => Main3DHook.RunSite(18));
-            // 0体・45体（敷地なし）は計測が済んだので外した（メニューが縦に長くなりすぎるため）
-            // 3D の敷地（4施設、Blender 製）に 3D キャラ 45体を歩かせる。10体・25体は計測済みなので敷地に入れ替え
             _debugMenu.Add("3D負荷テスト", "3D敷地 Lv1＋45体", load3d, () => DebugStartLoad3DSite(1));
             _debugMenu.Add("3D負荷テスト", "3D敷地 Lv2＋45体", load3d, () => DebugStartLoad3DSite(2));
             _debugMenu.Add("3D負荷テスト", "3D敷地 Lv3＋45体", load3d, () => DebugStartLoad3DSite(3));
-            _debugMenu.Add("3D負荷テスト", "3D敷地 カメラの距離を切替", load3d, () => Main3DHook.RunSite(10));
-            _debugMenu.Add("3D負荷テスト", "3D敷地 キャラの倍率を切替", load3d, () => Main3DHook.RunSite(11));
-            _debugMenu.Add("3D負荷テスト", "3D敷地 見下ろす角度を切替", load3d, () => Main3DHook.RunSite(13));
-            _debugMenu.Add("3D負荷テスト", "3D敷地 キャラの新旧を切替", load3d, () => Main3DHook.RunSite(12));
             _debugMenu.Add("3D負荷テスト", "3D敷地 見た目を切替（ハイブリッド→トゥーン→標準）", load3d, () => Main3DHook.RunSite(14));
             _debugMenu.Add("3D負荷テスト", "3Dキャラのクラブ色を切替", load3d, () => Main3DHook.RunSite(15));
             _debugMenu.Add("3D負荷テスト", "3D敷地を広げる（×1 / ×1.5 / ×2）", load3d, () => Main3DHook.RunSite(16));
             _debugMenu.Add("3D負荷テスト", "3D飾りのダミー（0 / 10 / 20 / 40個）", load3d, () => Main3DHook.RunSite(17));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 カメラの距離を切替", load3d, () => Main3DHook.RunSite(10));
             _debugMenu.Add("3D負荷テスト", "3D負荷テストを終える", load3d, () => Main3DHook.Run(-1));
         }
 
