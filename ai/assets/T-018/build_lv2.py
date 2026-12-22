@@ -23,7 +23,7 @@ def mat(name):
         raise KeyError(name)
     return m
 
-KEEP = {'plaza', 'plaza_front', 'plaza_road', 'plaza2', 'plaza_path', 'Camera', 'Light'}
+KEEP = {'plaza', 'plaza_front', 'plaza_road', 'plaza2', 'plaza_path'}
 def is_shared(o):
     return o.name in KEEP or o.name.startswith('tree')
 
@@ -286,6 +286,6 @@ for o in bpy.data.objects:
 print('objects', len(bpy.data.objects), 'tris', tris)
 print('unit scale before', bpy.context.scene.unit_settings.scale_length)
 bpy.context.scene.unit_settings.scale_length = 1.0
-bpy.ops.export_scene.fbx(filepath=OUT, use_selection=False, apply_scale_options='FBX_SCALE_UNITS', object_types={'MESH', 'CAMERA', 'LIGHT'},
+bpy.ops.export_scene.fbx(filepath=OUT, use_selection=False, apply_scale_options='FBX_SCALE_UNITS', object_types={'MESH'},
                          mesh_smooth_type='FACE', add_leaf_bones=False, path_mode='STRIP')
 print('wrote', OUT)
