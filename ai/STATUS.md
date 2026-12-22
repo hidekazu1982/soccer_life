@@ -14,6 +14,31 @@
 
 ---
 
+## 2026-12-22 T-018 段階2の敷地（site_lv2.fbx）を Unity に入れ、3D負荷テストで出せるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Load3D/site_lv2.fbx`（新規）、`Assets/SoccerLife/Resources/Load3D/site_lv2.fbx.meta`（新規）、`Assets/Scripts/Core/GameRunner.cs`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、および `ai/assets/T-018/` 配下 8 ファイル（そのまま残置してコミットに含める）
+- したこと：
+  - **手順 1（FBX 配置・`.meta` 設定）**：`ai/assets/T-018/site_lv2.fbx` を `Assets/SoccerLife/Resources/Load3D/site_lv2.fbx` にコピー（SHA256 一致を確認）。`site_lv1.fbx.meta` と同一の `ModelImporter` 設定で新規ユニーク GUID（`c3a7e2914b8d4f06a9125d6e8f3c7b42`、プロジェクト内重複 0 件）の `site_lv2.fbx.meta` を作成。
+  - **手順 2（デバッグメニュー追加）**：`GameRunner.cs` の `SetupDebugMenu` にて「3D敷地 Lv1＋45体」と「3D敷地 Lv3＋45体」の間に `"3D敷地 Lv2＋45体"`（`Main3DHook.Run(45) && Main3DHook.RunSite(2)`）を 1 行追加。`SetSite` で `2` が他の切替コード（`9`〜`17`、`<= 0`）と競合せず `Load3D/site_lv2` を読み込むことを確認。
+  - **手順 3（材質・塗り・拡大・Camera/Light 対策）**：
+    - `site_lv2.fbx`（`UnitScaleFactor = 100`、全体幅 `166.6`、総三角形 `8,658`）の全 26 材質を検証し、`FixTextures` の 6 種（`glass_mullion`・`panel`・`solar`・`wood_deck`・`siding`・`roof_metal`）、`FixMaterials` の `glass`、`AddGround` の `grass2`、`ApplyToon` の `flat` 対象材質（`grass`・`turf`・`line`・`concrete`・`dirt`・`ground`）すべてが既存コードと一致することを確認（クラブ色切替も 2 頭身キャラの `BodyMat` ベースのため Lv1・Lv3 と同様に動作）。
+    - 一方、`site_lv1.fbx`・`site_lv3.fbx` には無い **`Camera` と `Light` ノード（各 1 個）が `site_lv2.fbx` に含まれていた**ため、`Main3DLoadTest.cs` の `SetSite` で Instantiate 直後に `_site` 配下の `Camera`・`Light` を無効化する処理を追加（FBX は未変更）。
+  - **手順 4（`CacheSiteParts` の分類検証）**：`CacheSiteParts` で `Renderer` を持たない子（`Camera`・`Light`）をスキップするよう 1 行追加したうえで、`site_lv2.fbx` の全 291 オブジェクト（メッシュ 289 件＋Camera/Light 2 件）を分類検証した結果、指示役計算と完全一致：
+    - スタジアム（`st2_*`）：**110**（x=[17.0..63.0], y=[10.0..51.8]）
+    - クラブハウス（`ch2_*`）：**36**（x=[-16.4..4.3], y=[26.0..37.0]）
+    - トレーニング室（`tr2_*`）：**22**（x=[-51.0..-27.5], y=[26.5..37.8]）
+    - 練習場（`pr2_*`）：**30**（x=[-61.5..-12.5], y=[-37.5..-16.5]）
+    - 木（`tree*`）：**86**（x=[-82.8..83.7], y=[-47.6..91.5]）
+    - 道・広場の板（`plaza*`）：**5**（x=[-82.0..70.0], y=[-44.0..20.0]）
+    - （メッシュ無しスキップ：`Camera` 1・`Light` 1）
+    - ×1・×1.5・×2 の全倍率で 4 施設どうしの重なり 0 件、歩行範囲と 4 施設の重なり 0 件を数値検証で確認済み（なお Unity エディタ Play モードでの目視確認は `Unity_RunCommand` 未接続のため未実施）。
+  - **手順 5**：`CHANGES_NEXT.md` に指定の 1 行を追記。編集した既存 C# 2 ファイルの BOM 維持（どちらも BOM なし）を確認。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件を確認。既存の Unity AI Assistant の Account API 警告 1 件のみ。ただし `Unity_RunCommand` 未接続のためエディタ上での再コンパイル・Play モード目視確認は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリをビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- メイン画面3Dのテストに、施設の段階2の敷地を追加`
+- コミット：`T-018 段階2の敷地（site_lv2.fbx）を Unity に入れ、3D負荷テストで出せるようにする`
+- 気になったこと：
+  - `site_lv2.fbx` には Blender エクスポート時のデフォルト `Camera`・`Light` が含まれていたため、`Main3DLoadTest.cs` 側で安全に無効化・分類除外するよう対応しました（FBX は変更していません）。次回 Blender から書き出す際は `object_types={'MESH'}` にするとさらにクリーンになります。
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-017 メイン画面の歩くキャラ（GroundCrowd）の入口を IMainCrowd に切り出す（動きは変えない）（作業役）
 - 変えたファイル：`Assets/Scripts/UI/IMainCrowd.cs`（新規）、`Assets/Scripts/UI/IMainCrowd.cs.meta`（新規）、`Assets/Scripts/UI/GroundCrowd.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`Assets/Scripts/UI/MainPickupView.cs`、`Assets/Scripts/UI/ClubDialogView.Preparation.cs`、`Assets/Scripts/UI/MatchPreparationView.cs`、`Assets/Scripts/UI/MatchScreenView.Opening.cs`、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

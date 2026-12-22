@@ -449,6 +449,9 @@ namespace SoccerLife.Characters
 
             _site = Instantiate(prefab, Vector3.zero, Quaternion.identity);
             _site.name = "site3d_lv" + code;
+            // FBX 内に Camera・Light が含まれている場合（site_lv2 等）は描画や明るさに影響しないよう無効化する
+            foreach (var c in _site.GetComponentsInChildren<Camera>(true)) c.enabled = false;
+            foreach (var l in _site.GetComponentsInChildren<Light>(true)) l.enabled = false;
             _siteLv = code;
             SetLayer(_site);
 
@@ -828,6 +831,7 @@ namespace SoccerLife.Characters
             for (int i = 0; i < _site.transform.childCount; i++)
             {
                 var t = _site.transform.GetChild(i);
+                if (t.GetComponentInChildren<Renderer>(true) == null) continue;
                 var wp = t.position;
                 float bx = Vector3.Dot(wp, right) / _unit;
                 float by = Vector3.Dot(wp, _back) / _unit;

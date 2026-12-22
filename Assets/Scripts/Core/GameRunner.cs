@@ -1750,6 +1750,7 @@ namespace SoccerClub.Core
             // 0体・45体（敷地なし）は計測が済んだので外した（メニューが縦に長くなりすぎるため）
             // 3D の敷地（4施設、Blender 製）に 3D キャラ 45体を歩かせる。10体・25体は計測済みなので敷地に入れ替え
             _debugMenu.Add("3D負荷テスト", "3D敷地 Lv1＋45体", load3d, () => Main3DHook.Run(45) && Main3DHook.RunSite(1));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv2＋45体", load3d, () => Main3DHook.Run(45) && Main3DHook.RunSite(2));
             _debugMenu.Add("3D負荷テスト", "3D敷地 Lv3＋45体", load3d, () => Main3DHook.Run(45) && Main3DHook.RunSite(3));
             _debugMenu.Add("3D負荷テスト", "3D敷地 カメラの距離を切替", load3d, () => Main3DHook.RunSite(10));
             _debugMenu.Add("3D負荷テスト", "3D敷地 キャラの倍率を切替", load3d, () => Main3DHook.RunSite(11));
