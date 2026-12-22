@@ -14,6 +14,26 @@
 
 ---
 
+## 2026-12-22 T-017 メイン画面の歩くキャラ（GroundCrowd）の入口を IMainCrowd に切り出す（動きは変えない）（作業役）
+- 変えたファイル：`Assets/Scripts/UI/IMainCrowd.cs`（新規）、`Assets/Scripts/UI/IMainCrowd.cs.meta`（新規）、`Assets/Scripts/UI/GroundCrowd.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`Assets/Scripts/UI/MainPickupView.cs`、`Assets/Scripts/UI/ClubDialogView.Preparation.cs`、`Assets/Scripts/UI/MatchPreparationView.cs`、`Assets/Scripts/UI/MatchScreenView.Opening.cs`、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `SoccerClub.UI.IMainCrowd`（`public interface`）を新規作成し、他ファイルから参照されている全 24 メンバー（`SelectedId`・`Companions`・`Load`・`Tick`・`Draw`・`DrawGrowthRow`・`HandlePointer`・`IsPointerBusy`・`Select`・`ClearSelection`・`SetFrozen`・`SetSlow`・`TryFocusPoint`・`TryHeadPoint`・`BeginStand`・`ReleaseStand`・`StandSettled`・`StandLost`・`CopyVisibleIds`・`IsLeaving`・`SetGrowthDeltas`・`ClearGrowthDeltas`・`TryGetPopupAt`、および指示役回答に基づき追加した `WalkSide`）を定義。各入口に 1 行の日本語説明（位置・矩形がメイン画面の座標 1920×1080 である旨を含む、`WalkSide` は指定文言どおり）を付与。外部未使用の `RandomVisibleId`・`Dragging` は除外。新規 `.meta` の GUID 重複なしを確認。
+  - `GroundCrowd.cs` に `: IMainCrowd` を追加（中身未変更）。
+  - 以下の 7 ファイル（計 37 箇所）で `GroundCrowd` 型のフィールド・引数を `IMainCrowd` に置換（`GameRunner.cs` の `new GroundCrowd()` はそのまま。いずれも型名のみの変更で処理中身は未変更）：
+    - `GameRunner.cs`（1 箇所）、`MiniEventDirector.cs`（17 箇所）、`MainPickupView.cs`（2 箇所）
+    - 指示役回答で範囲に追加された 4 ファイル：`ClubDialogView.Preparation.cs`（4 箇所）、`MatchPreparationView.cs`（2 箇所）、`MatchScreenView.Opening.cs`（5 箇所）、`MatchScreenView.PostShow.cs`（6 箇所）
+  - **`GroundCrowd` の全プロジェクト grep 結果**（`Assets/**/*.cs`）：
+    - `GameRunner.cs:342`：`_crowd = new GroundCrowd();`（生成箇所のみ）
+    - `GroundCrowd.cs:12`：`public sealed class GroundCrowd : IMainCrowd`（クラス定義）
+    - `IMainCrowd.cs:8`：XML ドキュメントコメント内
+    → 作る所以外で `GroundCrowd` 型を直接使っている箇所は 0 件。
+  - **BOM・名前衝突確認**：編集した既存 8 ファイルの UTF-8 BOM 有無が前後で完全一致することを確認（`MainPickupView.cs` は BOM ありを維持、他 7 ファイルは BOM なしを維持）。名前のぶつかりなし。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件を確認。既存の Unity AI Assistant の Account API 警告 1 件のみ。ただし `Unity_RunCommand` 未接続のためエディタ上での再コンパイル・Play モード目視確認は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリをビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：記載なし（動きを変えないため、手順 5 の指定どおり）
+- コミット：`T-017 メイン画面の歩くキャラ（GroundCrowd）の入口を IMainCrowd に切り出す（動きは変えない）`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更・未追跡ファイル（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`ai/assets/T-018/`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-016 3D負荷テストで敷地 ×1.5 を最初の値にし、キャラ同士がぶつからないようによける（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

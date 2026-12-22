@@ -199,7 +199,7 @@ namespace SoccerClub.Core
         readonly ClubSelectView _clubSelect = new ClubSelectView();
         readonly ScreenBgm _bgm = new ScreenBgm();
         MainScreenView _mainScreen;
-        GroundCrowd _crowd;
+        IMainCrowd _crowd;
         GUIStyle _titleStyle;
         GUIStyle _bodyStyle;
         GUIStyle _smallStyle;

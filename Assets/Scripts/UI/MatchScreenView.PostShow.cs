@@ -83,7 +83,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>試合後の中継の 1 場面を描く。step は 0〜3、t はその場面の経過（秒）。</summary>
-        public void DrawPostShow(GameSession session, Fixture fixture, Club viewer, GroundCrowd crowd, int step, float t, Font font)
+        public void DrawPostShow(GameSession session, Fixture fixture, Club viewer, IMainCrowd crowd, int step, float t, Font font)
         {
             EnsureStyles(font);
             EnsureArt();
@@ -145,7 +145,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>顔の大きな枠（ゴールドの縁）。自クラブはメイン画面の絵、無ければ試合の絵。</summary>
-        void DrawPsBust(Rect frame, Player player, Position position, Club club, GroundCrowd crowd, float alpha)
+        void DrawPsBust(Rect frame, Player player, Position position, Club club, IMainCrowd crowd, float alpha)
         {
             GUI.color = BcAlpha(BcGold, alpha);
             GUI.DrawTexture(frame, Texture2D.whiteTexture);
@@ -172,7 +172,7 @@ namespace SoccerClub.UI
 
         // =========================================================== ① 選手評価
 
-        void DrawRatingsBoard(Fixture fixture, Club club, GroundCrowd crowd, float t, float alpha)
+        void DrawRatingsBoard(Fixture fixture, Club club, IMainCrowd crowd, float t, float alpha)
         {
             var o = new Vector2(260f - 80f * (1f - alpha), 60f);
             DrawPsBoard(o, "PLAYER RATINGS　選手評価", (club != null ? club.Name ?? "" : "") + "　" + ResultLine(fixture, club), alpha);
@@ -223,7 +223,7 @@ namespace SoccerClub.UI
 
         // =========================================================== ②③ インタビュー
 
-        void DrawHeroInterview(GameSession session, Fixture fixture, Club club, GroundCrowd crowd, float t)
+        void DrawHeroInterview(GameSession session, Fixture fixture, Club club, IMainCrowd crowd, float t)
         {
             var ratings = MatchRatings.ForClub(fixture, club);
             if (ratings.Count == 0 || ratings[0].Player == null) return;
@@ -241,7 +241,7 @@ namespace SoccerClub.UI
             DrawInterview("HERO INTERVIEW　ヒーローインタビュー", mom.Player, position, club, crowd, plate, info, lines, t, null, score);
         }
 
-        void DrawManagerInterview(GameSession session, Fixture fixture, Club club, GroundCrowd crowd, float t)
+        void DrawManagerInterview(GameSession session, Fixture fixture, Club club, IMainCrowd crowd, float t)
         {
             var manager = club != null && club.Team != null ? club.Team.Manager : null;
             string name = manager != null && !string.IsNullOrEmpty(manager.Name) ? manager.Name : "監督";
@@ -285,7 +285,7 @@ namespace SoccerClub.UI
             return _psStand;
         }
 
-        void DrawInterview(string title, Player player, Position position, Club club, GroundCrowd crowd, string plate, string info, string[] lines, float t, StaffMember staff = null, string score = null)
+        void DrawInterview(string title, Player player, Position position, Club club, IMainCrowd crowd, string plate, string info, string[] lines, float t, StaffMember staff = null, string score = null)
         {
             float alpha = Smooth(Mathf.Clamp01(t / OpIn));
             var white = new Color(1f, 1f, 1f, alpha);

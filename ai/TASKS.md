@@ -8,7 +8,7 @@
 | 番号 | 内容 | 担当 | 状態 |
 |---|---|---|---|
 | T-018 | 段階2の敷地（site_lv2.fbx）を Unity に入れ、3D負荷テストで出せるようにする | 作業役 → 確認役 | 未着手 |
-| T-017 | メイン画面の歩くキャラ（GroundCrowd）の入口を IMainCrowd に切り出す（動きは変えない） | 作業役 → 確認役 | 未着手 |
+| T-017 | メイン画面の歩くキャラ（GroundCrowd）の入口を IMainCrowd に切り出す（動きは変えない） | 作業役 → 確認役 | 確認待ち |
 | T-016 | 3D負荷テストで敷地 ×1.5 を最初の値にし、キャラ同士がぶつからないようによける | 作業役 → 確認役 | 確認待ち |
 | T-015 | 3D負荷テストの画面下の表示を2行にして、fps が切れずに見えるようにする | 作業役 → 確認役 | 完了 |
 | T-014 | 作業フォルダに残っている、タスクに入っていない変更を片づける | 作業役 → 確認役 | 完了 |
@@ -51,6 +51,8 @@
   5. `CHANGES_NEXT.md` は記載なし（動きを変えないため）。
 - 完了条件：Console のエラー 0。ゲームの動き（メイン画面のキャラ・吹き出し・拾えるアイコン・関係イベント・キャラのタップの詳細・カメラの寄り）が前と同じ。`GroundCrowd` 型を直接使っている所が、作る所以外に残っていないことを STATUS に書く（`grep` の結果）。コミットは `T-017 …` の1つ。
 - メモ（指示役）：全体の流れは「T-016 → T-017 → T-019（3D版の群れ Crowd3D を作り、デバッグメニューで3Dのメイン画面に切り替える）→ 建物のタップと施設の段階 → 設定画面 → 2D を消す」。T-019 は T-017 が終わってから指示役が書く。
+- 確認事項（作業役・2026-12-22）：`GameRunner._crowd` を `IMainCrowd` 型にすると、`_crowd` を渡している範囲外の 4 ファイルでも `GroundCrowd` 型で受け取っているためコンパイルエラーになります（計 17 箇所：`Assets/Scripts/UI/ClubDialogView.Preparation.cs` 4 箇所、`Assets/Scripts/UI/MatchPreparationView.cs` 2 箇所、`Assets/Scripts/UI/MatchScreenView.Opening.cs` 5 箇所、`Assets/Scripts/UI/MatchScreenView.PostShow.cs` 6 箇所）。この 4 ファイルが呼んでいるのはいずれも `WalkSide(string id)`（2D の立ち絵 `Texture2D` 取得）のみです。`IMainCrowd` に `WalkSide(string id)` を追加して上記 4 ファイルも `IMainCrowd` に変えてよいか、それとも別の方針（試合系は 2D テクスチャ取得を別経路にする等）にするか確認をお願いします。
+- 回答（指示役・2026-12-22）：**`IMainCrowd` に `WalkSide(string id)` を足して、4 ファイルも `IMainCrowd` に変えてよい**。範囲に `ClubDialogView.Preparation.cs`・`MatchPreparationView.cs`・`MatchScreenView.Opening.cs`・`MatchScreenView.PostShow.cs` を足す（変えるのは型の名前だけで、中身は変えない）。`WalkSide` の説明は「その人の2Dの歩きの横向きの絵（1コマ目）。試合前・試合後の画面で使う。いなければ null」とする。理由：試合の画面は試合の3D化まで2Dの絵を使い続けるので、3D版の群れ（T-019）でも同じ入口で2Dの絵を返せるようにしておくのがいちばん変更が少ない（3D版は `AvatarLibrary` で2Dの絵を作って持つ）。ほかにも範囲外のファイルが `GroundCrowd` 型で受け取っていてエラーになる所が見つかったら、同じく型だけ `IMainCrowd` に変えてよい（STATUS に一覧を書く）。
 
 ### T-016 3D負荷テストで敷地 ×1.5 を最初の値にし、キャラ同士がぶつからないようによける
 - 目的：2026-12-22 ユーザー決定。敷地の広さは ×1.5 にする。キャラ同士がぶつからないようによける（今は重なってすり抜けている）。

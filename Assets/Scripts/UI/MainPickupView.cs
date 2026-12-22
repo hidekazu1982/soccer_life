@@ -112,7 +112,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>active はメイン画面が見えて操作できるとき。そうでない間は時間を止める（拾った文字だけは進める）。</summary>
-        public void Tick(float deltaTime, bool active, bool fullAuto, GameSession session, GroundCrowd crowd, HashSet<string> reserved)
+        public void Tick(float deltaTime, bool active, bool fullAuto, GameSession session, IMainCrowd crowd, HashSet<string> reserved)
         {
             for (int i = _gains.Count - 1; i >= 0; i--)
             {
@@ -208,7 +208,7 @@ namespace SoccerClub.UI
                 if (_items[i].Shown && !string.IsNullOrEmpty(_items[i].Id)) dest.Add(_items[i].Id);
         }
 
-        public void Draw(GameSession session, GroundCrowd crowd, Func<Vector2, Vector2> toChrome, List<Rect> hitRects, HashSet<string> bubbled, bool showIcons, Font font)
+        public void Draw(GameSession session, IMainCrowd crowd, Func<Vector2, Vector2> toChrome, List<Rect> hitRects, HashSet<string> bubbled, bool showIcons, Font font)
         {
             EnsureAssets(font);
             var previous = GUI.color;

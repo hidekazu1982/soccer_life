@@ -150,7 +150,7 @@ namespace SoccerClub.UI
         /// オープニングを描く。viewerSheet は自クラブ、opponentSheet は相手のスタメン（GameRunner の OpenLineup で組んだもの）。
         /// info は対戦カードの下の帯の文字（大会・節・日付など）。
         /// </summary>
-        public void DrawOpening(Fixture fixture, Club viewer, TeamSheet viewerSheet, TeamSheet opponentSheet, GroundCrowd crowd, string info, float t, Font font)
+        public void DrawOpening(Fixture fixture, Club viewer, TeamSheet viewerSheet, TeamSheet opponentSheet, IMainCrowd crowd, string info, float t, Font font)
         {
             EnsureStyles(font);
             EnsureArt();
@@ -260,7 +260,7 @@ namespace SoccerClub.UI
         /// bc_lineup_board（1400×860、左上 64,60）。左にピッチの上の 11 人、右に控え。
         /// 版 2.11：顔の右上にコンディションのアイコン、クラブ名の右にスタメンの総合力（11 人の合計）。opponent なら相手のスタメン（右から入る）。
         /// </summary>
-        void DrawLineupBoard(Club club, TeamSheet sheet, GroundCrowd crowd, float local, float length, bool opponent)
+        void DrawLineupBoard(Club club, TeamSheet sheet, IMainCrowd crowd, float local, float length, bool opponent)
         {
             float enter = Smooth(Mathf.Clamp01(local / OpIn));
             float leave = Smooth(Mathf.Clamp01((local - (length - OpOut)) / OpOut));
@@ -352,7 +352,7 @@ namespace SoccerClub.UI
             GUI.color = Color.white;
         }
 
-        void DrawLineupEntry(Vector2 center, Position position, Player player, Club club, GroundCrowd crowd, float alpha)
+        void DrawLineupEntry(Vector2 center, Position position, Player player, Club club, IMainCrowd crowd, float alpha)
         {
             if (alpha <= 0.01f) return;
             var face = new Rect(center.x - 42f, center.y - 42f, 84f, 84f);
@@ -370,7 +370,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>ゴールドの縁の顔枠。自クラブはメイン画面の絵（crowd）、無ければ試合の絵で、頭と肩が入るように描く。</summary>
-        void DrawOpFace(Rect face, Player player, Position position, Club club, GroundCrowd crowd, float alpha)
+        void DrawOpFace(Rect face, Player player, Position position, Club club, IMainCrowd crowd, float alpha)
         {
             RoundRect(face, BcAlpha(BcGold, alpha), 12f);
             var inner = new Rect(face.x + 4f, face.y + 4f, face.width - 8f, face.height - 8f);
@@ -439,7 +439,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>bc_focus_card（900×300、左上 64,720。この場面はまだ選手がピッチにいないので Figma の位置のまま）。</summary>
-        void DrawFocusCard(Club club, TeamSheet sheet, GroundCrowd crowd, float alpha)
+        void DrawFocusCard(Club club, TeamSheet sheet, IMainCrowd crowd, float alpha)
         {
             Position position;
             var player = FocusPlayer(sheet, out position);

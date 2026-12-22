@@ -38,7 +38,7 @@ namespace SoccerClub.UI
         readonly List<int>[] _pcRows = { new List<int>(), new List<int>(), new List<int>(), new List<int>() };
         GUIStyle _pcName;
 
-        public void DrawMatchPreparation(GameSession session, Fixture fixture, Club club, TeamSheet sheet, TeamSheet opponentSheet, GroundCrowd crowd, Font font)
+        public void DrawMatchPreparation(GameSession session, Fixture fixture, Club club, TeamSheet sheet, TeamSheet opponentSheet, IMainCrowd crowd, Font font)
         {
             EnsurePmStyles(font);
             if (_pcName == null) _pcName = new GUIStyle(_ncBold) { alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Overflow, wordWrap = false };
@@ -50,7 +50,7 @@ namespace SoccerClub.UI
             DrawPcBench(sheet, crowd);
         }
 
-        void DrawPcEleven(TeamSheet sheet, GroundCrowd crowd)
+        void DrawPcEleven(TeamSheet sheet, IMainCrowd crowd)
         {
             for (int r = 0; r < _pcRows.Length; r++) _pcRows[r].Clear();
             var slots = sheet.Formation.Slots;
@@ -91,7 +91,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>選手カード。rect の大きさに合わせて中身を縮める（基準 144×184）。</summary>
-        void DrawPcCard(Rect card, Position position, Player player, GroundCrowd crowd)
+        void DrawPcCard(Rect card, Position position, Player player, IMainCrowd crowd)
         {
             float k = card.width / PcWidth;
             float radius = 16f * k;
@@ -179,7 +179,7 @@ namespace SoccerClub.UI
             return Player.ToDisplay(sum);
         }
 
-        void DrawPcBench(TeamSheet sheet, GroundCrowd crowd)
+        void DrawPcBench(TeamSheet sheet, IMainCrowd crowd)
         {
             var bench = sheet.Bench ?? new Player[0];
             float w = PcWidth * PcBenchScale;

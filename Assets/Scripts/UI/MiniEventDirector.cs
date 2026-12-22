@@ -87,7 +87,7 @@ namespace SoccerClub.UI
         readonly Cue _play = new Cue();
         readonly Cue _next = new Cue();
         Cue _fill;
-        GroundCrowd _crowd;
+        IMainCrowd _crowd;
         bool _nextAttempted;
         string _speakerId;
         string _speakerName;
@@ -185,7 +185,7 @@ namespace SoccerClub.UI
         /// canShow はメイン画面が見えているか（試合・ダイアログなどで覆われていない）。
         /// 友達イベントは操作中でも割り込んで最後まで見せる。覆われたときだけ取りやめる（友達にはならない）。
         /// </summary>
-        public void Tick(GameSession session, GroundCrowd crowd, bool castPresent, float deltaTime, bool canShow = true)
+        public void Tick(GameSession session, IMainCrowd crowd, bool castPresent, float deltaTime, bool canShow = true)
         {
             _crowd = crowd;
             if (session == null || crowd == null || session.PlayerClub == null)
@@ -351,7 +351,7 @@ namespace SoccerClub.UI
             QueueNext(session, crowd);
         }
 
-        void QueueNext(GameSession session, GroundCrowd crowd)
+        void QueueNext(GameSession session, IMainCrowd crowd)
         {
             // 操作中は普通の話を控えに並べない。
             if (_operating || _next.Armed || _nextAttempted || !_play.Armed) return;
@@ -359,7 +359,7 @@ namespace SoccerClub.UI
             TryFill(session, crowd, _next);
         }
 
-        void FinishTalk(GameSession session, GroundCrowd crowd)
+        void FinishTalk(GameSession session, IMainCrowd crowd)
         {
             ReleaseExcept(crowd, _play, _next);
             _play.Clear();
@@ -401,7 +401,7 @@ namespace SoccerClub.UI
             QueueNext(session, crowd);
         }
 
-        bool TryFill(GameSession session, GroundCrowd crowd, Cue cue, bool friendOnly = false)
+        bool TryFill(GameSession session, IMainCrowd crowd, Cue cue, bool friendOnly = false)
         {
             crowd.CopyVisibleIds(_visible);
             for (int i = _visible.Count - 1; i >= 0; i--)
@@ -440,7 +440,7 @@ namespace SoccerClub.UI
             }
         }
 
-        void ReleaseExcept(GroundCrowd crowd, Cue leaving, Cue staying)
+        void ReleaseExcept(IMainCrowd crowd, Cue leaving, Cue staying)
         {
             if (leaving.A != null && (staying == null || !staying.Uses(leaving.A)))
                 crowd.ReleaseStand(leaving.A, null);
@@ -448,7 +448,7 @@ namespace SoccerClub.UI
                 crowd.ReleaseStand(leaving.B, null);
         }
 
-        void ReleaseCues(GroundCrowd crowd)
+        void ReleaseCues(IMainCrowd crowd)
         {
             if (crowd != null)
             {
@@ -517,13 +517,13 @@ namespace SoccerClub.UI
         /// ここでは関係イベントのアイコンを出す抽選（TryRelation）だけ行い、普通の話は始めない（常に false）。
         /// 選手同士の日常の会話は、日常の親密度イベント（PlayDailyTalk）で見せる。下の TryStartOld 以降は使っていない（動作確認後に消す）。
         /// </summary>
-        bool TryStart(GameSession session, GroundCrowd crowd)
+        bool TryStart(GameSession session, IMainCrowd crowd)
         {
             TryRelation(session, crowd);
             return false;
         }
 
-        bool TryStartOld(GameSession session, GroundCrowd crowd)
+        bool TryStartOld(GameSession session, IMainCrowd crowd)
         {
             var today = session.Time.CurrentDate.Date;
             if (TryPairBirthday(session, today, crowd)) return true;
@@ -538,7 +538,7 @@ namespace SoccerClub.UI
             return TryChatter(session);
         }
 
-        bool TryPairBirthday(GameSession session, DateTime today, GroundCrowd crowd)
+        bool TryPairBirthday(GameSession session, DateTime today, IMainCrowd crowd)
         {
             if (_visible.Count < 2) return false;
             for (int i = 0; i < _visible.Count; i++)
@@ -571,7 +571,7 @@ namespace SoccerClub.UI
             return false;
         }
 
-        bool TryPairTalk(GameSession session, GroundCrowd crowd)
+        bool TryPairTalk(GameSession session, IMainCrowd crowd)
         {
             if (_visible.Count < 2) return false;
             ShuffleVisible();
@@ -653,7 +653,7 @@ namespace SoccerClub.UI
         /// （GameSession.RelationEventReady）。アイコンが出ている間は次を抽選しない。
         /// 結婚 → 恋人 → 親友 → 友達 の順に優先する。ここでは会話を始めないので、常に false を返す。
         /// </summary>
-        bool TryRelation(GameSession session, GroundCrowd crowd)
+        bool TryRelation(GameSession session, IMainCrowd crowd)
         {
             if (_visible.Count < 2 || !session.RelationEventReady || session.PendingRelation != null) return false;
             var candidates = session.RelationEventCandidates();
@@ -708,7 +708,7 @@ namespace SoccerClub.UI
         public HashSet<string> Reserved { get; set; }
 
         /// <summary>関係イベントのアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
-        public bool PlayPendingRelation(GameSession session, GroundCrowd crowd)
+        public bool PlayPendingRelation(GameSession session, IMainCrowd crowd)
         {
             if (session == null || crowd == null) return false;
             var pending = session.PendingRelation;
@@ -759,7 +759,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>居残り練習のアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
-        public bool PlayExtraPractice(GameSession session, GroundCrowd crowd)
+        public bool PlayExtraPractice(GameSession session, IMainCrowd crowd)
         {
             if (session == null || crowd == null || !ExtraPracticeWaiting(session)) return false;
             if (Active && _talkFriend) return false;
@@ -844,7 +844,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>日常イベントのアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
-        public bool PlayDailyTalk(GameSession session, GroundCrowd crowd)
+        public bool PlayDailyTalk(GameSession session, IMainCrowd crowd)
         {
             if (session == null || crowd == null || !DailyTalkWaiting(session)) return false;
             if (Active && _talkFriend) return false;
@@ -921,7 +921,7 @@ namespace SoccerClub.UI
             return true;
         }
 
-        bool BeginRelation(GroundCrowd crowd, string firstId, string firstName, string firstLine, string secondId, string secondName, string secondLine, string result, RelationStage next)
+        bool BeginRelation(IMainCrowd crowd, string firstId, string firstName, string firstLine, string secondId, string secondName, string secondLine, string result, RelationStage next)
         {
             if (!BeginPair(crowd, firstId, firstName, firstLine, secondId, secondName, secondLine)) return false;
             // 3つ目は名前なしの吹き出しで結果を出す。注視は話しかけたほうに戻す。
@@ -976,7 +976,7 @@ namespace SoccerClub.UI
             return first + ":" + second + ":" + topic + ":" + day.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        bool BeginPair(GroundCrowd crowd, string firstId, string firstName, string firstLine, string secondId, string secondName, string secondLine)
+        bool BeginPair(IMainCrowd crowd, string firstId, string firstName, string firstLine, string secondId, string secondName, string secondLine)
         {
             if (_fill == null || crowd == null || !crowd.BeginStand(firstId, secondId)) return false;
             _fill.A = firstId;

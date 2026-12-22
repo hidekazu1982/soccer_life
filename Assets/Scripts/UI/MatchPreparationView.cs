@@ -46,7 +46,7 @@ namespace SoccerClub.UI
         GUIStyle _name;
         Font _font;
 
-        public void Draw(Club club, TeamSheet sheet, GroundCrowd crowd, Texture2D emblem, Font font)
+        public void Draw(Club club, TeamSheet sheet, IMainCrowd crowd, Texture2D emblem, Font font)
         {
             Ensure(font);
             GUI.color = Color.white;
@@ -76,7 +76,7 @@ namespace SoccerClub.UI
             GUI.color = Color.white;
         }
 
-        void DrawCard(Vector2 card, Position position, Player player, GroundCrowd crowd)
+        void DrawCard(Vector2 card, Position position, Player player, IMainCrowd crowd)
         {
             var plate = Plate(position);
             var circle = new Rect(card.x + CircleX, card.y, Circle, Circle);

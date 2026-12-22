@@ -9,7 +9,7 @@ namespace SoccerClub.UI
     /// 所属の全員を area_player / area_staff の中で歩かせる。
     /// アバターは生成時に小さいテクスチャへ焼き、毎フレームは描画だけ行う。
     /// </summary>
-    public sealed class GroundCrowd
+    public sealed class GroundCrowd : IMainCrowd
     {
         const float CharacterScale = 0.5f;
         const float WalkFrameSeconds = 0.1f;
