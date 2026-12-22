@@ -14,6 +14,28 @@
 
 ---
 
+## 2026-12-22 T-021 3Dのメイン画面：帰る選手が入口に着く前に消えないようにし、作る・消すのログを足す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Crowd3D.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **手順 1（入口までの距離で最大時間を計算）**：固定の `MainExitMaxSeconds = 8f`（および `MainEnterMaxSeconds = 10f`）を廃止し、経由点込みの実道のりを求める `ExitPathDistance`・`EnterPathDistance` と `CalcTransitMaxSeconds` を追加。帰り始めた（来始めた）時点で `道のりの長さ ÷ 速さ ＋ 3秒`（上限 `40秒`）を `MainActor.MaxStateSeconds` として保持し、入口から `1.5 * _unit` 以内に着いたら即消去するように変更。
+  - **手順 2（出入り速度をふつうの 2.5 倍へ）**：`MainExitSpeedScale` を `1.4f` → `2.5f` に変更し、`Exiting` と `Entering` の速さをふつうのメイン画面歩行速さ（`Speed * CharScale * NewModelSpeed * 1.8 = 9.072 /s`）の `2.5` 倍（`22.68 /s`）に引き上げ（足振りは実移動距離連動のためそのまま合う）。
+  - **手順 3（2D との時間ずれの扱い）**：帰り途中で再び在席になった場合はその場から `Entering` へ U ターンし、帰り途中に 2D 側の一覧から消えても入口到着（または `MaxStateSeconds`）まで歩かせる挙動を維持。
+  - **手順 4（開発ビルド専用 `[Crowd3D]` ログ）**：`Crowd3D.Tick` から `stageSquadDeparture`・`hideNonSquad` を `SyncMainScreen` へ渡し、`FindPersonName(Club, id)` で実名を取得。`Debug.isDebugBuild` のときだけ、`spawn`・`enter`・`exit`・`despawn` で `[Crowd3D] <action> id=... name=... role=選手/スタッフ reason=最初からいた/来る/帰る/不在/試合日の退場/退団(入口到着/時間切れ) dist=... max=...s elapsed=...s` の 1 行を `Debug.Log` に出力するように実装。
+  - **手順 5・6（確認・計算検証）**：
+    - 名前の衝突なし、編集した既存 C# 2 ファイルの BOM 変更なし（いずれも BOM なし）を確認。
+    - 60 FPS ステップ計算で ×1.5 敷地の各端から帰るケースを検証（速さ `22.68/s`、入口到着判定 `1.5` 以内）：
+      - 選手・横 `+96`（道上）→ 道の左端 `-124`：道のり `220.0`、最大時間 `12.70s`、実到着 **`9.65s`**（`arrived=True`）
+      - 選手・実際の道右端 `CurRoadX1 = +86` → 左端 `-124`：道のり `210.0`、最大時間 `12.26s`、実到着 **`9.20s`**（`arrived=True`）
+      - 選手・最遠点（広場右下角 `+86, -53`）→ 道経由で左端 `-124`：道のり `264.0`、最大時間 `14.64s`、実到着 **`11.18s`**（`arrived=True`）
+      - スタッフ・広場右下角 `+86, -53` → クラブハウス扉（Lv2: `-19, 48.75`）：道のり `198.1`、最大時間 `11.74s`、実到着 **`8.23s`**（`arrived=True`）
+      - スタッフ・道左端 `-124, +1` → クラブハウス扉：道のり `144.1`、最大時間 `9.36s`、実到着 **`6.22s`**（`arrived=True`）
+    - **エディタで数日進めた実ログ取得**：`Unity_RunCommand` 未接続のため未実施（エディタまたは次回の開発ビルドにて `[Crowd3D]` ログをご確認ください）。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件・警告 1 件（既存の Unity AI Assistant のみ）を確認。`Unity_RunCommand` 未接続のためエディタ再コンパイルの代わりに Unity 6000.3.26f1 付属 Roslyn `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリをビルドし、エラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 3Dのメイン画面で、帰る選手が入口に着く前に消えていたのを修正`
+- コミット：`T-021 3Dのメイン画面：帰る選手が入口に着く前に消えないようにし、作る・消すのログを足す`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`ai/assets/T-018/build_lv2.py`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-020 3Dのメイン画面：指でスライド・ピンチで寄り引き、自動で寄るのをやめる、キャラが急に消えたり出たりするのを直す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Crowd3D.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/UI/GroundCrowd.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

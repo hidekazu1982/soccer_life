@@ -41,7 +41,7 @@ namespace SoccerLife.Characters
         {
             _inner.Tick(deltaTime, club, absentees, stageSquadDeparture, hideNonSquad);
             _inner.CopyPersonSnapshots(_snapshots);
-            if (_host != null) _host.SyncMainScreen(deltaTime, club, _snapshots);
+            if (_host != null) _host.SyncMainScreen(deltaTime, club, _snapshots, stageSquadDeparture, hideNonSquad);
         }
 
         public void Draw(float dayElapsed, bool behindClubhouse, string talkingId = null)
