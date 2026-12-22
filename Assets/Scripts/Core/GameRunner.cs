@@ -529,6 +529,15 @@ namespace SoccerClub.Core
             {
                 TickCrowd(UnityEngine.Time.deltaTime);
                 bool hideCast = Session.IsClosedPeriod(Session.Time.CurrentDate);
+                if (Main3DHook.UseMain3D)
+                {
+                    _pinChrome = false;
+                    bool canControl3d = !CoveringScreen && !_title.Active;
+                    var world3d = ScreenTo(MainViewMatrix(), Input.mousePosition);
+                    var chrome3d = ScreenTo(UiFitMatrix(), Input.mousePosition);
+                    bool uiBlocked3d = HitsMainChromeForCamera(chrome3d);
+                    Main3DHook.UpdateMainCamera?.Invoke(canControl3d, uiBlocked3d, world3d);
+                }
                 if (!CoveringScreen && !hideCast && !_title.Active)
                 {
                     _pinChrome = false;
@@ -543,7 +552,10 @@ namespace SoccerClub.Core
                         _suppressOwnerOpen = ShouldSuppressOwnerOpen(chrome, world);
                     else if (!held && !up)
                         _suppressOwnerOpen = false;
-                    _crowd.HandlePointer(world, down, held, up, PointerBlocked(chrome, world));
+                    if (Main3DHook.UseMain3D && Main3DHook.BlocksWorldTap)
+                        _crowd.HandlePointer(world, false, false, true, true);
+                    else
+                        _crowd.HandlePointer(world, down, held, up, PointerBlocked(chrome, world));
                 }
                 else if (!Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0))
                 {
@@ -1799,6 +1811,8 @@ namespace SoccerClub.Core
             bool next3d = !Main3DHook.UseMain3D;
             PlayerPrefs.SetInt(MainView3DPrefKey, next3d ? 1 : 0);
             PlayerPrefs.Save();
+            ClearBubbleFocus();
+            ResetViewCamera();
             _crowd = CreateMainCrowd();
             _crowd.Load();
             _companionRefresh = 0f;
@@ -2727,6 +2741,7 @@ namespace SoccerClub.Core
         /// <summary>吹き出しが新しく出たら注視の列に入れる。同じキャラの同じ吹き出しは 1 日 1 回だけ。</summary>
         void NoteBubbleForFocus(string id, HeadBubbleKind kind)
         {
+            if (Main3DHook.UseMain3D) return;
             if (Session == null || string.IsNullOrEmpty(id) || !FocusesCamera(kind)) return;
             _focusBubbleHolders.Add(id);
             long today = Session.Time.CurrentDate.Date.Ticks;
@@ -2746,6 +2761,7 @@ namespace SoccerClub.Core
         /// <summary>拾えるアイコンが出たら注視の列に入れる（フルオートでは寄らない）。</summary>
         void NotePickupForFocus(string id)
         {
+            if (Main3DHook.UseMain3D) return;
             if (string.IsNullOrEmpty(id) || _fullAuto) return;
             EnqueueFocus(new FocusTarget { Id = id, Pickup = true, Seconds = BubbleFocusSeconds }, false);
         }
@@ -2908,6 +2924,16 @@ namespace SoccerClub.Core
             || HitsDebugMenu(chrome)
             || HitsMainDayGauge(chrome);
 
+        /// <summary>3D のスライド・ピンチを始めない UI 上（上の情報・MENU・日送り・AUTO・デバッグ・ダイアログ・キャラ詳細）。</summary>
+        bool HitsMainChromeForCamera(Vector2 chrome)
+        {
+            if (_dialogs.IsOpen || MiniEventBlocksWorld) return true;
+            if (HitsMainControls(chrome)) return true;
+            if (_debugMenu.IsOpen) return true;
+            if (_crowd != null && _crowd.SelectedId != null && DetailRect.Contains(chrome)) return true;
+            return false;
+        }
+
         /// <summary>
         /// 吹き出しの注視。ミニイベントがカメラを使っている間や吹き出しが出せない間は待つ（時間も減らさない）。
         /// 注視中のキャラの吹き出しが消えたら（タップした、期限切れなど）次へ進む。
@@ -3021,6 +3047,11 @@ namespace SoccerClub.Core
         void DrawPickups()
         {
             if (Session == null || _crowd == null) return;
+            if (Main3DHook.UseMain3D && Main3DHook.BlocksWorldTap && Event.current != null && Event.current.isMouse)
+            {
+                GUIUtility.hotControl = 0;
+                return;
+            }
             // 吹き出しと同じく、当たりを _bubbleRects に足してキャラのタップと重ならないようにする。
             _pickups.Draw(Session, _crowd, WorldToChrome, _bubbleRects, _bubbleHolders, PickupsVisible, _font);
             if (_hasBubbleFocus && _bubbleFocus.Pickup && PickupsVisible && ConsumeFocusTap(_bubbleFocus.Id, true))
@@ -3036,6 +3067,11 @@ namespace SoccerClub.Core
 
         void DrawSupportCallout()
         {
+            if (Main3DHook.UseMain3D && Main3DHook.BlocksWorldTap && Event.current != null && Event.current.isMouse)
+            {
+                GUIUtility.hotControl = 0;
+                return;
+            }
             _bubbleRects.Clear();
             _bubbleHolders.Clear();
             _focusBubbleHolders.Clear();
@@ -3451,14 +3487,22 @@ namespace SoccerClub.Core
 
             // 版 1.66：喋るだけのミニイベントではカメラを寄せない。寄るのは頭上の吹き出しと、
             // お金・能力の拾えるアイコンが出たキャラだけ。関係イベント（立ち絵の画面）の間は待つ。
+            // 3D のメイン画面では自動で寄らず、ピンチ・ホイールで寄り引きする。
+            bool use3d = Main3DHook.UseMain3D;
+            if (use3d)
+            {
+                ClearBubbleFocus();
+                ReleaseZoomHold();
+            }
+
             Vector2 focus = default;
-            bool focusing = canShow && TryBubbleFocus(deltaTime, _miniEvents.Spotlight || _miniEvents.HoldsDay, out focus);
+            bool focusing = canShow && !use3d && TryBubbleFocus(deltaTime, _miniEvents.Spotlight || _miniEvents.HoldsDay, out focus);
             // 画面のタップを吹き出しのタップとみなすのは、注視中のキャラがいるときだけ。
             _focusTapReady = focusing && _viewZoom >= FocusTapZoom;
 
             // 版 1.94：注視が終わっても、次の注視が決まるか画面タップで引くまで寄ったままにする。
             // 選手がいない期間（オフなど）とフルオートでは寄ったままにしない。
-            if (!castPresent || _fullAuto) ReleaseZoomHold();
+            if (!castPresent || _fullAuto || use3d) ReleaseZoomHold();
             bool holding = !focusing && _zoomHold;
             if (holding)
             {
@@ -3500,7 +3544,7 @@ namespace SoccerClub.Core
             _pickups.SpawnPaused = _hasBubbleFocus || _bubbleFocusQueue.Count > 0 || _bubbleFocusLater.Count > 0;
 
             float want = follow ? 2f : 1f;
-            _viewZoom = Mathf.MoveTowards(_viewZoom, want, deltaTime * 1.4f);
+            _viewZoom = use3d ? 1f : Mathf.MoveTowards(_viewZoom, want, deltaTime * 1.4f);
             float zoom = Mathf.Max(1f, _viewZoom);
             float viewW = ReferenceWidth / zoom;
             float viewH = ReferenceHeight / zoom;

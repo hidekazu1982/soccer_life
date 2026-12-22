@@ -14,6 +14,40 @@
 
 ---
 
+## 2026-12-22 T-020 3Dのメイン画面：指でスライド・ピンチで寄り引き、自動で寄るのをやめる、キャラが急に消えたり出たりするのを直す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Crowd3D.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/UI/GroundCrowd.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **手順 1（3D の自動ズーム停止）**：
+    - `GameRunner.cs` の `NoteBubbleForFocus`・`NotePickupForFocus` で `Main3DHook.UseMain3D` のときはキューへ積まないようにし、`UpdateViewCamera` でも `ClearBubbleFocus()`・`ReleaseZoomHold()`・`_viewZoom = 1f` を維持（`TryBubbleFocus` 不実行・`_focusTapReady = false`）。`ToggleMainView3D` でも注視・ズームをリセット。
+    - 吹き出し・拾えるアイコンは従来どおり頭上に出て、直接タップで開始・獲得でき、フルオート／AUTO の動きや 2D の自動ズームは一切未変更。
+  - **手順 2・3（ピンチ／ホイールで寄り引き＆指でスライド）**：
+    - `Main3DHook.cs` に `UpdateMainCamera`（`Action<bool, bool, Vector2>`）と `BlocksWorldTap`（`bool`）を追加。`GameRunner.Update` から UI ブロック判定（エンブレム・情報カード・MENU・1日進める・AUTO・フル・デバッグ・ゲージ・ダイアログ・立ち絵イベント・キャラ詳細パネル上）とメイン画面座標を渡して連携。
+    - `Main3DLoadTest.cs` の `UpdateMainCameraInput` で、2 本指ピンチ（距離が広がると寄る・狭まると引く、比率連動）とエディタ用マウスホイールに対応。カメラ距離は `50〜180`（既定 `100`、見下ろし角度 35 度は維持）で `PlayerPrefs` の `"main3d_distance"` に保存し、距離変化時に `PlaceSiteCamera`・`ApplyLighting`（影距離）を更新。
+    - 1 本指で UI 外から押し始め、メイン画面座標（1920×1080）で `16` より大きく動いたらスライドとして `DragSite` と同じ式で注視点を移動（`Clamp` により敷地倍率 ×1.5 に合わせた範囲内）。`16` 以下で離したときだけタップとして処理し、スライド中・スライド離し直後・ピンチ中・ピンチ後の全指離し待ち中は `Main3DHook.BlocksWorldTap = true` にしてキャラタップ（`Crowd3D.HandlePointer`）および吹き出し・拾えるアイコンのマウスイベント（`DrawSupportCallout`・`DrawPickups`）を完全抑止。
+  - **手順 4（3D の長押しドラッグ廃止）**：
+    - `Crowd3D.cs` から長押しドラッグ処理を削除し、短いタップによる選択・解除のみに変更（`Main3DLoadTest.cs` の `DragMainActor`・`EndDragMainActor` も削除）。2D の `GroundCrowd.cs` の長押しドラッグはそのまま維持。
+  - **手順 5（キャラが急に消えたり出たりする原因調査と修正）**：
+    - **原因の調査結果**（コード追跡による特定。`Unity_RunCommand` 未接続のためエディタでの数日進行ログ実測は未実施）：
+      1. `GameSession.CopyGroundAbsentees` が休日・非練習日・体調低下・試合後休養で選手・スタッフを不在にし、`GroundCrowd.UpdatePresence` / `Step` が「その場で左へ 1 秒歩きつつ `Alpha: 1→0` で消える（`Leaving`）」「以前いた場所 `Anchor`（道や広場の途中）に突然現れて 0.5 秒で `Alpha: 0→1` で濃くなる（`Arriving`）」を行う。2D では半透明フェードだったが、T-019 の 3D 側（`Main3DLoadTest.SyncMainScreen`）は `Alpha` フェードを持たず `!Hidden && Alpha > 0.01f` の閾値で即 `SpawnMainActor`／即 `Destroy` していたため、道や広場の真ん中で急に湧いたり消えたりして見えていた。
+      2. 土曜が試合日の翌日曜は `GroundCrowd.HideNonSquad()` がスタッフ・フロント全員を一括で `Hidden = true, Alpha = 0f` にするため、3D でその場から一斉に消えていた。
+      3. 練習日翌日の日曜は `GroundCrowd.PresentSquadForDeparture()` が休養中で非表示だった選手を一度 `Hidden = false, Alpha = 1f` にしてから同フレームで `Leaving = true` にするため、道の真ん中に一瞬湧いてすぐ消える原因にもなっていた。
+    - **直し方**：
+      - `GroundCrowd.PersonSnapshot` に読み取り専用の `Arriving`・`Hidden` を追加（既存の 2D の動きは変更なし）。
+      - `Main3DLoadTest.CacheSiteParts` でクラブハウス（Lv1/Lv2/Lv3）の `Bounds` から手前中央の正面扉位置（`_clubhouseDoorOrigBlender`）を自動取得し、敷地倍率に応じた正面扉座標を算出。入口の使い分けは **選手＝道の左端（`CurRoadX0`, 道中央）**、**チームスタッフ・フロント＝クラブハウス正面の扉の前** に決定。
+      - `MainActor` に `ActorState`（`Entering` / `Active` / `Exiting`）と `StateTimer` を導入：
+        - 初回切替直後にすでにいる人はその場に `Active` で生成。それ以降に来る人は入口に `Entering` で生成し、建物を避けて道経由で 2D 写像位置へ歩かせる（`Entering` 中は瞬間移動を掛けない）。
+        - 2D で `Leaving` になった・`HideNonSquad` 等で非表示になった・退団で消えた場合は、即削除せず `Exiting` に移し、道経由で入口へ向かって歩かせ、入口到着（距離 `1.5 * _unit` 以内）または最大 8 秒（`MainExitMaxSeconds = 8f`）で消去。帰り途中で再び在席に戻った場合はその場から U ターン。
+        - 未生成の人がいきなり `Leaving == true` で来た場合（`PresentSquadForDeparture` 等）は道の真ん中に湧かせずスキップ。`Exiting` 中のキャラは吹き出し・タップ対象から除外。
+  - **手順 6・7（確認・検証）**：
+    - 名前の衝突なし、編集した既存 C# 5 ファイルの BOM 変更なし（いずれも BOM なし）を確認。
+    - ピンチ距離クランプ（50〜180）、Lv1〜3 ×1.5 でのクラブハウス正面入口・道の左端座標、退場速度の単体数値検証（`ALL_OK`）を実施。
+    - **エディタ Play モードでの目視確認（①〜⑤）**：`Unity_RunCommand` 未接続のため未実施（実機・エディタでの確認をお願いします）。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件・警告 1 件（既存の Unity AI Assistant のみ）を確認。`Unity_RunCommand` 未接続のためエディタ再コンパイルの代わりに Unity 6000.3.26f1 付属 Roslyn `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリをビルドし、エラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 3Dのメイン画面で、指でスライドとピンチでカメラを動かせるようにし、キャラが急に消えたり出たりするのを修正`
+- コミット：`T-020 3Dのメイン画面：指でスライド・ピンチで寄り引き、自動で寄るのをやめる、キャラが急に消えたり出たりするのを直す`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`ai/assets/T-018/build_lv2.py`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-019 メイン画面を3Dに切り替えられるようにする（第1段：3Dの群れ Crowd3D、デバッグメニューで 2D⇔3D）（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Crowd3D.cs`（新規）、`Assets/SoccerLife/Scripts/Crowd3D.cs.meta`（新規）、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/UI/GroundCrowd.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

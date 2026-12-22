@@ -13,17 +13,13 @@ namespace SoccerLife.Characters
     public sealed class Crowd3D : IMainCrowd
     {
         const float ClickSlop = 16f;
-        const float LongPressSeconds = 0.45f;
 
         readonly GroundCrowd _inner = new GroundCrowd();
         readonly Main3DLoadTest _host;
         readonly List<GroundCrowd.PersonSnapshot> _snapshots = new List<GroundCrowd.PersonSnapshot>();
 
         string _pressedId;
-        bool _pressedSquad;
-        string _draggingId;
         Vector2 _pressMouse;
-        float _pressStart;
         float _pressTravel;
 
         public Crowd3D(Main3DLoadTest host)
@@ -68,7 +64,6 @@ namespace SoccerLife.Characters
 
         public bool IsPointerBusy(Vector2 mouse)
         {
-            if (_draggingId != null) return true;
             if (_host == null) return false;
             bool unused;
             return _host.HitMainActor(mouse, out unused) != null;
@@ -76,18 +71,6 @@ namespace SoccerLife.Characters
 
         public void HandlePointer(Vector2 mouse, bool down, bool held, bool up, bool blocked)
         {
-            if (up && _draggingId != null)
-            {
-                EndDrag();
-                return;
-            }
-
-            if (_draggingId != null && held)
-            {
-                if (_host != null) _host.DragMainActor(_draggingId, mouse);
-                return;
-            }
-
             if (blocked)
             {
                 if (up) CancelPress();
@@ -96,8 +79,8 @@ namespace SoccerLife.Characters
 
             if (down)
             {
-                bool isSquad = false;
-                string hit = _host != null ? _host.HitMainActor(mouse, out isSquad) : null;
+                bool unused;
+                string hit = _host != null ? _host.HitMainActor(mouse, out unused) : null;
                 if (string.IsNullOrEmpty(hit))
                 {
                     _inner.ClearSelection();
@@ -106,28 +89,16 @@ namespace SoccerLife.Characters
                 else
                 {
                     _pressedId = hit;
-                    _pressedSquad = isSquad;
                     _pressMouse = mouse;
-                    _pressStart = Time.unscaledTime;
                     _pressTravel = 0f;
                     if (_host != null) _host.SetMainActorHeld(hit);
                 }
             }
 
-            if (_pressedId != null && held && _draggingId == null && !down)
-            {
+            if (_pressedId != null && held && !down)
                 _pressTravel = Mathf.Max(_pressTravel, Vector2.Distance(mouse, _pressMouse));
-                if (_pressedSquad && Time.unscaledTime - _pressStart >= LongPressSeconds)
-                {
-                    _draggingId = _pressedId;
-                    if (_host != null) _host.DragMainActor(_draggingId, mouse);
-                }
-            }
 
-            if (_draggingId != null && held && _host != null)
-                _host.DragMainActor(_draggingId, mouse);
-
-            if (up && _pressedId != null && _draggingId == null)
+            if (up && _pressedId != null)
             {
                 if (_pressTravel < ClickSlop)
                     _inner.Select(_pressedId);
@@ -135,23 +106,10 @@ namespace SoccerLife.Characters
             }
         }
 
-        void EndDrag()
-        {
-            if (_host != null)
-            {
-                _host.EndDragMainActor(_draggingId);
-                _host.SetMainActorHeld(null);
-            }
-            _draggingId = null;
-            _pressedId = null;
-            _pressedSquad = false;
-        }
-
         void CancelPress()
         {
             if (_host != null) _host.SetMainActorHeld(null);
             _pressedId = null;
-            _pressedSquad = false;
         }
 
         public void Select(string id)

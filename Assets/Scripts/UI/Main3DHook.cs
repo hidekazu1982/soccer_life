@@ -37,5 +37,11 @@ namespace SoccerClub.UI
 
         /// <summary>メイン画面の 3D キャラ全体の表示・非表示を切り替える（閉鎖期間用）。</summary>
         public static System.Action<bool> SetMainCastVisible;
+
+        /// <summary>メイン画面の 3D カメラ操作（スライド・ピンチ・ホイール）を処理する。(canControl, uiBlocked, world1920)</summary>
+        public static System.Action<bool, bool, UnityEngine.Vector2> UpdateMainCamera;
+
+        /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
+        public static bool BlocksWorldTap;
     }
 }

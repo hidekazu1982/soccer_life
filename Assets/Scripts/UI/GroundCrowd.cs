@@ -135,16 +135,20 @@ namespace SoccerClub.UI
             public readonly Gender Gender;
             public readonly bool Visible;
             public readonly bool Leaving;
+            public readonly bool Arriving;
+            public readonly bool Hidden;
             public readonly bool Squad;
             public readonly float Alpha;
 
-            public PersonSnapshot(string id, Vector2 feet, Gender gender, bool visible, bool leaving, bool squad, float alpha)
+            public PersonSnapshot(string id, Vector2 feet, Gender gender, bool visible, bool leaving, bool arriving, bool hidden, bool squad, float alpha)
             {
                 Id = id;
                 Feet = feet;
                 Gender = gender;
                 Visible = visible;
                 Leaving = leaving;
+                Arriving = arriving;
+                Hidden = hidden;
                 Squad = squad;
                 Alpha = alpha;
             }
@@ -372,7 +376,7 @@ namespace SoccerClub.UI
                 var walker = pair.Value;
                 if (string.IsNullOrEmpty(walker.Id)) continue;
                 bool visible = !walker.Hidden && walker.Alpha > 0.01f;
-                dest.Add(new PersonSnapshot(walker.Id, walker.Feet, walker.Gender, visible, walker.Leaving, walker.Squad, walker.Alpha));
+                dest.Add(new PersonSnapshot(walker.Id, walker.Feet, walker.Gender, visible, walker.Leaving, walker.Arriving, walker.Hidden, walker.Squad, walker.Alpha));
             }
         }
 

@@ -107,7 +107,7 @@ namespace SoccerLife.Characters
         static readonly float[] CharScales = { 3f, 4f, 5f, 6f };
         int _distIdx = 1;                         // 100：80 でも引き足りなかった（ユーザー、v0.31.4）
         int _scaleIdx = 3;                        // ×6：2026-12-16 ユーザー決定（距離100・角度35・×6）
-        float SiteDistance => SiteDistances[_distIdx];
+        float SiteDistance => _mainMode ? _mainDistance : SiteDistances[_distIdx];
         float CharScale => _site != null ? CharScales[_scaleIdx] : 1f;
         Vector2 _look;                            // 注視点（横, 奥行き）。Blender の (x, y) と同じ向き
         Vector2 _lookFar;                         // 反対側から見るときの注視点
@@ -183,8 +183,18 @@ namespace SoccerLife.Characters
         const float Map2DYBottom = 1048f;
         const float MainTeleportUnits = 30f;
         const float MainMoveSpeedScale = 1.8f;
+        const float MainExitSpeedScale = 1.4f;
+        const float MainExitMaxSeconds = 8f;
+        const float MainEnterMaxSeconds = 10f;
         const float MainHeadHeightRatio = 1.15f;
         const float MainFocusHeightRatio = 0.55f;
+        const float Main3DMinDistance = 50f;
+        const float Main3DMaxDistance = 180f;
+        const float Main3DDefaultDistance = 100f;
+        const string Main3DDistancePrefKey = "main3d_distance";
+        const float MainSlideThreshold = 16f;
+
+        enum ActorState { Entering, Active, Exiting }
 
         sealed class MainActor
         {
@@ -198,12 +208,24 @@ namespace SoccerLife.Characters
             public float Alpha;
             public bool Squad;
             public bool Visible;
-            public bool Dragging;
+            public ActorState State;
+            public float StateTimer;
         }
 
         bool _mainMode;
+        bool _mainInitialized;
         bool _mainCastVisible = true;
         string _mainHeldId;
+        float _mainDistance = Main3DDefaultDistance;
+        bool _mainDistanceDirty;
+        bool _mainPinching;
+        bool _mainPinchCooldown;
+        float _mainPinchLastDist;
+        bool _mainPointerActive;
+        bool _mainSliding;
+        Vector2 _mainDownWorld;
+        Vector3 _mainLastScreen;
+        Vector2 _clubhouseDoorOrigBlender = new Vector2(-6f, 26f);
         readonly Dictionary<string, MainActor> _mainActors = new Dictionary<string, MainActor>();
         readonly List<MainActor> _mainActorList = new List<MainActor>();
         readonly HashSet<string> _mainSeenIds = new HashSet<string>();
@@ -220,12 +242,15 @@ namespace SoccerLife.Characters
 
         void Awake()
         {
+            LoadMainDistance();
             Main3DHook.Request = SetCount;
             Main3DHook.Site = SetSite;
             Main3DHook.DrawWorld = DrawWorld;
             Main3DHook.CreateCrowd = () => new Crowd3D(this);
             Main3DHook.CloseMain3D = ExitMainMode;
             Main3DHook.SetMainCastVisible = SetMainCastVisible;
+            Main3DHook.UpdateMainCamera = UpdateMainCameraInput;
+            Main3DHook.BlocksWorldTap = false;
         }
 
         void OnDestroy()
@@ -236,6 +261,8 @@ namespace SoccerLife.Characters
             Main3DHook.CreateCrowd = null;
             Main3DHook.CloseMain3D = null;
             Main3DHook.SetMainCastVisible = null;
+            Main3DHook.UpdateMainCamera = null;
+            Main3DHook.BlocksWorldTap = false;
             Main3DHook.UseMain3D = false;
             ClearMainActors();
             DestroyDecos();
@@ -434,7 +461,13 @@ namespace SoccerLife.Characters
             {
                 if (_site == null) return false;
                 _distIdx = (_distIdx + 1) % SiteDistances.Length;
+                if (_mainMode)
+                {
+                    _mainDistance = Mathf.Clamp(SiteDistances[_distIdx], Main3DMinDistance, Main3DMaxDistance);
+                    SaveMainDistance();
+                }
                 PlaceSiteCamera();
+                ApplyLighting();
                 return true;
             }
             if (code == 11)
@@ -962,6 +995,19 @@ namespace SoccerLife.Characters
             {
                 var c = kv.Value.center;
                 _siteGroupCenters[kv.Key] = new Vector2(Vector3.Dot(c, right) / _unit, Vector3.Dot(c, _back) / _unit);
+            }
+            if (groupBounds.TryGetValue(SitePartKind.Clubhouse, out var chb))
+            {
+                float cbx = Vector3.Dot(chb.center, right) / _unit;
+                float cby = Vector3.Dot(chb.center, _back) / _unit;
+                float halfBy = (Mathf.Abs(chb.extents.x * _back.x)
+                    + Mathf.Abs(chb.extents.y * _back.y)
+                    + Mathf.Abs(chb.extents.z * _back.z)) / _unit;
+                _clubhouseDoorOrigBlender = new Vector2(cbx, cby - halfBy);
+            }
+            else
+            {
+                _clubhouseDoorOrigBlender = new Vector2(-6f, 26f);
             }
         }
 
@@ -1584,12 +1630,154 @@ namespace SoccerLife.Characters
 
         // ---- メイン画面モード（Crowd3D から呼ぶ） ----
 
+        void LoadMainDistance()
+        {
+            _mainDistance = Mathf.Clamp(PlayerPrefs.GetFloat(Main3DDistancePrefKey, Main3DDefaultDistance), Main3DMinDistance, Main3DMaxDistance);
+        }
+
+        void SaveMainDistance()
+        {
+            _mainDistanceDirty = false;
+            PlayerPrefs.SetFloat(Main3DDistancePrefKey, _mainDistance);
+            PlayerPrefs.Save();
+        }
+
+        void ResetMainCameraGesture()
+        {
+            _mainPinching = false;
+            _mainPinchCooldown = false;
+            _mainPointerActive = false;
+            _mainSliding = false;
+            Main3DHook.BlocksWorldTap = false;
+            if (_mainDistanceDirty) SaveMainDistance();
+        }
+
+        void UpdateMainCameraInput(bool canControl, bool uiBlocked, Vector2 world1920)
+        {
+            bool suppressTap = false;
+            if (!_mainMode || _site == null || !canControl)
+            {
+                ResetMainCameraGesture();
+                return;
+            }
+
+            // 1. 2本指ピンチ（端末）：距離が広がったら寄る、狭まったら引く（50〜180）
+            if (Input.touchCount >= 2)
+            {
+                var t0 = Input.GetTouch(0);
+                var t1 = Input.GetTouch(1);
+                float dist = Vector2.Distance(t0.position, t1.position);
+                if (_mainPinching && _mainPinchLastDist > 1f && dist > 1f)
+                {
+                    float next = Mathf.Clamp(_mainDistance * (_mainPinchLastDist / dist), Main3DMinDistance, Main3DMaxDistance);
+                    if (Mathf.Abs(next - _mainDistance) > 0.01f)
+                    {
+                        _mainDistance = next;
+                        _mainDistanceDirty = true;
+                        PlaceSiteCamera();
+                        ApplyLighting();
+                    }
+                }
+                _mainPinchLastDist = dist;
+                _mainPinching = true;
+                _mainPinchCooldown = true;
+                _mainPointerActive = false;
+                _mainSliding = false;
+                Main3DHook.BlocksWorldTap = true;
+                return;
+            }
+
+            if (_mainPinching)
+            {
+                _mainPinching = false;
+                if (_mainDistanceDirty) SaveMainDistance();
+            }
+
+            // ピンチ直後は全ての指が離れるまでスライド・タップとして扱わない
+            if (_mainPinchCooldown)
+            {
+                if (Input.touchCount > 0 || Input.GetMouseButton(0) || Input.GetMouseButtonUp(0))
+                {
+                    Main3DHook.BlocksWorldTap = true;
+                    return;
+                }
+                _mainPinchCooldown = false;
+            }
+
+            // 2. マウスホイール（エディタ用）：上回しで寄る、下回しで引く（50〜180）
+            float wheel = Input.mouseScrollDelta.y;
+            if (!uiBlocked && Mathf.Abs(wheel) > 0.001f)
+            {
+                float next = Mathf.Clamp(_mainDistance * Mathf.Pow(0.9f, wheel), Main3DMinDistance, Main3DMaxDistance);
+                if (Mathf.Abs(next - _mainDistance) > 0.01f)
+                {
+                    _mainDistance = next;
+                    PlaceSiteCamera();
+                    ApplyLighting();
+                    SaveMainDistance();
+                }
+            }
+
+            // 3. 1本指スライド：UI 外で押し始め、16（メイン画面座標）より大きく動いたら注視点を動かす
+            bool hasTouch = Input.touchCount == 1;
+            bool down = hasTouch ? Input.GetTouch(0).phase == TouchPhase.Began : Input.GetMouseButtonDown(0);
+            bool up = hasTouch
+                ? (Input.GetTouch(0).phase == TouchPhase.Ended || Input.GetTouch(0).phase == TouchPhase.Canceled)
+                : Input.GetMouseButtonUp(0);
+            bool held = hasTouch ? !up : Input.GetMouseButton(0);
+            Vector3 screenPos = hasTouch ? (Vector3)Input.GetTouch(0).position : Input.mousePosition;
+
+            if (down)
+            {
+                _mainSliding = false;
+                _mainPointerActive = !uiBlocked;
+                _mainDownWorld = world1920;
+                _mainLastScreen = screenPos;
+            }
+            else if (_mainPointerActive && held)
+            {
+                if (!_mainSliding && Vector2.Distance(world1920, _mainDownWorld) > MainSlideThreshold)
+                {
+                    _mainSliding = true;
+                    _mainLastScreen = screenPos;
+                }
+                if (_mainSliding)
+                {
+                    var d = screenPos - _mainLastScreen;
+                    _mainLastScreen = screenPos;
+                    if (d.sqrMagnitude >= 0.01f && Screen.height > 0)
+                    {
+                        float perPx = 2f * SiteDistance * Mathf.Tan(SiteFov * 0.5f * Mathf.Deg2Rad) / Screen.height;
+                        float sx = _flip ? -1f : 1f;
+                        var dl = new Vector2(-d.x * perPx * sx, -d.y * perPx / Mathf.Sin(SiteTilt * Mathf.Deg2Rad) * sx);
+                        if (_flip) _lookFar += dl; else _look += dl;
+                        _look = Clamp(_look);
+                        _lookFar = Clamp(_lookFar);
+                        PlaceSiteCamera();
+                    }
+                    suppressTap = true;
+                }
+            }
+
+            if (up)
+            {
+                if (_mainSliding) suppressTap = true;
+                _mainPointerActive = false;
+                _mainSliding = false;
+            }
+
+            Main3DHook.BlocksWorldTap = suppressTap;
+        }
+
         internal void EnterMainMode()
         {
             Clear();
             _count = -1;
             _clubColorManual = false;
+            LoadMainDistance();
+            ResetMainCameraGesture();
             _mainMode = true;
+            _mainInitialized = false;
             _mainCastVisible = true;
             _mainHeldId = null;
             EnsureCamera();
@@ -1598,7 +1786,9 @@ namespace SoccerLife.Characters
         internal void ExitMainMode()
         {
             ClearMainActors();
+            ResetMainCameraGesture();
             _mainHeldId = null;
+            _mainInitialized = false;
             if (!_mainMode) return;
             _mainMode = false;
             DestroySite();
@@ -1650,6 +1840,65 @@ namespace SoccerLife.Characters
             return 1;
         }
 
+        Vector2 PosToBlender(Vector3 pos)
+        {
+            var right = Vector3.Cross(Vector3.up, _back);
+            return new Vector2(Vector3.Dot(pos, right) / _unit, Vector3.Dot(pos, _back) / _unit);
+        }
+
+        Vector2 RoadLeftEntranceBlender()
+        {
+            return new Vector2(CurRoadX0, (CurStripY0 + CurStripY1) * 0.5f);
+        }
+
+        Vector2 ClubhouseEntranceBlender()
+        {
+            Vector2 anchor = _siteGroupCenters.TryGetValue(SitePartKind.Clubhouse, out var gc) ? gc : _clubhouseDoorOrigBlender;
+            Vector2 shift = (anchor - ExpandCenter) * (SiteExpand - 1f);
+            return _clubhouseDoorOrigBlender + shift;
+        }
+
+        /// <summary>選手は道の左端、スタッフ・フロントはクラブハウス正面の入口を返す。</summary>
+        Vector2 EntranceBlenderFor(bool isSquad)
+        {
+            return isSquad ? RoadLeftEntranceBlender() : ClubhouseEntranceBlender();
+        }
+
+        /// <summary>入口から敷地内の目標へ（建物を避けて道経由で）進むための次の経由点。</summary>
+        Vector3 NextEnterWaypoint(MainActor actor, Vector3 pos, Vector3 finalTarget)
+        {
+            var cur = PosToBlender(pos);
+            if (!actor.Squad)
+            {
+                var door = ClubhouseEntranceBlender();
+                if (cur.y > CurStripY1 + 0.5f)
+                    return SitePoint(door.x, CurStripY1);
+            }
+            var dst = PosToBlender(finalTarget);
+            if (cur.x < CurPlazaX0 - 0.5f && dst.y < CurStripY0 - 0.5f)
+                return SitePoint(CurPlazaX0 + 2f, (CurStripY0 + CurStripY1) * 0.5f);
+            return finalTarget;
+        }
+
+        /// <summary>敷地内から入口へ（建物を避けて道経由で）帰るための次の経由点。</summary>
+        Vector3 NextExitWaypoint(MainActor actor, Vector3 pos)
+        {
+            var cur = PosToBlender(pos);
+            float roadMidY = (CurStripY0 + CurStripY1) * 0.5f;
+            // 広場（道より手前）にいるときは、まず道の帯へ上がる
+            if (cur.y < CurStripY0 - 0.5f)
+                return SitePoint(Mathf.Clamp(cur.x, CurPlazaX0, CurPlazaX1), roadMidY);
+
+            var gate = EntranceBlenderFor(actor.Squad);
+            if (!actor.Squad)
+            {
+                // クラブハウス正面へ上がる前に、道の接続点（扉の真南）まで道沿いに歩く
+                if (cur.y < CurStripY1 + 0.5f && Mathf.Abs(cur.x - gate.x) > 2.5f)
+                    return SitePoint(gate.x, CurStripY1);
+            }
+            return SitePoint(gate.x, gate.y);
+        }
+
         Vector3 Map2DToSite(Vector2 feet2D)
         {
             float tx = Mathf.InverseLerp(Map2DX0, Map2DX1, feet2D.x);
@@ -1669,7 +1918,7 @@ namespace SoccerLife.Characters
             return null;
         }
 
-        MainActor SpawnMainActor(GroundCrowd.PersonSnapshot snap, Vector3 startPos)
+        MainActor SpawnMainActor(GroundCrowd.PersonSnapshot snap, Vector3 startPos, ActorState state)
         {
             int g = snap.Gender == Gender.Female ? 1 : 0;
             uint h = StableHash(snap.Id);
@@ -1702,11 +1951,27 @@ namespace SoccerLife.Characters
                 Alpha = snap.Alpha,
                 Squad = snap.Squad,
                 Visible = true,
+                State = state,
+                StateTimer = 0f,
             };
             root.SetActive(_mainCastVisible);
             _mainActors.Add(snap.Id, actor);
             _mainActorList.Add(actor);
             return actor;
+        }
+
+        void MoveMainActorToward(MainActor actor, Vector3 waypoint, float maxStep, float dt, bool clampWalkArea)
+        {
+            var tr = actor.Go.transform;
+            Vector3 diff = waypoint - tr.position; diff.y = 0f;
+            float dist = diff.magnitude;
+            if (dist <= 0.05f * _unit || maxStep <= 0f) return;
+            Vector3 dir = diff / dist;
+            float move = Mathf.Min(dist, maxStep);
+            Vector3 next = tr.position + dir * move;
+            tr.position = clampWalkArea ? ClampToWalkArea(next) : next;
+            var look = Quaternion.LookRotation(dir, Vector3.up);
+            tr.rotation = Quaternion.RotateTowards(tr.rotation, look, AvoidTurnSpeed * dt);
         }
 
         internal void SyncMainScreen(float deltaTime, Club club, List<GroundCrowd.PersonSnapshot> people)
@@ -1732,66 +1997,146 @@ namespace SoccerLife.Characters
 
             _mainSeenIds.Clear();
             float dt = Mathf.Max(0f, deltaTime);
-            float maxStep = Speed * CharScale * NewModelSpeed * MainMoveSpeedScale * dt;
+            float baseStep = Speed * CharScale * NewModelSpeed * MainMoveSpeedScale * dt;
+            float exitStep = baseStep * MainExitSpeedScale;
             float teleportDist = MainTeleportUnits * _unit;
+            bool firstSync = !_mainInitialized;
 
             if (people != null)
             {
                 for (int i = 0; i < people.Count; i++)
                 {
                     var snap = people[i];
-                    if (!snap.Visible) continue;
-                    _mainSeenIds.Add(snap.Id);
-                    var target = Map2DToSite(snap.Feet);
-
+                    bool presentIn2D = snap.Visible && !snap.Leaving;
                     MainActor actor;
-                    if (!_mainActors.TryGetValue(snap.Id, out actor))
-                    {
-                        SpawnMainActor(snap, target);
-                        continue;
-                    }
+                    bool exists = _mainActors.TryGetValue(snap.Id, out actor);
 
-                    actor.Alpha = snap.Alpha;
-                    actor.Squad = snap.Squad;
-                    actor.Visible = true;
-                    if (actor.Go == null) continue;
-                    if (actor.Go.activeSelf != _mainCastVisible) actor.Go.SetActive(_mainCastVisible);
-                    if (actor.Dragging || actor.Id == _mainHeldId) continue;
+                    if (presentIn2D)
+                    {
+                        _mainSeenIds.Add(snap.Id);
+                        var target = Map2DToSite(snap.Feet);
 
-                    var tr = actor.Go.transform;
-                    Vector3 diff = target - tr.position; diff.y = 0f;
-                    float dist = diff.magnitude;
-                    if (dist > teleportDist)
-                    {
-                        tr.position = target;
-                        actor.LastPos = target;
+                        if (!exists)
+                        {
+                            // 初回（切替直後）にすでにいる人はその場に出す。
+                            // それ以降に新しく現れた人（Arriving 等）は入口（選手＝道の左端、スタッフ・フロント＝クラブハウス正面）から歩いて入ってくる。
+                            if (firstSync && !snap.Arriving)
+                            {
+                                SpawnMainActor(snap, target, ActorState.Active);
+                            }
+                            else
+                            {
+                                var gate = EntranceBlenderFor(snap.Squad);
+                                SpawnMainActor(snap, SitePoint(gate.x, gate.y), ActorState.Entering);
+                            }
+                            continue;
+                        }
+
+                        actor.Alpha = snap.Alpha;
+                        actor.Squad = snap.Squad;
+                        actor.Visible = true;
+                        if (actor.Go == null) continue;
+                        if (actor.Go.activeSelf != _mainCastVisible) actor.Go.SetActive(_mainCastVisible);
+
+                        // 帰り途中だった人が再び在席に戻ったら、その場から引き返す
+                        if (actor.State == ActorState.Exiting)
+                        {
+                            actor.State = ActorState.Entering;
+                            actor.StateTimer = 0f;
+                        }
+
+                        if (actor.Id == _mainHeldId) continue;
+
+                        if (actor.State == ActorState.Entering)
+                        {
+                            actor.StateTimer += dt;
+                            var wp = NextEnterWaypoint(actor, actor.Go.transform.position, target);
+                            bool onRoad = PosToBlender(actor.Go.transform.position).y <= CurStripY1 + 0.5f;
+                            MoveMainActorToward(actor, wp, exitStep, dt, false);
+                            Vector3 rem = target - actor.Go.transform.position; rem.y = 0f;
+                            if ((onRoad && rem.magnitude <= 2.5f * _unit) || actor.StateTimer >= MainEnterMaxSeconds)
+                            {
+                                actor.State = ActorState.Active;
+                                actor.StateTimer = 0f;
+                            }
+                        }
+                        else
+                        {
+                            var tr = actor.Go.transform;
+                            Vector3 diff = target - tr.position; diff.y = 0f;
+                            if (diff.magnitude > teleportDist)
+                            {
+                                tr.position = target;
+                                actor.LastPos = target;
+                            }
+                            else
+                            {
+                                MoveMainActorToward(actor, target, baseStep, dt, true);
+                            }
+                        }
                     }
-                    else if (dist > 0.05f * _unit && maxStep > 0f)
+                    else
                     {
-                        Vector3 dir = diff / dist;
-                        float move = Mathf.Min(dist, maxStep);
-                        tr.position = ClampToWalkArea(tr.position + dir * move);
-                        var look = Quaternion.LookRotation(dir, Vector3.up);
-                        tr.rotation = Quaternion.RotateTowards(tr.rotation, look, AvoidTurnSpeed * dt);
+                        // 帰る（Leaving）または隠れた（HideNonSquad・Hidden）場合：
+                        // すでに 3D にいる人だけ入口へ向かって歩かせる（まだ 3D にいない人は新しく湧かせない）。
+                        if (exists && actor.Go != null)
+                        {
+                            _mainSeenIds.Add(snap.Id);
+                            actor.Squad = snap.Squad;
+                            if (actor.State != ActorState.Exiting)
+                            {
+                                actor.State = ActorState.Exiting;
+                                actor.StateTimer = 0f;
+                            }
+                        }
                     }
                 }
             }
 
-            // いなくなった人・非表示になった人の 3D キャラを消す
+            // リストから消えた人（退団など）もその場で消さず入口へ帰らせる
+            for (int i = 0; i < _mainActorList.Count; i++)
+            {
+                var a = _mainActorList[i];
+                if (!_mainSeenIds.Contains(a.Id) && a.State != ActorState.Exiting)
+                {
+                    a.State = ActorState.Exiting;
+                    a.StateTimer = 0f;
+                }
+            }
+
+            // 帰っている途中のキャラを入口へ歩かせ、到着または最大 8 秒で消す
             _mainRemoveIds.Clear();
-            foreach (var pair in _mainActors)
-                if (!_mainSeenIds.Contains(pair.Key)) _mainRemoveIds.Add(pair.Key);
+            for (int i = 0; i < _mainActorList.Count; i++)
+            {
+                var a = _mainActorList[i];
+                if (a.State != ActorState.Exiting) continue;
+                if (a.Go == null) { _mainRemoveIds.Add(a.Id); continue; }
+                a.StateTimer += dt;
+                a.Visible = true;
+                if (a.Go.activeSelf != _mainCastVisible) a.Go.SetActive(_mainCastVisible);
+                var gate = EntranceBlenderFor(a.Squad);
+                var gateWorld = SitePoint(gate.x, gate.y);
+                var wp = NextExitWaypoint(a, a.Go.transform.position);
+                MoveMainActorToward(a, wp, exitStep, dt, false);
+                Vector3 toGate = gateWorld - a.Go.transform.position; toGate.y = 0f;
+                if (toGate.magnitude <= 1.5f * _unit || a.StateTimer >= MainExitMaxSeconds)
+                    _mainRemoveIds.Add(a.Id);
+            }
+
             for (int i = 0; i < _mainRemoveIds.Count; i++)
             {
                 string id = _mainRemoveIds[i];
-                var a = _mainActors[id];
+                MainActor a;
+                if (!_mainActors.TryGetValue(id, out a)) continue;
                 if (a.Go != null) Destroy(a.Go);
                 _mainActors.Remove(id);
                 _mainActorList.Remove(a);
                 if (_mainHeldId == id) _mainHeldId = null;
             }
 
-            // 見た目の重なり解消（地面上で押し離す）
+            if (people != null && people.Count > 0) _mainInitialized = true;
+
+            // 見た目の重なり解消（地面上で押し離す。Active 同士のみクランプ付きで押し離す）
             ResolveMainOverlaps(2);
 
             // 実際の移動距離から歩きの足振りと向き（止まっているときはカメラのほう）を更新
@@ -1807,7 +2152,7 @@ namespace SoccerLife.Characters
                 var tr = a.Go.transform;
                 Vector3 delta = tr.position - a.LastPos; delta.y = 0f;
                 float moved = delta.magnitude;
-                bool moving = dt > 1e-5f && !a.Dragging && a.Id != _mainHeldId && moved > 0.002f * _unit;
+                bool moving = dt > 1e-5f && a.Id != _mainHeldId && moved > 0.002f * _unit;
                 if (moving && a.Rig != null)
                     a.Phase += Mathf.PI * 2f * moved / (Stride * _unit * CharScale);
                 else if (!moving && hasCamDir && dt > 0f)
@@ -1829,12 +2174,12 @@ namespace SoccerLife.Characters
                 for (int i = 0; i < count; i++)
                 {
                     var ai = _mainActorList[i];
-                    if (ai.Go == null || !ai.Visible) continue;
+                    if (ai.Go == null || !ai.Visible || ai.State != ActorState.Active) continue;
                     var ti = ai.Go.transform;
                     for (int j = i + 1; j < count; j++)
                     {
                         var aj = _mainActorList[j];
-                        if (aj.Go == null || !aj.Visible) continue;
+                        if (aj.Go == null || !aj.Visible || aj.State != ActorState.Active) continue;
                         var tj = aj.Go.transform;
                         Vector3 diff = ti.position - tj.position; diff.y = 0f;
                         float dSq = diff.sqrMagnitude;
@@ -1845,8 +2190,8 @@ namespace SoccerLife.Characters
                             ? diff / d
                             : new Vector3(Mathf.Cos(i * 1.7f + j), 0f, Mathf.Sin(i * 1.7f + j));
                         float overlap = minDist - d;
-                        bool iHold = ai.Dragging || ai.Id == _mainHeldId;
-                        bool jHold = aj.Dragging || aj.Id == _mainHeldId;
+                        bool iHold = ai.Id == _mainHeldId;
+                        bool jHold = aj.Id == _mainHeldId;
                         float pushI = iHold == jHold ? 0.5f : iHold ? 0f : 1f;
                         float pushJ = 1f - pushI;
                         if (pushI > 0f) ti.position = ClampToWalkArea(ti.position + dir * (overlap * pushI));
@@ -1874,7 +2219,7 @@ namespace SoccerLife.Characters
             pt = default;
             MainActor a;
             if (string.IsNullOrEmpty(id) || !_mainCastVisible || !_mainActors.TryGetValue(id, out a)) return false;
-            if (!a.Visible || a.Alpha < 0.35f || a.Go == null) return false;
+            if (!a.Visible || a.State == ActorState.Exiting || a.Alpha < 0.35f || a.Go == null) return false;
             Vector3 world = a.Go.transform.position + Vector3.up * (_unit * CharScale * MainHeadHeightRatio);
             return TryProjectWorldToMain(world, out pt, out _);
         }
@@ -1884,7 +2229,7 @@ namespace SoccerLife.Characters
             pt = default;
             MainActor a;
             if (string.IsNullOrEmpty(id) || !_mainCastVisible || !_mainActors.TryGetValue(id, out a)) return false;
-            if (!a.Visible || a.Alpha < 0.35f || a.Go == null) return false;
+            if (!a.Visible || a.State == ActorState.Exiting || a.Alpha < 0.35f || a.Go == null) return false;
             Vector3 world = a.Go.transform.position + Vector3.up * (_unit * CharScale * MainFocusHeightRatio);
             return TryProjectWorldToMain(world, out pt, out _);
         }
@@ -1900,7 +2245,7 @@ namespace SoccerLife.Characters
             for (int i = 0; i < _mainActorList.Count; i++)
             {
                 var a = _mainActorList[i];
-                if (!a.Visible || a.Alpha <= 0.01f || a.Go == null) continue;
+                if (!a.Visible || a.State == ActorState.Exiting || a.Alpha <= 0.01f || a.Go == null) continue;
                 Vector3 feetW = a.Go.transform.position;
                 Vector3 headW = feetW + Vector3.up * headH;
                 Vector3 vpFeet = _cam.WorldToViewportPoint(feetW);
@@ -1926,27 +2271,6 @@ namespace SoccerLife.Characters
         internal void SetMainActorHeld(string id)
         {
             _mainHeldId = id;
-        }
-
-        internal void DragMainActor(string id, Vector2 mouse1920)
-        {
-            MainActor a;
-            if (_cam == null || string.IsNullOrEmpty(id) || !_mainActors.TryGetValue(id, out a) || a.Go == null) return;
-            a.Dragging = true;
-            Ray ray = _cam.ViewportPointToRay(new Vector3(mouse1920.x / 1920f, 1f - mouse1920.y / 1080f, 0f));
-            if (Mathf.Abs(ray.direction.y) <= 1e-4f) return;
-            float t = -ray.origin.y / ray.direction.y;
-            if (t <= 0f) return;
-            Vector3 p = ClampToWalkArea(ray.origin + ray.direction * t);
-            a.Go.transform.position = p;
-            a.LastPos = p;
-        }
-
-        internal void EndDragMainActor(string id)
-        {
-            MainActor a;
-            if (!string.IsNullOrEmpty(id) && _mainActors.TryGetValue(id, out a))
-                a.Dragging = false;
         }
 
         void LateUpdate()
