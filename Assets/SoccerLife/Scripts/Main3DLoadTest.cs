@@ -69,6 +69,7 @@ namespace SoccerLife.Characters
         int _layerFrames;
         long _tris;
         GUIStyle _style;
+        readonly GUIContent _statsContent = new GUIContent();
         string _line = "";
         float _logTimer;
 
@@ -1343,20 +1344,57 @@ namespace SoccerLife.Characters
             _logTimer = 0f;
         }
 
-        string StatsLine()
+        void StatsLines(out string metrics, out string settings)
         {
+            metrics = "";
+            settings = "";
             int n = _frames.Count;
-            if (n == 0) return "";
+            if (n == 0) return;
             var list = new List<float>(_frames);
             list.Sort();
             float avg = _frameSum / n;
             float p99 = list[Mathf.Min(n - 1, (int)(n * 0.99f))];
             float worst = list[n - 1];
-            string clubName = CurrentClubName();
-            return string.Format("{7}3D x{0}  {1:F1} fps  (1% low {2:F1} fps / worst {3:F0} ms)  tris {4:F0}k  {5}x{6}",
+            metrics = string.Format("3D x{0}  {1:F1} fps  (1% low {2:F1} / worst {3:F0} ms)  tris {4:F0}k  {5}x{6}",
                 _count, 1f / avg, 1f / p99, worst * 1000f, (_tris + _siteTris + _decoTris) / 1000f,
-                _rt != null ? _rt.width : 0, _rt != null ? _rt.height : 0,
-                _site != null ? "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0") + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + (" " + StyleNames[_renderStyle]) + (string.IsNullOrEmpty(clubName) ? "" : " " + clubName) + " site x" + SiteExpand.ToString("0.#") + " deco " + DecoCount + "  " : "");
+                _rt != null ? _rt.width : 0, _rt != null ? _rt.height : 0);
+            if (_site != null)
+            {
+                string clubName = CurrentClubName();
+                settings = "敷地Lv" + _siteLv + " 距離" + SiteDistance.ToString("F0") + " 角度" + SiteTilt.ToString("F0")
+                    + " キャラ×" + CharScale.ToString("0.#") + (_newModel ? " 新" : " 旧") + " " + StyleNames[_renderStyle]
+                    + (string.IsNullOrEmpty(clubName) ? "" : " " + clubName)
+                    + " site x" + SiteExpand.ToString("0.#") + " deco " + DecoCount;
+            }
+        }
+
+        string StatsLine()
+        {
+            StatsLines(out string metrics, out string settings);
+            if (string.IsNullOrEmpty(metrics)) return "";
+            return string.IsNullOrEmpty(settings) ? metrics : metrics + "\n" + settings;
+        }
+
+        void DrawStatsRow(Rect rect, string text, float k)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            int maxSize = Mathf.Max(1, Mathf.RoundToInt(30f * k));
+            int minSize = Mathf.Max(1, Mathf.RoundToInt(20f * k));
+            _statsContent.text = text;
+            int size = maxSize;
+            _style.fontSize = size;
+            float w = _style.CalcSize(_statsContent).x;
+            if (w > rect.width && size > minSize)
+            {
+                size = Mathf.Clamp(Mathf.FloorToInt(size * (rect.width / w)), minSize, maxSize);
+                _style.fontSize = size;
+                while (size > minSize && _style.CalcSize(_statsContent).x > rect.width)
+                {
+                    size--;
+                    _style.fontSize = size;
+                }
+            }
+            GUI.Label(rect, _statsContent, _style);
         }
 
         void WriteLog(string text)
@@ -1383,21 +1421,44 @@ namespace SoccerLife.Characters
 
             if (_style == null)
             {
-                _style = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold };
+                _style = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 30,
+                    fontStyle = FontStyle.Bold,
+                    wordWrap = false,
+                    clipping = TextClipping.Clip,
+                    alignment = TextAnchor.MiddleLeft,
+                };
                 _style.normal.textColor = Color.white;
             }
-            _line = StatsLine();
+            StatsLines(out string line1, out string line2);
+            _line = string.IsNullOrEmpty(line2) ? line1 : line1 + "\n" + line2;
             // 画面の座標で、下の中央（左下・右下のボタンの間）に出す。メイン画面の座標は端末によって上下が切れるため
+            // 2 行のときも下端（Screen.height - 94 * k）を保って上へ伸ばす
             var keep = GUI.matrix;
             GUI.matrix = Matrix4x4.identity;
             float k = Screen.height / 1080f;
-            _style.fontSize = Mathf.RoundToInt(30 * k);
-            var box = new Rect(Screen.width * 0.17f, Screen.height - 150f * k, Screen.width * 0.62f, 56f * k);
+            bool twoLines = !string.IsNullOrEmpty(line2);
+            float boxH = (twoLines ? 100f : 56f) * k;
+            float bottom = Screen.height - 94f * k;
+            var box = new Rect(Screen.width * 0.17f, bottom - boxH, Screen.width * 0.62f, boxH);
             var prev = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.65f);
             GUI.DrawTexture(box, Texture2D.whiteTexture);
             GUI.color = prev;
-            GUI.Label(new Rect(box.x + 14f * k, box.y + 6f * k, box.width - 20f * k, box.height - 8f * k), _line, _style);
+            float padX = 14f * k;
+            float padY = 6f * k;
+            float innerW = box.width - padX * 2f;
+            if (twoLines)
+            {
+                float rowH = (boxH - padY * 2f) * 0.5f;
+                DrawStatsRow(new Rect(box.x + padX, box.y + padY, innerW, rowH), line1, k);
+                DrawStatsRow(new Rect(box.x + padX, box.y + padY + rowH, innerW, rowH), line2, k);
+            }
+            else
+            {
+                DrawStatsRow(new Rect(box.x + padX, box.y + padY, innerW, boxH - padY * 2f), line1, k);
+            }
             GUI.matrix = keep;
         }
     }

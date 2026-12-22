@@ -14,6 +14,23 @@
 
 ---
 
+## 2026-12-22 T-015 3D負荷テストの画面下の表示を2行にして、fps が切れずに見えるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - `Main3DLoadTest.cs` に `StatsLines(out string metrics, out string settings)`・`DrawStatsRow(Rect rect, string text, float k)`・`_statsContent` を追加し（名前の衝突なし）、`StatsLine()` を 2 行形式に変更：
+    - 1 行目（計測値）：`3D x45  30.0 fps  (1% low 25.3 / worst 52 ms)  tris 320k  1920x720`
+    - 2 行目（設定、敷地表示時のみ）：`敷地Lv3 距離130 角度35 キャラ×6 新 ハイブリッド アヒル・ヴィレッジ site x2 deco 40`（敷地を出していないときは 2 行目なし）。
+  - `DrawWorld()` で 2 行のときは枠の高さを `100f * k`（1 行のみのときは従来の `56f * k`）にし、枠の下端（`Screen.height - 94f * k`）を保ったまま上方向のみに伸ばして、左下の「フル」「デバッグ」ボタンや右下の「1日進める」ボタンとかぶらないように配置。
+  - `_style` に `wordWrap = false`・`clipping = TextClipping.Clip`・`alignment = TextAnchor.MiddleLeft` を設定し、`DrawStatsRow` で各行を独立に `CalcSize` 計測して枠幅を超える場合は最小 `20 * k` まで自動縮小し、折り返さず 1 行に収めるように実装。
+  - `load3d_log.txt` へのログ出力（`WriteLog(StatsLine())`）も同じ 2 行（1 行目が計測値、2 行目が設定）になることを確認。
+  - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - 1920×1080 および 2400×1080 での最長設定（`敷地Lv3 距離160 角度45 キャラ×6 新 ハイブリッド レッサーパンダ・ローヴァーズ site x1.5 deco 40` と 1 行目計測値）をシミュレーション描画で検証し、両解像度とも fps・1% low・worst・tris および設定行が切れず、左下・右下のボタンとも重ならないことを確認済み（なお Unity エディタ Play モードの Game ビュー実機目視は `Unity_RunCommand` 未接続のため未実施）。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件を確認。既存の Unity AI Assistant の Account API 警告 1 件のみ。ただし `Unity_RunCommand` 未接続のためエディタ上での再コンパイル・Play モード目視確認は未実施。代替として Unity 6000.3.26f1 付属の Roslyn コンパイラ `csc.dll` で `Assembly-CSharp` をビルドし、コンパイルエラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 3D負荷テストの画面下の表示が長くて fps が見えなかったのを修正`
+- コミット：`T-015 3D負荷テストの画面下の表示を2行にして、fps が切れずに見えるようにする`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-014 作業フォルダに残っている、タスクに入っていない変更を片づける（作業役）
 - 変えたファイル：`.gitignore`、`ProjectSettings/ProjectSettings.asset`、`ai/assets/T-014/before.diff`（新規作成）、`ai/STATUS.md`、`ai/TASKS.md`（また `Assets/Scripts/Match/MatchSimulationManager.cs`・`Assets/Scripts/Core/GameSession.Save.cs` を `git checkout` で元に戻した）
 - したこと：
