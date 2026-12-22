@@ -25,5 +25,17 @@ namespace SoccerClub.UI
         {
             return Site != null && Site(code);
         }
+
+        /// <summary>メイン画面を 3D の群れ（Crowd3D）で表示しているか。</summary>
+        public static bool UseMain3D;
+
+        /// <summary>3D 版の群れ（Crowd3D）を作る工場。未登録（非開発ビルド等）なら null。</summary>
+        public static System.Func<IMainCrowd> CreateCrowd;
+
+        /// <summary>メイン画面の 3D 表示を閉じて、敷地と 3D キャラを片づける。</summary>
+        public static System.Action CloseMain3D;
+
+        /// <summary>メイン画面の 3D キャラ全体の表示・非表示を切り替える（閉鎖期間用）。</summary>
+        public static System.Action<bool> SetMainCastVisible;
     }
 }

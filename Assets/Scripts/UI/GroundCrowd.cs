@@ -127,10 +127,34 @@ namespace SoccerClub.UI
             Staff
         }
 
+        /// <summary>3D 側の見た目同期に使う、各キャラの現在状態（読み取り専用）。</summary>
+        public readonly struct PersonSnapshot
+        {
+            public readonly string Id;
+            public readonly Vector2 Feet;
+            public readonly Gender Gender;
+            public readonly bool Visible;
+            public readonly bool Leaving;
+            public readonly bool Squad;
+            public readonly float Alpha;
+
+            public PersonSnapshot(string id, Vector2 feet, Gender gender, bool visible, bool leaving, bool squad, float alpha)
+            {
+                Id = id;
+                Feet = feet;
+                Gender = gender;
+                Visible = visible;
+                Leaving = leaving;
+                Squad = squad;
+                Alpha = alpha;
+            }
+        }
+
         sealed class Walker
         {
             public string Id;
             public Zone Zone;
+            public Gender Gender;
             public AvatarFrames Frames;
             public Vector2 Feet;
             public Vector2 Target;
@@ -335,6 +359,20 @@ namespace SoccerClub.UI
                 var walker = pair.Value;
                 if (walker.Hidden || walker.Alpha < 0.35f || walker.Frames == null) continue;
                 if (!string.IsNullOrEmpty(walker.Id)) dest.Add(walker.Id);
+            }
+        }
+
+        /// <summary>現在管理している全員の足もと位置・性別・表示状態を dest へ詰め直す。</summary>
+        public void CopyPersonSnapshots(List<PersonSnapshot> dest)
+        {
+            if (dest == null) return;
+            dest.Clear();
+            foreach (var pair in _walkers)
+            {
+                var walker = pair.Value;
+                if (string.IsNullOrEmpty(walker.Id)) continue;
+                bool visible = !walker.Hidden && walker.Alpha > 0.01f;
+                dest.Add(new PersonSnapshot(walker.Id, walker.Feet, walker.Gender, visible, walker.Leaving, walker.Squad, walker.Alpha));
             }
         }
 
@@ -586,6 +624,7 @@ namespace SoccerClub.UI
                     }
 
                     walker.Squad = _squadFlags[i];
+                    walker.Gender = _genders[i];
                     if (walker.Zone != _zones[i])
                     {
                         walker.Zone = _zones[i];
@@ -603,6 +642,7 @@ namespace SoccerClub.UI
                 {
                     Id = _ids[i],
                     Zone = _zones[i],
+                    Gender = _genders[i],
                     Frames = _library.Create(_ids[i], uniform, hair, 0, OutfitOf(_zones[i]), _genders[i]),
                     Squad = _squadFlags[i],
                     Hair = hair,
@@ -1117,6 +1157,19 @@ namespace SoccerClub.UI
 
         void DrawGrowthLabel(Walker walker, Rect body, float dayElapsed)
         {
+            DrawGrowthLabelAt(walker, body.center.x, body.y, dayElapsed);
+        }
+
+        /// <summary>指定 id のキャラの成長増減（＋／−）を、指定した頭上位置（メイン画面 1920×1080）に描く。</summary>
+        public void DrawGrowthPopupAt(string id, Vector2 headPoint, float dayElapsed)
+        {
+            Walker walker;
+            if (!TryWalker(id, out walker) || walker.Hidden || walker.Alpha <= 0.01f) return;
+            DrawGrowthLabelAt(walker, headPoint.x, headPoint.y, dayElapsed);
+        }
+
+        void DrawGrowthLabelAt(Walker walker, float centerX, float topY, float dayElapsed)
+        {
             if (dayElapsed < 0f) return;
             int delta;
             if (!_growthDelta.TryGetValue(walker.Id, out delta) || delta == 0) return;
@@ -1128,7 +1181,7 @@ namespace SoccerClub.UI
             EnsureGrowthStyles();
             var previous = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, alpha);
-            var label = new Rect(body.center.x - 48f, body.y + 18f - rise, 96f, 32f);
+            var label = new Rect(centerX - 48f, topY + 18f - rise, 96f, 32f);
             DrawSigned(label, delta, delta > 0 ? _plusStyle : _minusStyle, delta > 0 ? _plusShadow : _minusShadow);
             GUI.color = previous;
         }

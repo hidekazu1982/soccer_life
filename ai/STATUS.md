@@ -14,6 +14,37 @@
 
 ---
 
+## 2026-12-22 T-019 メイン画面を3Dに切り替えられるようにする（第1段：3Dの群れ Crowd3D、デバッグメニューで 2D⇔3D）（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Crowd3D.cs`（新規）、`Assets/SoccerLife/Scripts/Crowd3D.cs.meta`（新規）、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/UI/GroundCrowd.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **手順 1（2D⇔3D 切り替えと負荷テストとの棲み分け）**：
+    - `Main3DHook.cs` に `UseMain3D`・`CreateCrowd`（`Func<IMainCrowd>`）・`CloseMain3D`・`SetMainCastVisible` を追加。
+    - `GameRunner.cs` のデバッグメニュー「3D負荷テスト」に `"メイン画面 2D⇔3D を切替"` を追加。`PlayerPrefs` の `"main_view_3d"`（既定 `0`＝2D）を保存し、`CreateMainCrowd()` で `GroundCrowd`／`Main3DHook.CreateCrowd()` を作り直して `Load()`・`TickCrowd(0f)` を実行（未登録なら 2D のまま）。`AttachSession` でも同設定を復元、`ResetRunState` で 3D メイン画面を片づける。
+    - 3D メイン画面モード時は負荷テストのダミー 45 体や FPS 黒帯バーを出さず、逆に負荷テスト項目（Lv1/2/3＋45体）を押したときは一時的に 2D の群れへ戻してから負荷テストを開始するよう衝突を防止。
+  - **手順 2（`Crowd3D` 新規作成）**：
+    - `Assets/SoccerLife/Scripts/Crowd3D.cs`（`SoccerLife.Characters.Crowd3D : IMainCrowd`）とユニーク GUID（`0c2c69f804644d88aa09dbd24de89c2b`、プロジェクト内重複 0 件）の `.meta` を作成。
+    - 内部に `GroundCrowd` を 1 つ持ち、誰を出すか・立ち止まり・2 人向き合い・退場・恋人の並び・選択・成長ポップ時刻・試合前後の 2D 立ち絵（`WalkSide`）・`DrawGrowthRow` などの全ロジックをそのまま委譲。
+    - `GroundCrowd.cs` には既存の動きを変えずに読み取り専用の `PersonSnapshot`／`CopyPersonSnapshots`（`Walker.Gender` 保持）と、共通化した `DrawGrowthPopupAt` のみ追加。
+  - **手順 3・4（位置の写像・3D キャラ生成・敷地段階）**：
+    - `Main3DLoadTest.cs` にメイン画面モード（`EnterMainMode` / `ExitMainMode` / `SyncMainScreen` 等）を追加し、`LoadSiteCore`・`CreateChibiModel`・`PoseRig` を負荷テストと共通化。
+    - 2D の足もと位置（x: 31〜1888、y: 1048〜469）を 3D 敷地（既定 ×1.5）の道・広場へ一次写像して `ClampToWalkArea` で収め、速度上限つきでなめらかに移動（遠距離時は瞬間移動）、地面上の押し離し（2 回反復）・移動方向への回転・停止時はカメラ方向を向く姿勢・移動距離連動の足振りを実装。
+    - 中の `GroundCrowd` で表示中（`!Hidden && Alpha > 0.01f`、`IsLeaving` 中も残り 2D と同じタイミングで消える）の人だけ 3D 2 頭身を生成し、いなくなったら破棄。性別は本人の `Gender`、髪型・髪色は FNV-1a の決定論ハッシュ（`StableHash`、`Random` 不使用）で `HairIdsByGender[性別]`・`HairColors` から常に固定選択。ユニフォームは自クラブの `EmblemIndex` のクラブカラー、カメラ・倍率・ハイブリッド・×1.5 は 3D テストの既定値をそのまま使用。敷地の段階はスタジアム Lv（1〜20＝`site_lv1`、21〜80＝`site_lv2`、81〜＝`site_lv3`）で切替。閉鎖期間（`hideCast`）は 3D キャラを非表示化。
+  - **手順 5・6（頭上／注視座標と描画順）**：
+    - `TryProjectMainHead`（足もと＋`1.15 * unit * CharScale`）・`TryProjectMainFocus`（足もと＋`0.55 * unit * CharScale`）で 3D カメラからメイン画面 1920×1080 座標へ投影（画面外なら `false`）。
+    - `GameRunner.DrawGameGui` で `Main3DHook.UseMain3D` のときは 2D 背景・2D クラブハウス・2D キャラ・2D 建物矩形タップを飛ばし、「`Main3DHook.DrawWorld`（3D の絵、2 倍ズームの `GUI.matrix` をそのまま適用）→ `Crowd3D.Draw`（成長の「＋」のみ 3D 頭上へ描画）→ 吹き出し・拾えるアイコン・UI」の順に描画。2D モードの経路は一切変更なし。
+  - **手順 7（タップ・ドラッグ）**：
+    - 3D キャラの足もと〜頭上の画面矩形で当たり判定（重なったらカメラに近いほう）を行い、短タップで選択・選手の長押しで地面上のドラッグ移動を実装。メイン画面モード中は負荷テスト用の 3D カメラドラッグ（`DragSite`）を無効化。
+  - **手順 8・9（確認・検証）**：
+    - 名前の衝突なし、編集した既存 C# 4 ファイル（`Main3DHook.cs`・`GroundCrowd.cs`・`GameRunner.cs`・`Main3DLoadTest.cs`）の BOM 変更なし（いずれも BOM なし）を確認。
+    - 2D→3D 一次写像・L 字クランプ・決定論ハッシュ・スタジアム Lv→敷地段階変換の単体数値検証（`ALL_OK`）を実施。
+    - **エディタ Play モードでの目視確認（①頭上の吹き出し・拾えるアイコン、②タップ詳細、③カメラ寄り、④1 日進行、⑤試合前後の顔の絵）**：`Unity_RunCommand` 未接続のためエディタ上での Play 実行確認は未実施（コード上は `Crowd3D` が `TryHeadPoint` / `TryFocusPoint` / `HandlePointer` / `WalkSide` 等を通じて既存 2D 仕組みへ接続されていることを確認済み。実機・エディタでの確認をお願いします）。
+- Unity Console のエラー：0 件（`Unity_ReadConsole` でエラー 0 件・警告 1 件（既存の Unity AI Assistant のみ）を確認。`Unity_RunCommand` 未接続のためエディタ再コンパイルの代わりに Unity 6000.3.26f1 付属 Roslyn `csc.dll` で `SoccerClub`・`Assembly-CSharp`（`Crowd3D.cs` 含む）両アセンブリをビルドし、エラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- メイン画面を3Dの敷地と3Dのキャラで見せる切り替えをデバッグメニューに追加`
+- コミット：`T-019 メイン画面を3Dに切り替えられるようにする（第1段：3Dの群れ Crowd3D、デバッグメニューで 2D⇔3D）`
+- 気になったこと：
+  - 3D メイン画面モード中は 2D の見えない建物矩形（特に画面中央右の `ClubhouseRect`）が地面タップによる選択解除と干渉しないよう、2D 建物当たり判定（`DrawBuildingHits`）をスキップしています（3D の建物タップは次のタスクで実装予定）。
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`ai/assets/T-018/build_lv2.py`）がありますが、本コミットには含めていません。
+
 ## 2026-12-22 T-018 段階2の敷地（site_lv2.fbx）を Unity に入れ、3D負荷テストで出せるようにする（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Load3D/site_lv2.fbx`（新規）、`Assets/SoccerLife/Resources/Load3D/site_lv2.fbx.meta`（新規）、`Assets/Scripts/Core/GameRunner.cs`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、および `ai/assets/T-018/` 配下 8 ファイル（そのまま残置してコミットに含める）
 - したこと：

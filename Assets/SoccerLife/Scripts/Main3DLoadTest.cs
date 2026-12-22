@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using SoccerClub.Core;
+using SoccerClub.Data;
 using SoccerClub.UI;
 using SoccerClub.World;
 using UnityEngine;
@@ -175,6 +176,39 @@ namespace SoccerLife.Characters
         long _decoSingleTris;
         long _decoTris;
 
+        // メイン画面モード（Crowd3D 用：本物のクラブの選手・スタッフ・フロントを 3D の敷地に出す）
+        const float Map2DX0 = 31f;
+        const float Map2DX1 = 1888f;
+        const float Map2DYTop = 469f;
+        const float Map2DYBottom = 1048f;
+        const float MainTeleportUnits = 30f;
+        const float MainMoveSpeedScale = 1.8f;
+        const float MainHeadHeightRatio = 1.15f;
+        const float MainFocusHeightRatio = 0.55f;
+
+        sealed class MainActor
+        {
+            public string Id;
+            public GameObject Go;
+            public WalkRig Rig;
+            public int GenderIndex;
+            public float Phase;
+            public float Amp;
+            public Vector3 LastPos;
+            public float Alpha;
+            public bool Squad;
+            public bool Visible;
+            public bool Dragging;
+        }
+
+        bool _mainMode;
+        bool _mainCastVisible = true;
+        string _mainHeldId;
+        readonly Dictionary<string, MainActor> _mainActors = new Dictionary<string, MainActor>();
+        readonly List<MainActor> _mainActorList = new List<MainActor>();
+        readonly HashSet<string> _mainSeenIds = new HashSet<string>();
+        readonly List<string> _mainRemoveIds = new List<string>();
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
         {
@@ -189,6 +223,9 @@ namespace SoccerLife.Characters
             Main3DHook.Request = SetCount;
             Main3DHook.Site = SetSite;
             Main3DHook.DrawWorld = DrawWorld;
+            Main3DHook.CreateCrowd = () => new Crowd3D(this);
+            Main3DHook.CloseMain3D = ExitMainMode;
+            Main3DHook.SetMainCastVisible = SetMainCastVisible;
         }
 
         void OnDestroy()
@@ -196,6 +233,11 @@ namespace SoccerLife.Characters
             if (Main3DHook.DrawWorld == (System.Action)DrawWorld) Main3DHook.DrawWorld = null;
             Main3DHook.Request = null;
             Main3DHook.Site = null;
+            Main3DHook.CreateCrowd = null;
+            Main3DHook.CloseMain3D = null;
+            Main3DHook.SetMainCastVisible = null;
+            Main3DHook.UseMain3D = false;
+            ClearMainActors();
             DestroyDecos();
             if (_decoMesh != null) { Destroy(_decoMesh); _decoMesh = null; }
             if (_decoMat != null) { Destroy(_decoMat); _decoMat = null; }
@@ -206,6 +248,12 @@ namespace SoccerLife.Characters
         {
             if (count < 0)
             {
+                if (_mainMode)
+                {
+                    Clear();
+                    _count = -1;
+                    return true;
+                }
                 DestroySite();
                 _clubColorManual = false;
                 Clear();
@@ -214,6 +262,14 @@ namespace SoccerLife.Characters
                 if (_light != null) _light.gameObject.SetActive(false);
                 ReleaseTexture();
                 return true;
+            }
+
+            if (_mainMode)
+            {
+                ClearMainActors();
+                _mainMode = false;
+                _mainHeldId = null;
+                Main3DHook.UseMain3D = false;
             }
 
             if (count > 0 && _prefab == null)
@@ -390,7 +446,7 @@ namespace SoccerLife.Characters
             }
             if (code == 12)
             {
-                if (_site == null) return false;
+                if (_site == null || _mainMode) return false;
                 SetNewModel(!_newModel);
                 return true;
             }
@@ -407,6 +463,8 @@ namespace SoccerLife.Characters
                 _renderStyle = (_renderStyle + 1) % StyleNames.Length;
                 ApplyToon(_site, _toon, _renderStyle == 0);
                 foreach (var c in _newChars) if (c != null) ApplyToon(c, _toon);
+                foreach (var a in _mainActorList) if (a.Go != null) ApplyToon(a.Go, _toon);
+                ApplyClubColor();
                 ApplyLighting();
                 return true;
             }
@@ -439,11 +497,16 @@ namespace SoccerLife.Characters
                 ResetStats();
                 return true;
             }
-            if (code <= 0) { DestroySite(); _clubColorManual = false; return true; }
+            if (code <= 0) { if (_mainMode) return false; DestroySite(); _clubColorManual = false; return true; }
 
+            return LoadSiteCore(code, false);
+        }
+
+        bool LoadSiteCore(int code, bool forMainScreen)
+        {
             var prefab = Resources.Load<GameObject>("Load3D/site_lv" + code);
             if (prefab == null) { Debug.LogError("[Load3D] Resources/Load3D/site_lv" + code + " がありません"); return false; }
-            if (_count < 0) _count = 0;
+            if (!forMainScreen && _count < 0) _count = 0;
             EnsureCamera();
             DestroySite();
 
@@ -456,8 +519,9 @@ namespace SoccerLife.Characters
             SetLayer(_site);
 
             // 大きさ：敷地の 1 をキャラの背の高さ（倍率をかける前）に合わせる
-            foreach (var w in _walkers) if (w.Go != null) w.Go.transform.localScale = Vector3.one;
-            float charH = CharHeight();
+            if (!forMainScreen)
+                foreach (var w in _walkers) if (w.Go != null) w.Go.transform.localScale = Vector3.one;
+            float charH = forMainScreen ? 1f : CharHeight();
             var b = BoundsOf(_site);
             float raw = Mathf.Max(b.size.x, b.size.z);
             if (raw > 0.01f) _site.transform.localScale *= charH * SiteWidth / raw;
@@ -480,20 +544,34 @@ namespace SoccerLife.Characters
             ApplySiteExpand();
             RebuildDecos();
 
-            // 歩いているキャラを広場へ移し、倍率をかける
-            foreach (var w in _walkers)
+            if (!forMainScreen)
             {
-                if (w.Go == null) continue;
-                var p = RandomPoint();
-                w.Go.transform.position = p;
-                w.Target = RandomPoint(p);
-                w.LastPos = p;
-                w.Stuck = 0f;
+                // 歩いているキャラを広場へ移し、倍率をかける
+                foreach (var w in _walkers)
+                {
+                    if (w.Go == null) continue;
+                    var p = RandomPoint();
+                    w.Go.transform.position = p;
+                    w.Target = RandomPoint(p);
+                    w.LastPos = p;
+                    w.Stuck = 0f;
+                }
+                ApplyCharScale();
+                ResolveOverlaps(4);
+                foreach (var w in _walkers) if (w.Go != null) w.LastPos = w.Go.transform.position;
+                SetNewModel(true);
             }
-            ApplyCharScale();
-            ResolveOverlaps(4);
-            foreach (var w in _walkers) if (w.Go != null) w.LastPos = w.Go.transform.position;
-            SetNewModel(true);
+            else
+            {
+                // 既存のメイン画面 3D キャラがいる場合はトゥーン・クラブ色・倍率を当て直す
+                foreach (var a in _mainActorList)
+                {
+                    if (a.Go == null) continue;
+                    a.Go.transform.localScale = Vector3.one * CharScale;
+                    ApplyToon(a.Go, _toon);
+                }
+                ApplyClubColor();
+            }
 
             // 光と環境光は控えめにする（芝が白く飛んで見えたため）
             _light.intensity = 0.85f;
@@ -509,9 +587,12 @@ namespace SoccerLife.Characters
             _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * 1.4f).normalized);
 
             PlaceSiteCamera();
-            ResetStats();
-            WriteLog("site lv" + code + " tris=" + _siteTris + " renderers=" + _site.GetComponentsInChildren<Renderer>().Length
-                + " unit=" + _unit.ToString("F2"));
+            if (!forMainScreen)
+            {
+                ResetStats();
+                WriteLog("site lv" + code + " tris=" + _siteTris + " renderers=" + _site.GetComponentsInChildren<Renderer>().Length
+                    + " unit=" + _unit.ToString("F2"));
+            }
             return true;
         }
 
@@ -543,6 +624,46 @@ namespace SoccerLife.Characters
             return prefab;
         }
 
+        /// <summary>2 頭身キャラ（体＋カツラ＋顔）を 1 体作り、足もとを親の原点にそろえて返す。</summary>
+        GameObject CreateChibiModel(string name, int genderIdx, string hairId, int hairColorIdx, Transform parent)
+        {
+            var prefab = LoadCharPrefab(hairId);
+            if (prefab == null) return null;
+            var c = Instantiate(prefab, Vector3.zero, Quaternion.identity);
+            c.name = name;
+            // 顔の向き：顔の板が体の中心より前にある向きを、歩く向き（+z）に合わせる
+            Renderer face = null, body = null;
+            foreach (var r in c.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.name.StartsWith("face_mask")) { face = r; r.sharedMaterial = FaceMat(genderIdx, r.sharedMaterial); }
+                else if (r.name.StartsWith("base2_body")) { body = r; r.sharedMaterial = BodyMat(r.sharedMaterial); }
+                else r.sharedMaterial = HairMat(hairId, hairColorIdx, r.sharedMaterial);   // カツラ
+            }
+            if (face != null && body != null)
+            {
+                var d = face.bounds.center - body.bounds.center; d.y = 0f;
+                if (d.sqrMagnitude > 1e-8f) c.transform.rotation = Quaternion.FromToRotation(d.normalized, Vector3.forward) * c.transform.rotation;
+            }
+            // 体（髪を含めない）の高さでそろえる。髪は頭の骨に付いているので体と同じ倍率になる
+            if (body != null)
+            {
+                var bb = body.bounds;
+                if (bb.size.y > 1e-4f) c.transform.localScale *= _unit * BodyHeightRatio / bb.size.y;
+                bb = body.bounds;
+                c.transform.position -= new Vector3(bb.center.x, bb.min.y, bb.center.z);
+            }
+            else
+            {
+                var b = BoundsOf(c);
+                if (b.size.y > 1e-4f) c.transform.localScale *= _unit / b.size.y;
+                b = BoundsOf(c);
+                c.transform.position -= new Vector3(b.center.x, b.min.y, b.center.z);
+            }
+            c.transform.SetParent(parent, false);
+            SetLayer(c);
+            return c;
+        }
+
         void SetNewModel(bool on)
         {
             foreach (var c in _newChars) if (c != null) Destroy(c);
@@ -572,41 +693,11 @@ namespace SoccerLife.Characters
                 var valid = validByGender[g];
                 if (valid.Count == 0) continue;
                 string hairId = valid[Random.Range(0, valid.Count)];
-                var c = Instantiate(_charPrefabs[hairId], Vector3.zero, Quaternion.identity);
-                c.name = "char2_" + i;
-                // 顔の向き：顔の板が体の中心より前にある向きを、歩く向き（+z）に合わせる
-                Renderer face = null, body = null;
-                foreach (var r in c.GetComponentsInChildren<Renderer>(true))
-                {
-                    if (r.name.StartsWith("face_mask")) { face = r; r.sharedMaterial = FaceMat(g, r.sharedMaterial); }
-                    else if (r.name.StartsWith("base2_body")) { body = r; r.sharedMaterial = BodyMat(r.sharedMaterial); }
-                    else r.sharedMaterial = HairMat(hairId, (i / 2) % HairColors.Length, r.sharedMaterial);   // カツラ
-                }
-                if (face != null && body != null)
-                {
-                    var d = face.bounds.center - body.bounds.center; d.y = 0f;
-                    if (d.sqrMagnitude > 1e-8f) c.transform.rotation = Quaternion.FromToRotation(d.normalized, Vector3.forward) * c.transform.rotation;
-                }
-                // 体（髪を含めない）の高さでそろえる。髪は頭の骨に付いているので体と同じ倍率になる
-                if (body != null)
-                {
-                    var bb = body.bounds;
-                    if (bb.size.y > 1e-4f) c.transform.localScale *= _unit * BodyHeightRatio / bb.size.y;
-                    bb = body.bounds;
-                    c.transform.position -= new Vector3(bb.center.x, bb.min.y, bb.center.z);
-                }
-                else
-                {
-                    var b = BoundsOf(c);
-                    if (b.size.y > 1e-4f) c.transform.localScale *= _unit / b.size.y;
-                    b = BoundsOf(c);
-                    c.transform.position -= new Vector3(b.center.x, b.min.y, b.center.z);
-                }
-                c.transform.SetParent(w.Go.transform, false);
+                var c = CreateChibiModel("char2_" + i, g, hairId, (i / 2) % HairColors.Length, w.Go.transform);
+                if (c == null) continue;
                 w.Rig = MakeRig(c);
                 w.Phase = Random.Range(0f, Mathf.PI * 2f);
                 w.Amp = 0f;
-                SetLayer(c);
                 _newChars.Add(c);
             }
             ShowOldModel(false);
@@ -792,6 +883,8 @@ namespace SoccerLife.Characters
         {
             foreach (var w in _walkers)
                 if (w.Go != null) w.Go.transform.localScale = Vector3.one * CharScale;
+            foreach (var a in _mainActorList)
+                if (a.Go != null) a.Go.transform.localScale = Vector3.one * CharScale;
         }
 
         /// <summary>指（マウス）のドラッグで注視点を動かす。動かす量は画面の上の地面の動きに合わせる。</summary>
@@ -930,6 +1023,18 @@ namespace SoccerLife.Characters
                 }
                 ResolveOverlaps(4);
                 foreach (var w in _walkers) if (w.Go != null) w.LastPos = w.Go.transform.position;
+                foreach (var a in _mainActorList)
+                {
+                    if (a.Go == null) continue;
+                    var pos = a.Go.transform.position;
+                    float bx = Vector3.Dot(pos, right) / _unit;
+                    float by = Vector3.Dot(pos, _back) / _unit;
+                    float nbx = ExpandCenter.x + (bx - ExpandCenter.x) * ratio;
+                    float nby = ExpandCenter.y + (by - ExpandCenter.y) * ratio;
+                    var np = ClampToWalkArea(SitePoint(nbx, nby));
+                    a.Go.transform.position = np;
+                    a.LastPos = np;
+                }
                 _look = Clamp(_look);
                 _lookFar = Clamp(_lookFar);
                 _appliedExpand = s;
@@ -1448,14 +1553,18 @@ namespace SoccerLife.Characters
         /// </summary>
         void PoseWalker(Walker w, float step)
         {
-            var r = w.Rig;
+            if (w.Go == null) return;
+            PoseRig(w.Rig, w.Go.transform, ref w.Amp, w.Phase, w.Wait <= 0f, step);
+        }
+
+        void PoseRig(WalkRig r, Transform tr, ref float amp, float phase, bool moving, float step)
+        {
             if (r == null || r.Root == null) return;
-            w.Amp = Mathf.MoveTowards(w.Amp, w.Wait > 0f ? 0f : 1f, 5f * step);
+            amp = Mathf.MoveTowards(amp, moving ? 1f : 0f, 5f * step);
             for (int i = 0; i < r.Bones.Length; i++) r.Bones[i].localRotation = r.Rest[i];
-            float a = w.Amp;
+            float a = amp;
             if (a <= 0.001f) { r.Root.localPosition = r.RootPos; return; }
-            float s = Mathf.Sin(w.Phase), c = Mathf.Cos(w.Phase);
-            var tr = w.Go.transform;
+            float s = Mathf.Sin(phase), c = Mathf.Cos(phase);
             Vector3 right = tr.right, up = tr.up;
             var B = r.Bones;
             // 回す順は親から子へ（子の軸は親の今の向きで計算するため）
@@ -1473,11 +1582,378 @@ namespace SoccerLife.Characters
             r.Root.localPosition = r.RootPos + Vector3.up * (0.02f * _unit * Mathf.Abs(c) * a);
         }
 
+        // ---- メイン画面モード（Crowd3D から呼ぶ） ----
+
+        internal void EnterMainMode()
+        {
+            Clear();
+            _count = -1;
+            _clubColorManual = false;
+            _mainMode = true;
+            _mainCastVisible = true;
+            _mainHeldId = null;
+            EnsureCamera();
+        }
+
+        internal void ExitMainMode()
+        {
+            ClearMainActors();
+            _mainHeldId = null;
+            if (!_mainMode) return;
+            _mainMode = false;
+            DestroySite();
+            _clubColorManual = false;
+            if (_count < 0)
+            {
+                if (_cam != null) _cam.gameObject.SetActive(false);
+                if (_light != null) _light.gameObject.SetActive(false);
+                ReleaseTexture();
+            }
+        }
+
+        internal void SetMainCastVisible(bool visible)
+        {
+            if (_mainCastVisible == visible) return;
+            _mainCastVisible = visible;
+            for (int i = 0; i < _mainActorList.Count; i++)
+            {
+                var a = _mainActorList[i];
+                if (a.Go != null) a.Go.SetActive(visible && a.Visible);
+            }
+        }
+
+        void ClearMainActors()
+        {
+            for (int i = 0; i < _mainActorList.Count; i++)
+                if (_mainActorList[i].Go != null) Destroy(_mainActorList[i].Go);
+            _mainActors.Clear();
+            _mainActorList.Clear();
+        }
+
+        static uint StableHash(string text)
+        {
+            uint h = 2166136261u;
+            if (string.IsNullOrEmpty(text)) return h;
+            for (int i = 0; i < text.Length; i++)
+            {
+                h ^= text[i];
+                h *= 16777619u;
+            }
+            return h;
+        }
+
+        static int SiteLevelForStadium(Club club)
+        {
+            int lv = club != null ? club.Facilities.Get(FacilityKind.Stadium).Level : 1;
+            if (lv >= 81) return 3;
+            if (lv >= 21) return 2;
+            return 1;
+        }
+
+        Vector3 Map2DToSite(Vector2 feet2D)
+        {
+            float tx = Mathf.InverseLerp(Map2DX0, Map2DX1, feet2D.x);
+            float ty = Mathf.InverseLerp(Map2DYBottom, Map2DYTop, feet2D.y);
+            float bx = Mathf.Lerp(CurRoadX0, CurRoadX1, tx);
+            float by = Mathf.Lerp(CurPlazaY0, CurStripY1, ty);
+            return ClampToWalkArea(SitePoint(bx, by));
+        }
+
+        string ResolveHairId(int genderIdx, uint hash)
+        {
+            var ids = HairIdsByGender[genderIdx];
+            string picked = ids[(int)(hash % (uint)ids.Length)];
+            if (LoadCharPrefab(picked) != null) return picked;
+            for (int k = 0; k < ids.Length; k++)
+                if (LoadCharPrefab(ids[k]) != null) return ids[k];
+            return null;
+        }
+
+        MainActor SpawnMainActor(GroundCrowd.PersonSnapshot snap, Vector3 startPos)
+        {
+            int g = snap.Gender == Gender.Female ? 1 : 0;
+            uint h = StableHash(snap.Id);
+            string hairId = ResolveHairId(g, h);
+            if (hairId == null) return null;
+            int hairColor = (int)((h / (uint)HairIdsByGender[g].Length) % (uint)HairColors.Length);
+
+            var root = new GameObject("main3d_" + snap.Id);
+            root.transform.position = startPos;
+            root.transform.localScale = Vector3.one * CharScale;
+            Vector3 toCam = _cam != null ? -_cam.transform.forward : -_back;
+            toCam.y = 0f;
+            if (toCam.sqrMagnitude > 1e-6f) root.transform.rotation = Quaternion.LookRotation(toCam.normalized, Vector3.up);
+
+            var model = CreateChibiModel("char2_" + snap.Id, g, hairId, hairColor, root.transform);
+            if (model == null) { Destroy(root); return null; }
+            ApplyToon(model, _toon);
+            ApplyClubColor();
+            SetLayer(root);
+
+            var actor = new MainActor
+            {
+                Id = snap.Id,
+                Go = root,
+                Rig = MakeRig(model),
+                GenderIndex = g,
+                Phase = (h % 360u) * Mathf.Deg2Rad,
+                Amp = 0f,
+                LastPos = startPos,
+                Alpha = snap.Alpha,
+                Squad = snap.Squad,
+                Visible = true,
+            };
+            root.SetActive(_mainCastVisible);
+            _mainActors.Add(snap.Id, actor);
+            _mainActorList.Add(actor);
+            return actor;
+        }
+
+        internal void SyncMainScreen(float deltaTime, Club club, List<GroundCrowd.PersonSnapshot> people)
+        {
+            if (!_mainMode) EnterMainMode();
+            int desiredLv = SiteLevelForStadium(club);
+            if (_site == null || _siteLv != desiredLv)
+                if (!LoadSiteCore(desiredLv, true)) return;
+
+            if (!_clubColorManual && club != null)
+            {
+                var clubs = WorldFactory.Clubs;
+                if (clubs != null && clubs.Length > 0 && club.EmblemIndex >= 1 && club.EmblemIndex <= clubs.Length)
+                {
+                    int idx = club.EmblemIndex - 1;
+                    if (_clubColorIdx != idx)
+                    {
+                        _clubColorIdx = idx;
+                        ApplyClubColor();
+                    }
+                }
+            }
+
+            _mainSeenIds.Clear();
+            float dt = Mathf.Max(0f, deltaTime);
+            float maxStep = Speed * CharScale * NewModelSpeed * MainMoveSpeedScale * dt;
+            float teleportDist = MainTeleportUnits * _unit;
+
+            if (people != null)
+            {
+                for (int i = 0; i < people.Count; i++)
+                {
+                    var snap = people[i];
+                    if (!snap.Visible) continue;
+                    _mainSeenIds.Add(snap.Id);
+                    var target = Map2DToSite(snap.Feet);
+
+                    MainActor actor;
+                    if (!_mainActors.TryGetValue(snap.Id, out actor))
+                    {
+                        SpawnMainActor(snap, target);
+                        continue;
+                    }
+
+                    actor.Alpha = snap.Alpha;
+                    actor.Squad = snap.Squad;
+                    actor.Visible = true;
+                    if (actor.Go == null) continue;
+                    if (actor.Go.activeSelf != _mainCastVisible) actor.Go.SetActive(_mainCastVisible);
+                    if (actor.Dragging || actor.Id == _mainHeldId) continue;
+
+                    var tr = actor.Go.transform;
+                    Vector3 diff = target - tr.position; diff.y = 0f;
+                    float dist = diff.magnitude;
+                    if (dist > teleportDist)
+                    {
+                        tr.position = target;
+                        actor.LastPos = target;
+                    }
+                    else if (dist > 0.05f * _unit && maxStep > 0f)
+                    {
+                        Vector3 dir = diff / dist;
+                        float move = Mathf.Min(dist, maxStep);
+                        tr.position = ClampToWalkArea(tr.position + dir * move);
+                        var look = Quaternion.LookRotation(dir, Vector3.up);
+                        tr.rotation = Quaternion.RotateTowards(tr.rotation, look, AvoidTurnSpeed * dt);
+                    }
+                }
+            }
+
+            // いなくなった人・非表示になった人の 3D キャラを消す
+            _mainRemoveIds.Clear();
+            foreach (var pair in _mainActors)
+                if (!_mainSeenIds.Contains(pair.Key)) _mainRemoveIds.Add(pair.Key);
+            for (int i = 0; i < _mainRemoveIds.Count; i++)
+            {
+                string id = _mainRemoveIds[i];
+                var a = _mainActors[id];
+                if (a.Go != null) Destroy(a.Go);
+                _mainActors.Remove(id);
+                _mainActorList.Remove(a);
+                if (_mainHeldId == id) _mainHeldId = null;
+            }
+
+            // 見た目の重なり解消（地面上で押し離す）
+            ResolveMainOverlaps(2);
+
+            // 実際の移動距離から歩きの足振りと向き（止まっているときはカメラのほう）を更新
+            Vector3 toCam = _cam != null ? -_cam.transform.forward : -_back;
+            toCam.y = 0f;
+            bool hasCamDir = toCam.sqrMagnitude > 1e-6f;
+            Quaternion faceCam = hasCamDir ? Quaternion.LookRotation(toCam.normalized, Vector3.up) : Quaternion.identity;
+
+            for (int i = 0; i < _mainActorList.Count; i++)
+            {
+                var a = _mainActorList[i];
+                if (a.Go == null) continue;
+                var tr = a.Go.transform;
+                Vector3 delta = tr.position - a.LastPos; delta.y = 0f;
+                float moved = delta.magnitude;
+                bool moving = dt > 1e-5f && !a.Dragging && a.Id != _mainHeldId && moved > 0.002f * _unit;
+                if (moving && a.Rig != null)
+                    a.Phase += Mathf.PI * 2f * moved / (Stride * _unit * CharScale);
+                else if (!moving && hasCamDir && dt > 0f)
+                    tr.rotation = Quaternion.RotateTowards(tr.rotation, faceCam, 240f * dt);
+                PoseRig(a.Rig, tr, ref a.Amp, a.Phase, moving, dt);
+                a.LastPos = tr.position;
+            }
+        }
+
+        void ResolveMainOverlaps(int iterations)
+        {
+            int count = _mainActorList.Count;
+            if (count < 2) return;
+            float minDist = CharRadius * 2f;
+            float minDistSq = minDist * minDist;
+            for (int iter = 0; iter < iterations; iter++)
+            {
+                bool any = false;
+                for (int i = 0; i < count; i++)
+                {
+                    var ai = _mainActorList[i];
+                    if (ai.Go == null || !ai.Visible) continue;
+                    var ti = ai.Go.transform;
+                    for (int j = i + 1; j < count; j++)
+                    {
+                        var aj = _mainActorList[j];
+                        if (aj.Go == null || !aj.Visible) continue;
+                        var tj = aj.Go.transform;
+                        Vector3 diff = ti.position - tj.position; diff.y = 0f;
+                        float dSq = diff.sqrMagnitude;
+                        if (dSq >= minDistSq) continue;
+                        any = true;
+                        float d = Mathf.Sqrt(dSq);
+                        Vector3 dir = d > 1e-4f
+                            ? diff / d
+                            : new Vector3(Mathf.Cos(i * 1.7f + j), 0f, Mathf.Sin(i * 1.7f + j));
+                        float overlap = minDist - d;
+                        bool iHold = ai.Dragging || ai.Id == _mainHeldId;
+                        bool jHold = aj.Dragging || aj.Id == _mainHeldId;
+                        float pushI = iHold == jHold ? 0.5f : iHold ? 0f : 1f;
+                        float pushJ = 1f - pushI;
+                        if (pushI > 0f) ti.position = ClampToWalkArea(ti.position + dir * (overlap * pushI));
+                        if (pushJ > 0f) tj.position = ClampToWalkArea(tj.position - dir * (overlap * pushJ));
+                    }
+                }
+                if (!any) break;
+            }
+        }
+
+        bool TryProjectWorldToMain(Vector3 worldPos, out Vector2 pt, out float depth)
+        {
+            pt = default;
+            depth = 0f;
+            if (_cam == null || !_mainMode) return false;
+            Vector3 vp = _cam.WorldToViewportPoint(worldPos);
+            depth = vp.z;
+            if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f) return false;
+            pt = new Vector2(vp.x * 1920f, (1f - vp.y) * 1080f);
+            return true;
+        }
+
+        internal bool TryProjectMainHead(string id, out Vector2 pt)
+        {
+            pt = default;
+            MainActor a;
+            if (string.IsNullOrEmpty(id) || !_mainCastVisible || !_mainActors.TryGetValue(id, out a)) return false;
+            if (!a.Visible || a.Alpha < 0.35f || a.Go == null) return false;
+            Vector3 world = a.Go.transform.position + Vector3.up * (_unit * CharScale * MainHeadHeightRatio);
+            return TryProjectWorldToMain(world, out pt, out _);
+        }
+
+        internal bool TryProjectMainFocus(string id, out Vector2 pt)
+        {
+            pt = default;
+            MainActor a;
+            if (string.IsNullOrEmpty(id) || !_mainCastVisible || !_mainActors.TryGetValue(id, out a)) return false;
+            if (!a.Visible || a.Alpha < 0.35f || a.Go == null) return false;
+            Vector3 world = a.Go.transform.position + Vector3.up * (_unit * CharScale * MainFocusHeightRatio);
+            return TryProjectWorldToMain(world, out pt, out _);
+        }
+
+        internal string HitMainActor(Vector2 mouse1920, out bool isSquad)
+        {
+            isSquad = false;
+            if (_cam == null || !_mainMode || !_mainCastVisible) return null;
+            string bestId = null;
+            bool bestSquad = false;
+            float bestDepth = float.PositiveInfinity;
+            float headH = _unit * CharScale * MainHeadHeightRatio;
+            for (int i = 0; i < _mainActorList.Count; i++)
+            {
+                var a = _mainActorList[i];
+                if (!a.Visible || a.Alpha <= 0.01f || a.Go == null) continue;
+                Vector3 feetW = a.Go.transform.position;
+                Vector3 headW = feetW + Vector3.up * headH;
+                Vector3 vpFeet = _cam.WorldToViewportPoint(feetW);
+                Vector3 vpHead = _cam.WorldToViewportPoint(headW);
+                if (vpFeet.z <= 0f || vpHead.z <= 0f) continue;
+                Vector2 feetPt = new Vector2(vpFeet.x * 1920f, (1f - vpFeet.y) * 1080f);
+                Vector2 headPt = new Vector2(vpHead.x * 1920f, (1f - vpHead.y) * 1080f);
+                float pixH = Mathf.Max(24f, feetPt.y - headPt.y);
+                float pixW = Mathf.Max(28f, pixH * 0.65f);
+                var rect = new Rect(feetPt.x - pixW * 0.5f, headPt.y, pixW, pixH);
+                if (!rect.Contains(mouse1920)) continue;
+                if (vpFeet.z < bestDepth)
+                {
+                    bestDepth = vpFeet.z;
+                    bestId = a.Id;
+                    bestSquad = a.Squad;
+                }
+            }
+            isSquad = bestSquad;
+            return bestId;
+        }
+
+        internal void SetMainActorHeld(string id)
+        {
+            _mainHeldId = id;
+        }
+
+        internal void DragMainActor(string id, Vector2 mouse1920)
+        {
+            MainActor a;
+            if (_cam == null || string.IsNullOrEmpty(id) || !_mainActors.TryGetValue(id, out a) || a.Go == null) return;
+            a.Dragging = true;
+            Ray ray = _cam.ViewportPointToRay(new Vector3(mouse1920.x / 1920f, 1f - mouse1920.y / 1080f, 0f));
+            if (Mathf.Abs(ray.direction.y) <= 1e-4f) return;
+            float t = -ray.origin.y / ray.direction.y;
+            if (t <= 0f) return;
+            Vector3 p = ClampToWalkArea(ray.origin + ray.direction * t);
+            a.Go.transform.position = p;
+            a.LastPos = p;
+        }
+
+        internal void EndDragMainActor(string id)
+        {
+            MainActor a;
+            if (!string.IsNullOrEmpty(id) && _mainActors.TryGetValue(id, out a))
+                a.Dragging = false;
+        }
+
         void LateUpdate()
         {
-            if (_count < 0 || _cam == null) return;
+            if ((_count < 0 && !_mainMode) || _cam == null) return;
             // 髪と顔は OnEnable で後から子が付くので、最初の数フレームはレイヤーを付け直す
-            if (_layerFrames > 0)
+            if (_count >= 0 && _layerFrames > 0)
             {
                 _layerFrames--;
                 foreach (var w in _walkers) if (w.Go != null) SetLayer(w.Go);
@@ -1586,12 +2062,15 @@ namespace SoccerLife.Characters
         /// <summary>メイン画面の背景と歩くキャラの後（GUI.matrix はメイン画面の 1920×1080）。</summary>
         void DrawWorld()
         {
-            if (_count < 0) return;
+            if (_count < 0 && !_mainMode) return;
             if (Event.current == null || Event.current.type != EventType.Repaint) return;
             _lastDrawFrame = Time.frameCount;
 
             if ((_count > 0 || _site != null) && _rt != null)
                 GUI.DrawTexture(new Rect(0f, 0f, 1920f, 1080f), _rt, ScaleMode.StretchToFill, true);
+
+            // メイン画面モードのときは負荷テスト用の FPS 表示バーを出さない
+            if (_mainMode) return;
 
             if (_style == null)
             {

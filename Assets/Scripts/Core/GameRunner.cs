@@ -22,6 +22,7 @@ namespace SoccerClub.Core
         const float ClosedPeriodAdvanceSeconds = 1f;
         const float ReviewSeconds = 5f;
         const float FullAutoNextSeconds = 0.45f;
+        const string MainView3DPrefKey = "main_view_3d";
         /// <summary>オート中にシーズンのお知らせ（優勝・リーグLV）を見せてから次の日へ進むまでの秒数。</summary>
         const float SeasonNoticeAutoSeconds = 5f;
 
@@ -339,8 +340,9 @@ namespace SoccerClub.Core
             Session.StateChanged += OnSessionChanged;
             _playerFixtureCached = false;
             _squadDepartureDate = DateTime.MinValue;
-            _crowd = new GroundCrowd();
+            _crowd = CreateMainCrowd();
             _crowd.Load();
+            _companionRefresh = 0f;
             TickCrowd(0f);
             if (Session.HasMonthReport)
             {
@@ -389,6 +391,8 @@ namespace SoccerClub.Core
             Session = null;
             _choosingNewClub = false;
             _crowd = null;
+            Main3DHook.UseMain3D = false;
+            Main3DHook.CloseMain3D?.Invoke();
             _squadDepartureDate = DateTime.MinValue;
             _dayElapsed = -1f;
             _growthCursor = 0f;
@@ -407,6 +411,19 @@ namespace SoccerClub.Core
             _status = "右下の「1日進める」で日が進みます。シーズン中の休日は5秒、ウィンターブレイクとオフシーズンは1秒です。";
         }
 
+        static IMainCrowd CreateMainCrowd()
+        {
+            if (PlayerPrefs.GetInt(MainView3DPrefKey, 0) != 0 && Main3DHook.CreateCrowd != null)
+            {
+                Main3DHook.UseMain3D = true;
+                return Main3DHook.CreateCrowd();
+            }
+
+            Main3DHook.UseMain3D = false;
+            Main3DHook.CloseMain3D?.Invoke();
+            return new GroundCrowd();
+        }
+
         float _companionRefresh;
 
         void TickCrowd(float deltaTime)
@@ -415,8 +432,10 @@ namespace SoccerClub.Core
             if (Session.IsClosedPeriod(Session.Time.CurrentDate))
             {
                 _crowd.ClearSelection();
+                if (Main3DHook.UseMain3D) Main3DHook.SetMainCastVisible?.Invoke(false);
                 return;
             }
+            if (Main3DHook.UseMain3D) Main3DHook.SetMainCastVisible?.Invoke(true);
 
             var date = Session.Time.CurrentDate.Date;
             bool stageDeparture = false;
@@ -1020,17 +1039,27 @@ namespace SoccerClub.Core
             }
 
             UseMainWorld();
-            _mainScreen.DrawScenery(club);
             bool hideCast = Session.IsClosedPeriod(Session.Time.CurrentDate);
             // 関係イベントは立ち絵で見せるので、歩いているキャラは話す動きをさせない。
             string talking = _miniEvents.Active && !_miniEvents.Spotlight ? _miniEvents.SpeakerId : null;
-            if (_crowd != null && !hideCast)
-                _crowd.Draw(_dayElapsed, true, talking);
-            _mainScreen.DrawClubhouse(club);
-            if (_crowd != null && !hideCast)
-                _crowd.Draw(_dayElapsed, false, talking);
-            // 3D キャラの負荷テスト（デバッグメニュー）。テストしていなければ何も描かない。
-            Main3DHook.DrawWorld?.Invoke();
+            if (Main3DHook.UseMain3D)
+            {
+                Main3DHook.SetMainCastVisible?.Invoke(!hideCast);
+                Main3DHook.DrawWorld?.Invoke();
+                if (_crowd != null && !hideCast)
+                    _crowd.Draw(_dayElapsed, false, talking);
+            }
+            else
+            {
+                _mainScreen.DrawScenery(club);
+                if (_crowd != null && !hideCast)
+                    _crowd.Draw(_dayElapsed, true, talking);
+                _mainScreen.DrawClubhouse(club);
+                if (_crowd != null && !hideCast)
+                    _crowd.Draw(_dayElapsed, false, talking);
+                // 3D キャラの負荷テスト（デバッグメニュー）。テストしていなければ何も描かない。
+                Main3DHook.DrawWorld?.Invoke();
+            }
             var worldMouse = MouseInReference();
             // 版 2.10：タイトルの裏では、キャラと建物だけを見せる。
             if (TitleHidesMainChrome)
@@ -1065,7 +1094,7 @@ namespace SoccerClub.Core
                 || overPlayer
                 || overDetail
                 || overDialog;
-            if (!dialogOpen && !_suppressOwnerOpen && !overChrome && !MiniEventBlocksWorld)
+            if (!dialogOpen && !_suppressOwnerOpen && !overChrome && !MiniEventBlocksWorld && !Main3DHook.UseMain3D)
             {
                 UseMainWorld();
                 if (_mainScreen.DrawBuildingHits(club, out var picked))
@@ -1747,11 +1776,12 @@ namespace SoccerClub.Core
 
             // 3D キャラの負荷テスト：メイン画面に 3D キャラを歩かせて FPS を出す（Main3DLoadTest）。
             var load3d = new Color(0.20f, 0.48f, 0.58f, 1f);
+            _debugMenu.Add("3D負荷テスト", "メイン画面 2D⇔3D を切替", load3d, ToggleMainView3D);
             // 0体・45体（敷地なし）は計測が済んだので外した（メニューが縦に長くなりすぎるため）
             // 3D の敷地（4施設、Blender 製）に 3D キャラ 45体を歩かせる。10体・25体は計測済みなので敷地に入れ替え
-            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv1＋45体", load3d, () => Main3DHook.Run(45) && Main3DHook.RunSite(1));
-            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv2＋45体", load3d, () => Main3DHook.Run(45) && Main3DHook.RunSite(2));
-            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv3＋45体", load3d, () => Main3DHook.Run(45) && Main3DHook.RunSite(3));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv1＋45体", load3d, () => DebugStartLoad3DSite(1));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv2＋45体", load3d, () => DebugStartLoad3DSite(2));
+            _debugMenu.Add("3D負荷テスト", "3D敷地 Lv3＋45体", load3d, () => DebugStartLoad3DSite(3));
             _debugMenu.Add("3D負荷テスト", "3D敷地 カメラの距離を切替", load3d, () => Main3DHook.RunSite(10));
             _debugMenu.Add("3D負荷テスト", "3D敷地 キャラの倍率を切替", load3d, () => Main3DHook.RunSite(11));
             _debugMenu.Add("3D負荷テスト", "3D敷地 見下ろす角度を切替", load3d, () => Main3DHook.RunSite(13));
@@ -1761,6 +1791,34 @@ namespace SoccerClub.Core
             _debugMenu.Add("3D負荷テスト", "3D敷地を広げる（×1 / ×1.5 / ×2）", load3d, () => Main3DHook.RunSite(16));
             _debugMenu.Add("3D負荷テスト", "3D飾りのダミー（0 / 10 / 20 / 40個）", load3d, () => Main3DHook.RunSite(17));
             _debugMenu.Add("3D負荷テスト", "3D負荷テストを終える", load3d, () => Main3DHook.Run(-1));
+        }
+
+        bool ToggleMainView3D()
+        {
+            if (Session == null || Main3DHook.CreateCrowd == null) return false;
+            bool next3d = !Main3DHook.UseMain3D;
+            PlayerPrefs.SetInt(MainView3DPrefKey, next3d ? 1 : 0);
+            PlayerPrefs.Save();
+            _crowd = CreateMainCrowd();
+            _crowd.Load();
+            _companionRefresh = 0f;
+            TickCrowd(0f);
+            _status = next3d ? "メイン画面を 3D に切り替えました。" : "メイン画面を 2D に戻しました。";
+            return true;
+        }
+
+        bool DebugStartLoad3DSite(int level)
+        {
+            if (Main3DHook.UseMain3D && Session != null)
+            {
+                Main3DHook.UseMain3D = false;
+                Main3DHook.CloseMain3D?.Invoke();
+                _crowd = new GroundCrowd();
+                _crowd.Load();
+                _companionRefresh = 0f;
+                TickCrowd(0f);
+            }
+            return Main3DHook.Run(45) && Main3DHook.RunSite(level);
         }
 
         bool DebugMenuUsable => _phase == DayPhase.Idle && _dayElapsed < 0f && !_dialogs.IsOpen;
