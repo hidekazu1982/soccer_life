@@ -14,6 +14,41 @@
 
 ---
 
+## 2026-12-23 T-030 3Dの劇：会話ウィンドウを新しいデザインに替え、キャラが隠れないようにカメラを直し、端末で出る赤いエラーを消す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/Ui/`（`adv_window.png`、`adv_name_tag_female.png`、`adv_name_tag_male.png`、`adv_next_mark.png`、`adv_result_frame.png` および各 `.meta` とフォルダ `.meta`）、`Assets/SoccerLife/Resources/Theater/TheaterSets.csv`、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`（新規・`.meta` 含む）、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-030/`（指示役配置素材および確認用画像 `unity_talk_left.png`・`unity_talk_right.png`・`unity_seated_talk.png`・`unity_night.png`・`unity_result.png`）
+- したこと：
+  - **手順 1（UI 素材取り込み）**：
+    - `ai/assets/T-030/` の PNG 5 枚（見本 2 枚を除く）を `Assets/SoccerLife/Resources/Theater/Ui/` に配置し、`TextureImporter` でミップマップなし・Clamp・圧縮なし（`RGBA32`）・`Alpha Is Transparency` オン・NPOT `None`・`maxTextureSize = 4096`・読み取り不要で再インポート。実解像度（`adv_window` 2416×384、`adv_name_tag_female/male` 600×184、`adv_next_mark` 128×128、`adv_result_frame` 2856×284）が等倍のまま維持されていることを確認。
+  - **手順 2（カメラ投影行列シフト：`TheaterSets.csv`・`TheaterSet.cs`）**：
+    - `TheaterSets.csv` に `お花見,camera_shift,基本,0,0.157,0,,,` を追加し、`TheaterSet` で `ResetProjectionMatrix()` 後に `m[1,2] -= 2f * 0.157f`（および x 方向も同様に対応）を適用。
+    - 実測：立っている 2 人（A・B）が 1920×1080 座標で `y = 291.2〜794.5`（指定範囲 262〜802 内）、座っている 2 人が `y = 301.4〜763.2`、カメラ「寄る」時も `faceY = 326.8, chinY = 566.0` で札（y=836）やウィンドウ（y=872）に隠れず、地面も画面下端まで途切れず継続。`WorldToGui1920`（しるしの位置）もシフト後の座標（step 12 の A で `(774.1, 474.1)`）を返すことを確認。
+  - **手順 3（新会話ウィンドウ：`TheaterWindowView.cs`・`TheaterTestController.cs`）**：
+    - 仮の四角い枠を廃止し、Figma 座標（1920×1080）どおりの会話ウィンドウ（`adv_window` 1208×192・y=872、x は話し始めの画面 X が `<860` で左 106・`>1060` で右 606・間で中央 356、セリフ途中は不変）・性別カラー縦棒（W+44, y=948, 8×64 カプセル角丸、女性 `#E58AA6`・男性 `#70A8C4`）・名前札（300×92, y=836、左/中央は W+58・右は W+850、話す人の性別色、上段 21px・下段 34px、幅 244 収まり自動縮小）・セリフ（W+78, y=944, 980×96、36→30px 自動縮小・行高 48px・`#292E38`・最大 2 行・全文ベースの事前折り返し）・次へしるし（W+1067, y=955, 64×64、全文表示後のみ ±4px 上下、案内テキスト撤去）・結果枠（`adv_result_frame` 246, 900, 1428×142、36→30px 中央そろえ＋右下しるし）を実装。
+  - **手順 4（役者データ：`TheaterDirector.cs`・`TheaterTestController.cs`）**：
+    - 役者情報 `TheaterActorInfo`（`Role`・`DisplayName`・`Gender`・`Title`・`HairColor`）の配列／リストで `TheaterDirector` に渡す構造へ変更（3 人目以降も追加可能、名前展開・カメラ寄り対象検索も汎用化）。
+    - デバッグ再生では自クラブの女性選手から優先して 2 人を選出（不足時は男性選手も使用、札の色は選んだ選手の性別色）、役職は `PositionUtility.GroupOf(p.BestPosition()).ToString()`（`FW`/`MF`/`DF`/`GK`）を渡すように変更。
+  - **手順 5（端末の赤いエラー解消：`TheaterSet.cs`）**：
+    - `TheaterSet.cs` 内の全 `GameObject.CreatePrimitive(PrimitiveType.Quad)`（背景・地面・影の計 7 箇所）が `MeshCollider` 追加を試みるのが原因（他の `Adv/`・`Theater/` スクリプトには `CreatePrimitive` / `Collider` の使用なし）と特定。Unity 標準 Quad と同一の頂点・法線・UV・三角形を持つ `_sharedQuadMesh` を 1 つ自前生成して `MeshFilter`＋`MeshRenderer` のみで使い回す形へ変更し、`RemoveCollider` を削除、`Dispose()` でメッシュも破棄するようにした。
+  - **完了条件 ①〜⑦ の確認状況と撮影方法**：
+    - **撮影方法**：Unity 6000.3.26f1 エディタ上で一時 `EditorWindow` の `OnGUI`（`EventType.Repaint`）から `TheaterWindowView.DrawStageAndOverlay` を 1920×1080 の `RenderTexture` へ 1:1 等倍（DPI 1.25 環境のため上下 2 パス合成）で描画し、`ReadPixels` → PNG 保存でウィンドウ込みの 1920×1080 画像 5 枚（`unity_talk_left.png`・`unity_talk_right.png`・`unity_seated_talk.png`・`unity_night.png`・`unity_result.png`）を `ai/assets/T-030/` に出力して目視確認（あわせて中央・男性札・夕方・しるしのテスト描画も目視確認後に一時画像を削除）。
+    - ①左・右の人が話すときのウィンドウと札の位置・色：OK（`unity_talk_left.png`・`unity_talk_right.png`・見本 `figma_right.png` と照合、および中央・男性札も `figma_center.png` と一致を確認）。
+    - ②立ち 2 人・座り 2 人にかぶらない：OK（立ち `y=291.2〜794.5`・座り `y=301.4〜763.2`、札上端 `y=836`・枠上端 `y=872` と重なりなし）。
+    - ③39 文字見本「お弁当たくさん作ってきたから、今日はみんなでゆっくり食べて、のんびり過ごそうね」が 2 行に収まる：OK（`unity_talk_right.png` で 36px のまま 1 行目 27 文字＋2 行目 12 文字で見本と同一に 2 行収まりを確認）。
+    - ④昼・夕方・夜の視認性：OK（昼・夕方・夜いずれもウィンドウ文字・札ともに明瞭に読める）。
+    - ⑤しるしが頭の横に出る：OK（`WorldToGui1920` が投影シフト後の頭横座標を返し、描画位置も確認）。
+    - ⑥背景・地面・影の見た目：OK（自前 Quad で裏返り・抜け・欠けなし、地面は画面下端まで連続）。
+    - ⑦台本 17 行完走と後始末：OK（`finished=True, speeches=7, finalStep=17/17`、`Dispose` 後に `TheaterStageRoot`・`AdvCharacterRoot`・`RenderTexture`・`TheaterSharedQuad` すべて残存 0 を確認）。
+    - ※端末の開発ビルドでの赤いエラー消滅の実機確認は未実施（エディタ上では元から発生しないため、開発ビルドでのご確認をお願いします）。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 エディタでリコンパイルおよび全検証・画像撮影後に `Unity_GetConsoleLogs` でエラー 0 件・警告 0 件を確認）
+- CHANGES_NEXT.md：
+  - `- 3Dの劇の会話ウィンドウを新しいデザインに変更し、キャラが隠れないようにカメラを調整`
+  - `- 3Dの劇を開くと端末でエラーが出るのを修正`
+- コミット：`T-030 3Dの劇：会話ウィンドウを新しいデザインに替え、キャラが隠れないようにカメラを直し、端末で出る赤いエラーを消す`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`Assets/_Recovery/0 (3).unity`、`Assets/_Recovery/0 (3).unity.meta`）が残っていますが、ルールどおり本コミットには含めていません。
+
+---
+
 ## 2026-12-23 T-028 3Dの劇：お花見の舞台を作り、台本を順に演じる仕組みと、デバッグメニューの「劇の再生」を足す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Theater/`（`prop_sakura/lantern/sheet/bento` の FBX 4 つ・PNG 4 枚、`bg_hanami_day/evening/night.jpg`、`TheaterSets.csv`、`TheaterScripts.csv`、`TheaterBackdrop.shader`、`TheaterBlobShadow.shader` および各 `.meta`）、`Assets/SoccerLife/Scripts/Theater/`（`TheaterSet.cs`、`TheaterDirector.cs`、`TheaterTestController.cs` および各 `.meta`）、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvTestController.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-028/`（指示役配置素材および確認画像 `unity_entered.png`・`unity_seated_talk.png`・`unity_evening.png`・`unity_night.png`）
 - したこと：

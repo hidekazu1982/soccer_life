@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using SoccerClub.Core;
+using SoccerClub.Data;
 using SoccerClub.UI;
 using UnityEngine;
 
@@ -14,9 +15,9 @@ namespace SoccerLife.Theater
         bool _pickerOpen;
         List<TheaterScriptDef> _scripts;
         TheaterDirector _director;
+        TheaterWindowView _windowView;
         TheaterScriptDef _activeScript;
-        string _activeNameA;
-        string _activeNameB;
+        TheaterActorInfo[] _activeActors;
         int _activeEmblem = 1;
         bool _fastForward;
         bool _pressedInTopBar;
@@ -28,11 +29,7 @@ namespace SoccerLife.Theater
         GUIStyle _titleStyle;
         GUIStyle _buttonStyle;
         GUIStyle _smallBtnStyle;
-        GUIStyle _speakerStyle;
-        GUIStyle _speechStyle;
-        GUIStyle _hintStyle;
-        GUIStyle _resultStyle;
-        GUIStyle _markStyle;
+        GUIStyle _emptyStyle;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Boot()
@@ -92,6 +89,11 @@ namespace SoccerLife.Theater
                 _director.Dispose();
                 _director = null;
             }
+            if (_windowView != null)
+            {
+                _windowView.Dispose();
+                _windowView = null;
+            }
             _fastForward = false;
         }
 
@@ -102,36 +104,107 @@ namespace SoccerLife.Theater
             DisposeDirector();
 
             _activeScript = script;
-            if (!keepCastAndTime)
+            if (!keepCastAndTime || _activeActors == null || _activeActors.Length == 0)
             {
                 _timeOfDay = TheaterTimeOfDay.Day;
-                PickRandomPlayers(out _activeNameA, out _activeNameB, out _activeEmblem);
+                PickDebugActors(out _activeActors, out _activeEmblem);
             }
 
-            _director = new TheaterDirector(script, _activeNameA, _activeNameB, _activeEmblem, _timeOfDay);
+            _windowView = new TheaterWindowView();
+            _director = new TheaterDirector(script, _activeActors, _activeEmblem, _timeOfDay);
         }
 
-        static void PickRandomPlayers(out string nameA, out string nameB, out int emblem)
+        /// <summary>
+        /// デバッグ再生用の 2 人を選ぶ。今の役者モデルは女性だけなので自クラブの女性選手を優先し、
+        /// 足りなければ男性選手も使う（名前札は選んだ選手の性別色になる）。
+        /// </summary>
+        static void PickDebugActors(out TheaterActorInfo[] actors, out int emblem)
         {
-            nameA = "選手A";
-            nameB = "選手B";
             emblem = 1;
+            var fallback = new[]
+            {
+                new TheaterActorInfo { Role = "A", DisplayName = "ミオ", Gender = Gender.Female, Title = "FW" },
+                new TheaterActorInfo { Role = "B", DisplayName = "ユイ", Gender = Gender.Female, Title = "MF" },
+            };
+
             var runner = FindAnyObjectByType<GameRunner>();
             var club = runner != null && runner.Session != null ? runner.Session.PlayerClub : null;
-            if (club == null) return;
-            emblem = club.EmblemIndex;
-            var squad = club.Squad;
-            if (squad == null || squad.Count == 0) return;
-            if (squad.Count == 1)
+            if (club == null)
             {
-                nameA = squad[0].Name;
+                actors = fallback;
                 return;
             }
-            int i1 = Random.Range(0, squad.Count);
-            int i2 = Random.Range(0, squad.Count - 1);
-            if (i2 >= i1) i2++;
-            nameA = squad[i1].Name;
-            nameB = squad[i2].Name;
+            emblem = club.EmblemIndex;
+            var squad = club.Squad;
+            if (squad == null || squad.Count == 0)
+            {
+                actors = fallback;
+                return;
+            }
+
+            var females = new List<Player>();
+            var males = new List<Player>();
+            for (int i = 0; i < squad.Count; i++)
+            {
+                var p = squad[i];
+                if (p == null) continue;
+                if (p.Gender == Gender.Female) females.Add(p);
+                else males.Add(p);
+            }
+
+            var chosen = new List<Player>(2);
+            PickRandomFromPool(females, chosen, 2);
+            if (chosen.Count < 2)
+                PickRandomFromPool(males, chosen, 2 - chosen.Count);
+
+            if (chosen.Count == 0)
+            {
+                actors = fallback;
+                return;
+            }
+            if (chosen.Count == 1)
+            {
+                actors = new[]
+                {
+                    BuildPlayerActorInfo("A", chosen[0]),
+                    fallback[1],
+                };
+                return;
+            }
+
+            actors = new[]
+            {
+                BuildPlayerActorInfo("A", chosen[0]),
+                BuildPlayerActorInfo("B", chosen[1]),
+            };
+        }
+
+        static void PickRandomFromPool(List<Player> pool, List<Player> dest, int count)
+        {
+            int take = Mathf.Min(count, pool.Count);
+            for (int i = 0; i < take; i++)
+            {
+                int idx = Random.Range(0, pool.Count);
+                dest.Add(pool[idx]);
+                pool.RemoveAt(idx);
+            }
+        }
+
+        static TheaterActorInfo BuildPlayerActorInfo(string role, Player p)
+        {
+            return new TheaterActorInfo
+            {
+                Role = role,
+                DisplayName = string.IsNullOrEmpty(p.Name) ? ("選手" + role) : p.Name,
+                Gender = p.Gender,
+                Title = PlayerPositionShortLabel(p),
+            };
+        }
+
+        static string PlayerPositionShortLabel(Player p)
+        {
+            if (p == null) return "";
+            return PositionUtility.GroupOf(p.BestPosition()).ToString();
         }
 
         void LateUpdate()
@@ -169,45 +242,12 @@ namespace SoccerLife.Theater
                 fontStyle = FontStyle.Bold,
                 normal = { textColor = Color.white }
             };
-            _speakerStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = _font,
-                fontSize = 26,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = Color.white }
-            };
-            _speechStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = _font,
-                fontSize = 34,
-                fontStyle = FontStyle.Bold,
-                wordWrap = true,
-                alignment = TextAnchor.UpperLeft,
-                normal = { textColor = new Color(0.12f, 0.14f, 0.20f, 1f) }
-            };
-            _hintStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = _font,
-                fontSize = 20,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.LowerRight,
-                normal = { textColor = new Color(0.36f, 0.42f, 0.54f, 1f) }
-            };
-            _resultStyle = new GUIStyle(GUI.skin.label)
+            _emptyStyle = new GUIStyle(GUI.skin.label)
             {
                 font = _font,
                 fontSize = 30,
                 fontStyle = FontStyle.Bold,
                 wordWrap = true,
-                alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = Color.white }
-            };
-            _markStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = _font,
-                fontSize = 44,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
                 normal = { textColor = Color.white }
             };
@@ -264,7 +304,7 @@ namespace SoccerLife.Theater
             float y = panel.y + 92f;
             if (_scripts == null || _scripts.Count == 0)
             {
-                GUI.Label(new Rect(panel.x + 28f, y, panel.width - 56f, 48f), "TheaterScripts.csv に台本がありません。", _resultStyle);
+                GUI.Label(new Rect(panel.x + 28f, y, panel.width - 56f, 48f), "TheaterScripts.csv に台本がありません。", _emptyStyle);
             }
             else
             {
@@ -287,44 +327,8 @@ namespace SoccerLife.Theater
 
         void DrawPlayback()
         {
-            // 画面いっぱい（16:9）に 3D 舞台を描く
-            var rt = _director.Set != null ? _director.Set.Texture : null;
-            if (rt != null)
-                GUI.DrawTexture(new Rect(0f, 0f, 1920f, 1080f), rt, ScaleMode.StretchToFill, false);
-            else
-                Fill(new Rect(0f, 0f, 1920f, 1080f), Color.black);
-
-            // 頭の横のしるし（1.5 秒）
-            _director.GetActiveMarks(_marksBuf);
-            for (int i = 0; i < _marksBuf.Count; i++)
-                DrawMark(_marksBuf[i]);
-
-            // セリフの吹き出し（画面下部）
-            if (_director.Mode == TheaterDirector.PlayMode.Speech)
-            {
-                var box = new Rect(160f, 770f, 1600f, 250f);
-                Fill(new Rect(box.x - 5f, box.y - 5f, box.width + 10f, box.height + 10f), new Color(0.18f, 0.26f, 0.38f, 0.94f));
-                Fill(box, new Color(0.98f, 0.99f, 1.0f, 0.94f));
-
-                var nameRect = new Rect(box.x + 24f, box.y - 52f, 340f, 52f);
-                Fill(nameRect, new Color(0.16f, 0.30f, 0.56f, 0.96f));
-                GUI.Label(nameRect, _director.SpeakerName, _speakerStyle);
-
-                GUI.Label(new Rect(box.x + 36f, box.y + 28f, box.width - 72f, box.height - 70f), _director.VisibleSpeech, _speechStyle);
-                string hint = _director.IsSpeechRevealing ? "タップで全文" : "▼ タップで次へ";
-                GUI.Label(new Rect(box.x + 36f, box.yMax - 46f, box.width - 68f, 34f), hint, _hintStyle);
-            }
-            else if (_director.Mode == TheaterDirector.PlayMode.Result)
-            {
-                var box = new Rect(260f, 790f, 1400f, 180f);
-                Fill(new Rect(box.x - 4f, box.y - 4f, box.width + 8f, box.height + 8f), new Color(0.88f, 0.78f, 0.44f, 0.95f));
-                Fill(box, new Color(0.10f, 0.14f, 0.22f, 0.92f));
-                GUI.Label(new Rect(box.x + 32f, box.y + 20f, box.width - 64f, 100f), _director.ResultText, _resultStyle);
-                var origColor = _hintStyle.normal.textColor;
-                _hintStyle.normal.textColor = new Color(0.84f, 0.88f, 0.96f, 1f);
-                GUI.Label(new Rect(box.x + 32f, box.yMax - 46f, box.width - 64f, 32f), "▼ タップで終わる", _hintStyle);
-                _hintStyle.normal.textColor = origColor;
-            }
+            if (_windowView == null) _windowView = new TheaterWindowView();
+            _windowView.DrawStageAndOverlay(_director, _marksBuf, Time.unscaledTime);
 
             // 右上の操作バー（押したタップでセリフが進まないよう専用領域で先に処理）
             var topBar = new Rect(1224f, 20f, 676f, 62f);
@@ -381,64 +385,6 @@ namespace SoccerLife.Theater
                 }
                 ev.Use();
             }
-        }
-
-        void DrawMark(TheaterDirector.ActiveMarkInfo m)
-        {
-            float pop = Mathf.Sin(Mathf.Min(1f, m.NormalizedTime * 4f) * Mathf.PI * 0.5f);
-            float floatY = -14f * m.NormalizedTime;
-            float alpha = m.NormalizedTime > 0.8f ? Mathf.Clamp01((1f - m.NormalizedTime) / 0.2f) : 1f;
-            float size = 78f * (0.65f + 0.35f * pop);
-            var r = new Rect(m.GuiPos1920.x - size * 0.5f, m.GuiPos1920.y - size * 0.5f + floatY, size, size);
-
-            var prev = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, alpha);
-            Fill(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), new Color(0.22f, 0.28f, 0.40f, 0.85f * alpha));
-            Fill(r, new Color(1f, 1f, 1f, 0.94f * alpha));
-
-            string glyph;
-            Color glyphColor;
-            switch (m.Type)
-            {
-                case "キラキラ":
-                    glyph = "★";
-                    glyphColor = new Color(0.96f, 0.72f, 0.08f, alpha);
-                    break;
-                case "ハート":
-                    glyph = "♥";
-                    glyphColor = new Color(0.95f, 0.30f, 0.50f, alpha);
-                    break;
-                case "！":
-                    glyph = "！";
-                    glyphColor = new Color(0.90f, 0.20f, 0.18f, alpha);
-                    break;
-                case "？":
-                    glyph = "？";
-                    glyphColor = new Color(0.18f, 0.45f, 0.88f, alpha);
-                    break;
-                case "怒り":
-                    glyph = "♯";
-                    glyphColor = new Color(0.88f, 0.16f, 0.16f, alpha);
-                    break;
-                case "汗":
-                    glyph = "；";
-                    glyphColor = new Color(0.22f, 0.62f, 0.95f, alpha);
-                    break;
-                case "涙":
-                    glyph = "・";
-                    glyphColor = new Color(0.25f, 0.66f, 0.96f, alpha);
-                    break;
-                default:
-                    glyph = m.Type;
-                    glyphColor = new Color(0.18f, 0.22f, 0.30f, alpha);
-                    break;
-            }
-
-            var prevText = _markStyle.normal.textColor;
-            _markStyle.normal.textColor = glyphColor;
-            GUI.Label(r, glyph, _markStyle);
-            _markStyle.normal.textColor = prevText;
-            GUI.color = prev;
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using SoccerClub.Core;
 using SoccerLife.Adv;
 using UnityEngine;
 
@@ -28,9 +29,25 @@ namespace SoccerLife.Theater
         public readonly List<TheaterStepDef> Steps = new List<TheaterStepDef>();
     }
 
+    public struct TheaterActorInfo
+    {
+        public string Role;
+        public string DisplayName;
+        public Gender Gender;
+        public string Title;
+        public Color HairColor;
+    }
+
+    public enum SpeechWindowSide
+    {
+        Left,
+        Center,
+        Right,
+    }
+
     /// <summary>
     /// 3D 劇の台本（TheaterScripts.csv）を読み、step の順に 1 行ずつ演じる進行役。
-    /// 2 人（{A}・{B}）の登場・移動・座る・立つ・表情・口パクセリフ・しるし・カメラ・結果までを制御する。
+    /// 役者（{A}・{B}…）の登場・移動・座る・立つ・表情・口パクセリフ・しるし・カメラ・結果までを制御する。
     /// 親密度などのゲーム数値は変更しない。
     /// </summary>
     public sealed class TheaterDirector : IDisposable
@@ -54,6 +71,8 @@ namespace SoccerLife.Theater
         {
             public string Role;
             public string DisplayName;
+            public Gender Gender;
+            public string Title;
             public AdvCharacter Character;
             public int ShadowIndex = -1;
             public bool Visible;
@@ -91,6 +110,7 @@ namespace SoccerLife.Theater
         float _waitTimer;
         float _markWaitTimer;
         ActorSlot _speakingActor;
+        SpeechWindowSide _speechWindowSide = SpeechWindowSide.Center;
         string _speechFullText = "";
         string _resultText = "";
         bool _disposed;
@@ -103,6 +123,10 @@ namespace SoccerLife.Theater
         public int TotalSteps => _script != null ? _script.Steps.Count : 0;
 
         public string SpeakerName => _speakingActor != null ? _speakingActor.DisplayName : "";
+        public Gender SpeakerGender => _speakingActor != null ? _speakingActor.Gender : Gender.Female;
+        public string SpeakerTitle => _speakingActor != null ? _speakingActor.Title : "";
+        public SpeechWindowSide SpeakerWindowSide => _speechWindowSide;
+        public string FullSpeech => _speechFullText;
         public string VisibleSpeech => _speakingActor != null && _speakingActor.Character != null
             ? _speakingActor.Character.VisibleSpeech
             : _speechFullText;
@@ -110,7 +134,7 @@ namespace SoccerLife.Theater
             && _speakingActor.Character != null && _speakingActor.Character.IsTalking;
         public string ResultText => _resultText;
 
-        public TheaterDirector(TheaterScriptDef script, string nameA, string nameB, int clubEmblemIndex,
+        public TheaterDirector(TheaterScriptDef script, IReadOnlyList<TheaterActorInfo> actors, int clubEmblemIndex,
             TheaterTimeOfDay initialTimeOfDay = TheaterTimeOfDay.Day)
         {
             _script = script;
@@ -118,15 +142,31 @@ namespace SoccerLife.Theater
             _set = new TheaterSet(setName);
             _set.SetTimeOfDay(initialTimeOfDay);
 
-            CreateActor("A", string.IsNullOrEmpty(nameA) ? "選手A" : nameA, AdvCharacter.HairPresetColors[0], clubEmblemIndex);
-            CreateActor("B", string.IsNullOrEmpty(nameB) ? "選手B" : nameB, AdvCharacter.HairPresetColors[1], clubEmblemIndex);
+            if (actors != null && actors.Count > 0)
+            {
+                for (int i = 0; i < actors.Count; i++)
+                {
+                    var info = actors[i];
+                    string role = !string.IsNullOrEmpty(info.Role) ? info.Role : ((char)('A' + i)).ToString();
+                    string name = !string.IsNullOrEmpty(info.DisplayName) ? info.DisplayName : ("選手" + role);
+                    Color hair = info.HairColor.a > 0.001f
+                        ? info.HairColor
+                        : AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length];
+                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex);
+                }
+            }
+            else
+            {
+                CreateActor("A", "選手A", Gender.Female, "FW", AdvCharacter.HairPresetColors[0], clubEmblemIndex);
+                CreateActor("B", "選手B", Gender.Female, "MF", AdvCharacter.HairPresetColors[1], clubEmblemIndex);
+            }
             ApplyLightingTintToActors();
 
             BeginNextStep();
             Tick(0f);
         }
 
-        void CreateActor(string role, string displayName, Color hairColor, int clubEmblemIndex)
+        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex)
         {
             var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root);
             ch.SetHairColor(hairColor);
@@ -137,6 +177,8 @@ namespace SoccerLife.Theater
             {
                 Role = role,
                 DisplayName = displayName,
+                Gender = gender,
+                Title = title,
                 Character = ch,
                 ShadowIndex = _set.RegisterActorShadow("Actor_" + role),
                 Visible = false,
@@ -557,9 +599,22 @@ namespace SoccerLife.Theater
 
             if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
             _speakingActor = actor;
+            _speechWindowSide = DecideWindowSide(actor);
             _speechFullText = ExpandNames(s.Line);
             actor.Character.Say(_speechFullText, pauseAtPunctuation: true);
             _mode = PlayMode.Speech;
+        }
+
+        SpeechWindowSide DecideWindowSide(ActorSlot actor)
+        {
+            if (_set == null || actor == null) return SpeechWindowSide.Center;
+            Vector3 worldPos = _set.Root != null
+                ? _set.Root.TransformPoint(actor.Pos)
+                : (actor.Character != null ? actor.Character.HeadWorldPosition : actor.Pos);
+            float screenX = _set.WorldToGui1920(worldPos).x;
+            if (screenX < 860f) return SpeechWindowSide.Left;
+            if (screenX > 1060f) return SpeechWindowSide.Right;
+            return SpeechWindowSide.Center;
         }
 
         void ExecuteMark(ActorSlot actor, TheaterStepDef s)
@@ -583,8 +638,19 @@ namespace SoccerLife.Theater
             if (v.StartsWith("寄る"))
             {
                 string targetRole = s.Role;
-                if (v.Contains("A") || v.Contains("Ａ")) targetRole = "A";
-                else if (v.Contains("B") || v.Contains("Ｂ")) targetRole = "B";
+                for (int i = 0; i < _actorList.Count; i++)
+                {
+                    string r = _actorList[i].Role;
+                    if (string.IsNullOrEmpty(r)) continue;
+                    string fullWidth = r.Length == 1 && r[0] >= 'A' && r[0] <= 'Z'
+                        ? ((char)('Ａ' + (r[0] - 'A'))).ToString()
+                        : r;
+                    if (v.Contains(r) || v.Contains(fullWidth))
+                    {
+                        targetRole = r;
+                        break;
+                    }
+                }
                 if (!string.IsNullOrEmpty(targetRole) && _actors.TryGetValue(targetRole, out var actor))
                     _set.FocusActor(actor.Pos, 0.5f);
                 else
@@ -687,8 +753,12 @@ namespace SoccerLife.Theater
         {
             if (string.IsNullOrEmpty(text)) return "";
             string res = text;
-            if (_actors.TryGetValue("A", out var a)) res = res.Replace("{A}", a.DisplayName);
-            if (_actors.TryGetValue("B", out var b)) res = res.Replace("{B}", b.DisplayName);
+            for (int i = 0; i < _actorList.Count; i++)
+            {
+                var a = _actorList[i];
+                if (!string.IsNullOrEmpty(a.Role))
+                    res = res.Replace("{" + a.Role + "}", a.DisplayName);
+            }
             return res;
         }
 

@@ -71,6 +71,7 @@ namespace SoccerLife.Theater
         Vector3 _baseCamPos = new Vector3(0f, 1.35f, 7.6f);
         Vector3 _baseCamTarget = new Vector3(0f, 0.82f, 0f);
         float _baseCamFov = 19f;
+        Vector2 _baseCamShift = Vector2.zero;
 
         Vector3 _camFromPos;
         Vector3 _camFromTarget;
@@ -83,6 +84,7 @@ namespace SoccerLife.Theater
         Camera _cam;
         Light _light;
         RenderTexture _rt;
+        Mesh _sharedQuadMesh;
         GameObject _backdropGo;
         Material _backdropMat;
         Material _groundMat;
@@ -151,6 +153,9 @@ namespace SoccerLife.Theater
                         break;
                     case "camera_target":
                         if (name == "基本") _baseCamTarget = pos;
+                        break;
+                    case "camera_shift":
+                        if (name == "基本") _baseCamShift = new Vector2(x, y);
                         break;
                     case "background":
                         _backgrounds[name] = new BackgroundDef { Position = pos, Width = scale > 0.1f ? scale : 13f, Asset = res };
@@ -228,6 +233,59 @@ namespace SoccerLife.Theater
             _rt.Create();
             _cam.targetTexture = _rt;
             _cam.aspect = (float)RenderWidth / RenderHeight;
+            ApplyCameraProjectionShift();
+        }
+
+        void ApplyCameraProjectionShift()
+        {
+            if (_cam == null) return;
+            _cam.ResetProjectionMatrix();
+            if (_baseCamShift.x != 0f || _baseCamShift.y != 0f)
+            {
+                Matrix4x4 m = _cam.projectionMatrix;
+                m[0, 2] -= 2f * _baseCamShift.x;
+                m[1, 2] -= 2f * _baseCamShift.y;
+                _cam.projectionMatrix = m;
+            }
+        }
+
+        static Mesh BuildQuadMesh()
+        {
+            var mesh = new Mesh { name = "TheaterSharedQuad" };
+            mesh.vertices = new[]
+            {
+                new Vector3(-0.5f, -0.5f, 0f),
+                new Vector3( 0.5f, -0.5f, 0f),
+                new Vector3(-0.5f,  0.5f, 0f),
+                new Vector3( 0.5f,  0.5f, 0f),
+            };
+            mesh.normals = new[]
+            {
+                Vector3.back,
+                Vector3.back,
+                Vector3.back,
+                Vector3.back,
+            };
+            mesh.uv = new[]
+            {
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+            };
+            mesh.triangles = new[] { 0, 3, 1, 3, 0, 2 };
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        GameObject CreateQuadObject(string name)
+        {
+            if (_sharedQuadMesh == null) _sharedQuadMesh = BuildQuadMesh();
+            var go = new GameObject(name);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = _sharedQuadMesh;
+            go.AddComponent<MeshRenderer>();
+            return go;
         }
 
         void BuildBackdropAndGround()
@@ -236,9 +294,7 @@ namespace SoccerLife.Theater
             _backdropMat = new Material(bgShader) { name = "theater_backdrop_mat" };
             _ownedMaterials.Add(_backdropMat);
 
-            _backdropGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            _backdropGo.name = "TheaterBackdrop";
-            RemoveCollider(_backdropGo);
+            _backdropGo = CreateQuadObject("TheaterBackdrop");
             _backdropGo.transform.SetParent(_stageRoot.transform, false);
             // カメラ（+Z → -Z）から見て左右が裏返らず表を向くよう Y=180° 回転
             _backdropGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
@@ -255,9 +311,7 @@ namespace SoccerLife.Theater
             _groundMat.SetFloat("_ShadowStrength", 0f);
             _ownedMaterials.Add(_groundMat);
 
-            var groundGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            groundGo.name = "TheaterGround";
-            RemoveCollider(groundGo);
+            var groundGo = CreateQuadObject("TheaterGround");
             groundGo.transform.SetParent(_stageRoot.transform, false);
             groundGo.transform.localPosition = new Vector3(0f, 0f, 1.5f);
             groundGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
@@ -329,9 +383,7 @@ namespace SoccerLife.Theater
         Transform CreateShadowQuad(string name, Vector3 localPos, float sx, float sz)
         {
             if (_shadowMat == null) return null;
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            go.name = name;
-            RemoveCollider(go);
+            var go = CreateQuadObject(name);
             go.transform.SetParent(_stageRoot.transform, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
@@ -518,12 +570,6 @@ namespace SoccerLife.Theater
             _cam.Render();
         }
 
-        static void RemoveCollider(GameObject go)
-        {
-            var col = go.GetComponent<Collider>();
-            if (col != null) DestroySafe(col);
-        }
-
         static void SetLayerRecursive(Transform t, int layer)
         {
             t.gameObject.layer = layer;
@@ -554,6 +600,11 @@ namespace SoccerLife.Theater
             _ownedMaterials.Clear();
             _propMats.Clear();
             _actorShadows.Clear();
+            if (_sharedQuadMesh != null)
+            {
+                DestroySafe(_sharedQuadMesh);
+                _sharedQuadMesh = null;
+            }
             if (_stageRoot != null)
             {
                 DestroySafe(_stageRoot);
