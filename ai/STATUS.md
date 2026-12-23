@@ -14,6 +14,27 @@
 
 ---
 
+## 2026-12-23 T-029 劇のキャラの前髪の輪郭線と、服の首元に出る薄い跡を直す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvToon.shader`、`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Resources/Adv/adv_w05.fbx.meta`、`ai/assets/T-029/`（指示役配置の素材・見本および撮り直した `unity_bust_normal.png`・`unity_full_normal.png`）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **手順 1（ファイル置き換え）**：T-027 コミット（`cd2f6ef`）以降に現行ファイルの変更が無いことを `git diff` で確認したうえで、`ai/assets/T-029/` の `SoccerLifeAdvToon.shader`・`SoccerLifeAdvFace.shader`・`AdvCharacter.cs` で同名ファイルを置き換えた（`.meta` は未変更、BOM なしを維持）。
+  - **手順 2（FBX 読み取り設定）**：`Assets/SoccerLife/Resources/Adv/adv_w05.fbx.meta` の `isReadable: 0` を `isReadable: 1` に変更（BOM なしを維持）。Unity エディタ上で `AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate)` 後に `ModelImporter.isReadable == True`、および実行時に `adv_hair_smooth` が生成されて `_UseSmoothNormal == 1`・`_OutlineOuterPush == 0.015`・`_StencilRef == 1` が適用されることを確認。
+  - **手順 3（中身）**：①髪の同位置頂点法線を角度重み平均して UV3 に格納し輪郭線押し出しのみに使用（塗り法線は不変）、②髪の面描画でステンシル 1 を書き込み `OUTLINE_OUTER` パス（`Comp NotEqual`）で髪の面の外側のみ `0.015` 手前へずらして描画（体は `_OutlineOuterPush = 0` のまま）、③顔の板のみ `_BottomFade = 0.06` で UV 下端を透明フェード（顔パーツ合成時は既定値 `0` のまま）。
+  - **確認用画像の撮影方法**：起動中の Unity 6000.3.26f1 エディタに対して Unity MCP の `Unity_RunCommand` から `new AdvStage(1)` を生成し、`SetExpression("normal")`・`TickAndRender(0f)` で本物の `AdvStage_RT`（1024×1024 透明背景）へ描画した結果を `ReadPixels` → `EncodeToPNG()` で `ai/assets/T-029/unity_bust_normal.png`（寄り：`SetFullBody(false)`）および `ai/assets/T-029/unity_full_normal.png`（全身：`SetFullBody(true)`）へ保存（撮影後に `AdvStage.Dispose()` で破棄）。あわせて金髪（`HairPresetColors[2]`）も一時出力して目視確認した。
+  - **完了条件 ①〜⑤ の目視確認**：
+    - ①前髪が線の色に塗りつぶされていない：OK（寄り・全身ともハイライトと明暗 2 段階が正常に描画）。
+    - ②毛先と線の間に目立つ肌色のすき間がない：OK（前髪の毛先全体に沿って滑らかな輪郭線が連続し、ちぎれやすき間なし。ほお横の細い浮き線も出ていないため `_OutlineOuterPush` は `0.015` のまま変更していない）。
+    - ③眉が前髪の下で薄く透けて見えるのは今までどおり：OK（前髪下の眉 70% 透けを維持）。
+    - ④髪の色を変えると線の色も変わる：OK（金髪への切替で髪の輪郭線色および眉色が連動して変わることを確認）。
+    - ⑤えりの下に薄い跡がなく、あごの下に段差も出ていない：OK（赤いシャツの首元に薄い跡が無く、あご下も自然）。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 エディタで `Assembly-CSharp.dll` 再コンパイル成功、`Unity_RunCommand` で `AssetDatabase.Refresh`・シェーダー 3 種 `isSupported == True`・`AdvStage` 描画実行後、`Unity_GetConsoleLogs` でエラー 0 件・警告 1 件（既存の Unity AI Assistant Account API 警告のみ）を確認）
+- CHANGES_NEXT.md：`- 劇の役者の前髪の輪郭線と服の首元の跡を修正`
+- コミット：`T-029 劇のキャラの前髪の輪郭線と、服の首元に出る薄い跡を直す`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`Assets/_Recovery/0 (3).unity`、`Assets/_Recovery/0 (3).unity.meta`）が残っていますが、ルールどおり本コミットには含めていません。
+
+---
+
 ## 2026-12-23 T-027 劇（ADV）用の細かい2頭身キャラを Unity に入れ、デバッグメニューで1体を出して表情・まばたき・口パクを確かめる（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Adv/`（`adv_w05.fbx`、`adv_body.png`、`adv_hair_w05.png`、`AdvFaceParts.csv`、`AdvExpressions.csv`、`Face/*.png` 43 枚、`SoccerLifeAdvToon.shader`、`SoccerLifeAdvFace.shader`、`SoccerLifeAdvBrow.shader` および各 `.meta`）、`Assets/SoccerLife/Scripts/Adv/`（`AdvCharacter.cs`、`AdvFaceComposer.cs`、`AdvStage.cs`、`AdvTestController.cs` および各 `.meta`）、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-027/`（素材一式および確認スクリーンショット `unity_*.png` 8 枚）
 - したこと：

@@ -74,6 +74,7 @@ namespace SoccerLife.Adv
         Material _hairMat;
         Material _faceMat;
         Material _browMat;
+        Mesh _hairMesh;
 
         int _expIndex;
         Color _hairColor = HairPresetColors[0];
@@ -217,12 +218,15 @@ namespace SoccerLife.Adv
                 _hairMat.SetFloat("_KeyColorOn", 0f);
                 _hairMat.SetFloat("_OutlineWidth", 0.006f);
                 _hairMat.SetFloat("_OutlineZOffset", 0.0015f);
+                _hairMat.SetFloat("_OutlineOuterPush", 0.015f);
+                _hairMat.SetFloat("_StencilRef", 1f);
             }
 
             if (faceShader != null)
             {
                 _faceMat = new Material(faceShader) { name = "adv_face_mat", renderQueue = 2010 };
                 _faceMat.mainTexture = _composer.FaceTexture;
+                _faceMat.SetFloat("_BottomFade", 0.06f);
             }
 
             if (browShader != null)
@@ -237,10 +241,82 @@ namespace SoccerLife.Adv
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = false;
                 if (r.name.StartsWith("adv_body") && _bodyMat != null) r.sharedMaterial = _bodyMat;
-                else if (r.name.StartsWith("adv_hair") && _hairMat != null) r.sharedMaterial = _hairMat;
+                else if (r.name.StartsWith("adv_hair") && _hairMat != null)
+                {
+                    r.sharedMaterial = _hairMat;
+                    BuildHairSmoothNormals(r);
+                }
                 else if (r.name.StartsWith("adv_face") && _faceMat != null) r.sharedMaterial = _faceMat;
                 else if (r.name.StartsWith("adv_brow") && _browMat != null) r.sharedMaterial = _browMat;
             }
+        }
+
+        /// <summary>
+        /// 髪の輪郭線用に、同じ位置の頂点の法線を（面の角度の重みで）平均して UV3 に入れる。
+        /// 髪は硬い角で法線が割れているため、そのまま膨らませると輪郭線がちぎれてギザギザになる。塗りの法線は変えない。
+        /// </summary>
+        void BuildHairSmoothNormals(Renderer hair)
+        {
+            var filter = hair.GetComponent<MeshFilter>();
+            var skinned = hair as SkinnedMeshRenderer;
+            Mesh src = filter != null ? filter.sharedMesh : (skinned != null ? skinned.sharedMesh : null);
+            if (src == null) return;
+            if (!src.isReadable)
+            {
+                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_w05.fbx の Read/Write を有効にしてください）");
+                return;
+            }
+
+            _hairMesh = UnityEngine.Object.Instantiate(src);
+            _hairMesh.name = "adv_hair_smooth";
+            var verts = _hairMesh.vertices;
+            var normals = _hairMesh.normals;
+            var tris = _hairMesh.triangles;
+
+            // 位置が同じ頂点を 1 つのまとまりにする
+            float cell = Mathf.Max(_hairMesh.bounds.size.magnitude * 1e-5f, 1e-9f);
+            var groupOf = new int[verts.Length];
+            var groups = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var key = new Vector3Int(
+                    Mathf.RoundToInt(verts[i].x / cell),
+                    Mathf.RoundToInt(verts[i].y / cell),
+                    Mathf.RoundToInt(verts[i].z / cell));
+                if (!groups.TryGetValue(key, out int g)) { g = groups.Count; groups[key] = g; }
+                groupOf[i] = g;
+            }
+
+            var sum = new Vector3[groups.Count];
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                Vector3 a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
+                // 面積が小さくても 0 に丸められないよう、辺を正規化してから外積を取る
+                Vector3 face = Vector3.Cross(SafeNormalize(b - a), SafeNormalize(c - a));
+                face = SafeNormalize(face);
+                if (face == Vector3.zero) continue;
+                sum[groupOf[tris[t]]] += face * Vector3.Angle(b - a, c - a);
+                sum[groupOf[tris[t + 1]]] += face * Vector3.Angle(c - b, a - b);
+                sum[groupOf[tris[t + 2]]] += face * Vector3.Angle(a - c, b - c);
+            }
+
+            var smooth = new List<Vector3>(verts.Length);
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 n = SafeNormalize(sum[groupOf[i]]);
+                smooth.Add(n == Vector3.zero && i < normals.Length ? normals[i] : n);
+            }
+            _hairMesh.SetUVs(3, smooth);
+
+            if (filter != null) filter.sharedMesh = _hairMesh;
+            else skinned.sharedMesh = _hairMesh;
+            _hairMat.SetFloat("_UseSmoothNormal", 1f);
+        }
+
+        static Vector3 SafeNormalize(Vector3 v)
+        {
+            float m = v.magnitude;
+            return m > 1e-12f ? v / m : Vector3.zero;
         }
 
         void CacheBones()
@@ -546,6 +622,7 @@ namespace SoccerLife.Adv
             _disposed = true;
             if (_root != null) { DestroySafe(_root); _root = null; }
             _model = null;
+            if (_hairMesh != null) { DestroySafe(_hairMesh); _hairMesh = null; }
             if (_bodyMat != null) { DestroySafe(_bodyMat); _bodyMat = null; }
             if (_hairMat != null) { DestroySafe(_hairMat); _hairMat = null; }
             if (_faceMat != null) { DestroySafe(_faceMat); _faceMat = null; }

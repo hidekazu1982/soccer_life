@@ -6,6 +6,7 @@ Shader "SoccerLife/AdvFace"
     {
         _MainTex ("Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
+        _BottomFade ("Bottom Fade (UV, face board only)", Range(0, 0.2)) = 0
     }
     SubShader
     {
@@ -26,6 +27,7 @@ Shader "SoccerLife/AdvFace"
             sampler2D _MainTex;
             float4 _MainTex_ST;
             fixed4 _Color;
+            float _BottomFade;
 
             struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -41,6 +43,9 @@ Shader "SoccerLife/AdvFace"
             fixed4 frag(v2f i) : SV_Target
             {
                 fixed4 c = tex2D(_MainTex, i.uv) * _Color;
+                // 顔の板は UV の下端（v < 0）まで面があり、絵の最下段の薄い肌色が引き伸ばされて服の首元に重なる。
+                // 板に貼るときだけ下端を透明にする（部品の合成では 0 のまま）。
+                if (_BottomFade > 0.0) c.a *= smoothstep(0.0, _BottomFade, i.uv.y);
                 return c;
             }
             ENDCG

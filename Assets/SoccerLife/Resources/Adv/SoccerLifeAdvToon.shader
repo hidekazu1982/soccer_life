@@ -23,6 +23,9 @@ Shader "SoccerLife/AdvToon"
         _OutlineColor ("Outline Color (sRGB)", Color) = (0.55, 0.40, 0.34, 1)
         _OutlineWidth ("Outline Width", Float) = 0.004
         _OutlineZOffset ("Outline View Z Push (m)", Float) = 0
+        _OutlineOuterPush ("Outline Outer Push (m, hair only)", Float) = 0
+        _UseSmoothNormal ("Use Smooth Normal (UV3) For Outline", Range(0, 1)) = 0
+        _StencilRef ("Stencil Ref (hair = 1)", Float) = 0
     }
     SubShader
     {
@@ -34,6 +37,7 @@ Shader "SoccerLife/AdvToon"
             Cull Back
             ZWrite On
             ZTest LEqual
+            Stencil { Ref [_StencilRef] Comp Always Pass Replace }
 
             CGPROGRAM
             #pragma vertex vert
@@ -160,15 +164,16 @@ Shader "SoccerLife/AdvToon"
             fixed4 _OutlineColor;
             float _OutlineWidth;
             float _OutlineZOffset;
+            float _UseSmoothNormal;
 
-            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; };
+            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float3 smoothNormal : TEXCOORD3; };
             struct v2f { float4 pos : SV_POSITION; };
 
             v2f vert(appdata v)
             {
                 v2f o;
                 float3 w = mul(unity_ObjectToWorld, v.vertex).xyz;
-                float3 n = normalize(UnityObjectToWorldNormal(v.normal));
+                float3 n = normalize(UnityObjectToWorldNormal(_UseSmoothNormal > 0.5 ? v.smoothNormal : v.normal));
                 w += n * _OutlineWidth;
                 if (_OutlineZOffset > 0.0)
                 {
@@ -177,6 +182,48 @@ Shader "SoccerLife/AdvToon"
                 }
                 o.pos = mul(UNITY_MATRIX_VP, float4(w, 1.0));
                 if (_OutlineWidth <= 0.0) o.pos = float4(0, 0, -2, 1);
+                return o;
+            }
+
+            fixed4 frag(v2f i) : SV_Target
+            {
+                return fixed4(_OutlineColor.rgb, 1.0);
+            }
+            ENDCG
+        }
+
+        // 髪だけ：髪の面が描かれていない所（ステンシルが 1 でない所）に限り、線を大きめに手前へずらして描く。
+        // 前髪の毛先の線が額にめり込んで肌色のすき間が出るのを防ぐ。髪の面の上には描かないので、前髪は塗りつぶされない。
+        Pass
+        {
+            Name "OUTLINE_OUTER"
+            Cull Front
+            ZWrite On
+            ZTest LEqual
+            Stencil { Ref 1 Comp NotEqual Pass Keep }
+
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+
+            fixed4 _OutlineColor;
+            float _OutlineWidth;
+            float _OutlineOuterPush;
+            float _UseSmoothNormal;
+
+            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float3 smoothNormal : TEXCOORD3; };
+            struct v2f { float4 pos : SV_POSITION; };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                float3 w = mul(unity_ObjectToWorld, v.vertex).xyz;
+                float3 n = normalize(UnityObjectToWorldNormal(_UseSmoothNormal > 0.5 ? v.smoothNormal : v.normal));
+                w += n * _OutlineWidth;
+                w += normalize(_WorldSpaceCameraPos.xyz - w) * _OutlineOuterPush;
+                o.pos = mul(UNITY_MATRIX_VP, float4(w, 1.0));
+                if (_OutlineWidth <= 0.0 || _OutlineOuterPush <= 0.0) o.pos = float4(0, 0, -2, 1);
                 return o;
             }
 
