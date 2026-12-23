@@ -549,10 +549,10 @@ namespace SoccerClub.Core
                 if (Main3DHook.UseMain3D)
                 {
                     _pinChrome = false;
-                    bool canControl3d = !CoveringScreen && !_title.Active;
+                    bool canControl3d = !CoveringScreen && !_title.Active && !AdvPreviewOpen;
                     var world3d = ScreenTo(MainViewMatrix(), Input.mousePosition);
                     var chrome3d = ScreenTo(UiFitMatrix(), Input.mousePosition);
-                    bool uiBlocked3d = HitsMainChromeForCamera(chrome3d);
+                    bool uiBlocked3d = HitsMainChromeForCamera(chrome3d) || AdvPreviewOpen;
                     bool canTapBuilding3d = canControl3d
                         && !uiBlocked3d
                         && !HitsSupportCallout(chrome3d)
@@ -560,7 +560,7 @@ namespace SoccerClub.Core
                         && (hideCast || _crowd == null || !_crowd.IsPointerBusy(world3d));
                     Main3DHook.UpdateMainCamera?.Invoke(canControl3d, uiBlocked3d, canTapBuilding3d, world3d);
                 }
-                if (!CoveringScreen && !hideCast && !_title.Active)
+                if (!CoveringScreen && !hideCast && !_title.Active && !AdvPreviewOpen)
                 {
                     _pinChrome = false;
                     var world = ScreenTo(MainViewMatrix(), Input.mousePosition);
@@ -739,9 +739,11 @@ namespace SoccerClub.Core
             // 版 1.100：潜在スキルが目覚めた選手がいれば、次の日を始めずに目覚めの画面を先に出す
             // （以前は AUTO だと同じフレームで次の日が始まり、何も止まらない日が来るまで出なかった）。
             else if (_autoPlay && _phase == DayPhase.Idle && _dayElapsed < 0f && !holdDialog && !holdNotice && !_miniEvents.HoldsDay
-                     && !CanOpenAwakening())
+                     && !AdvPreviewOpen && !CanOpenAwakening())
                 BeginDayAdvance();
         }
+
+        static bool AdvPreviewOpen => Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen();
 
         /// <summary>
         /// メイン画面の 1 日の進行を止めるとき（版 1.96）。ダイアログ（メニュー・施設・クラブハウスなど）、
@@ -753,6 +755,7 @@ namespace SoccerClub.Core
             && (_dialogs.IsOpen
                 || _miniEvents.Spotlight
                 || _miniEvents.HoldsDay
+                || AdvPreviewOpen
                 || (_crowd != null && _crowd.SelectedId != null));
 
         bool CoveringScreen =>
@@ -818,7 +821,11 @@ namespace SoccerClub.Core
         void DrawGameGui()
         {
             DrawGameGuiCore();
-            if (Debug.isDebugBuild) Main3DHook.DrawDebugOverlay?.Invoke();
+            if (Debug.isDebugBuild)
+            {
+                Main3DHook.DrawAdvPreview?.Invoke();
+                Main3DHook.DrawDebugOverlay?.Invoke();
+            }
         }
 
         void DrawGameGuiCore()
@@ -1680,7 +1687,7 @@ namespace SoccerClub.Core
             else
                 DrawNextDayButton(MainDayButtonRect);
 
-            if (_dialogs.IsOpen || _autoPlay) return;
+            if (_dialogs.IsOpen || _autoPlay || AdvPreviewOpen) return;
 
             var click = Event.current;
             if (HitsMainDayButton(MouseInReference()) && click.type == EventType.MouseUp && click.button == 0)
@@ -1835,6 +1842,18 @@ namespace SoccerClub.Core
             _debugMenu.Add("3D負荷テスト", "3D飾りのダミー（0 / 10 / 20 / 40個）", load3d, () => Main3DHook.RunSite(17));
             _debugMenu.Add("3D負荷テスト", "3D敷地 カメラの距離を切替", load3d, () => Main3DHook.RunSite(10));
             _debugMenu.Add("3D負荷テスト", "3D負荷テストを終える", load3d, () => Main3DHook.Run(-1));
+
+            // 劇（3D）：会話イベント用の細かい 2 頭身キャラの確認。
+            var adv3d = new Color(0.56f, 0.34f, 0.68f, 1f);
+            _debugMenu.Add("劇（3D）", "劇のキャラを表示（開始／終了）", adv3d, DebugToggleAdvPreview);
+        }
+
+        bool DebugToggleAdvPreview()
+        {
+            if (!Debug.isDebugBuild || Main3DHook.ToggleAdvPreview == null) return false;
+            bool opened = Main3DHook.ToggleAdvPreview();
+            _status = opened ? "劇（3D）のキャラ確認を開きました。" : "劇（3D）のキャラ確認を閉じました。";
+            return true;
         }
 
         bool ToggleMainView3D()
@@ -2117,8 +2136,8 @@ namespace SoccerClub.Core
         void BeginDayAdvance()
         {
             if (Session == null || Session.GameOver || _phase != DayPhase.Idle || _dayElapsed >= 0f) return;
-            // 関係イベントの再生中は、朝のイベントやスタメン紹介を開かない（終わってから日を進める）。
-            if (_miniEvents.HoldsDay) return;
+            // 関係イベントの再生中や劇キャラ確認中は、朝のイベントやスタメン紹介を開かない（終わってから日を進める）。
+            if (_miniEvents.HoldsDay || AdvPreviewOpen) return;
             if (Session.CurrentStory != null || Session.TryOpenMorningEvent())
             {
                 OpenStoryPhase();

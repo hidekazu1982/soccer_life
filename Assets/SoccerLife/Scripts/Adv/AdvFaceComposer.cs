@@ -1,0 +1,218 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+
+namespace SoccerLife.Adv
+{
+    /// <summary>
+    /// 劇（ADV）用キャラの顔パーツ（43種）を AdvFaceParts.csv に従って 1024×1024 の RenderTexture に合成する。
+    /// 顔の板（face_base → 目 → 口 → しるし）と、眉の板（brow_*＋brow_dy）の 2 枚を保持し、
+    /// 表情・まばたき・口パクが変わったときだけ描き直す。
+    /// </summary>
+    public sealed class AdvFaceComposer : IDisposable
+    {
+        public const int CanvasSize = 1024;
+        const string PartsCsvPath = "Adv/AdvFaceParts";
+        const string FaceTexPrefix = "Adv/Face/";
+        const string FaceShaderName = "SoccerLife/AdvFace";
+
+        struct PartRect
+        {
+            public string Kind;
+            public string Id;
+            public int X;
+            public int Y;
+            public int W;
+            public int H;
+        }
+
+        readonly Dictionary<string, PartRect> _parts = new Dictionary<string, PartRect>();
+        readonly Dictionary<string, Texture2D> _textures = new Dictionary<string, Texture2D>();
+        RenderTexture _faceRt;
+        RenderTexture _browRt;
+        Material _compositeMat;
+
+        string _lastEyes;
+        string _lastMouth;
+        string _lastMark;
+        float _lastBlush = -1f;
+        string _lastBrow;
+        int _lastBrowDy = int.MinValue;
+        bool _disposed;
+
+        public RenderTexture FaceTexture => _faceRt;
+        public RenderTexture BrowTexture => _browRt;
+
+        public AdvFaceComposer()
+        {
+            LoadPartsCsv();
+            _faceRt = CreateCanvas("AdvFace_RT");
+            _browRt = CreateCanvas("AdvBrow_RT");
+            var shader = Shader.Find(FaceShaderName);
+            if (shader != null)
+                _compositeMat = new Material(shader) { name = "AdvFaceCompositeMat" };
+            else
+                Debug.LogError("[Adv] Shader not found: " + FaceShaderName);
+        }
+
+        static RenderTexture CreateCanvas(string name)
+        {
+            var rt = new RenderTexture(CanvasSize, CanvasSize, 0, RenderTextureFormat.ARGB32)
+            {
+                name = name,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                useMipMap = false,
+                autoGenerateMips = false,
+            };
+            rt.Create();
+            return rt;
+        }
+
+        void LoadPartsCsv()
+        {
+            var asset = Resources.Load<TextAsset>(PartsCsvPath);
+            if (asset == null)
+            {
+                Debug.LogError("[Adv] Resources/" + PartsCsvPath + ".csv がありません");
+                return;
+            }
+            var lines = asset.text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 1; i < lines.Length; i++)
+            {
+                var line = lines[i].Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                var cols = line.Split(',');
+                if (cols.Length < 6) continue;
+                var part = new PartRect
+                {
+                    Kind = cols[0].Trim(),
+                    Id = cols[1].Trim(),
+                    X = ParseInt(cols[2]),
+                    Y = ParseInt(cols[3]),
+                    W = ParseInt(cols[4]),
+                    H = ParseInt(cols[5]),
+                };
+                _parts[part.Id] = part;
+            }
+        }
+
+        static int ParseInt(string s)
+        {
+            int v;
+            return int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : 0;
+        }
+
+        Texture2D LoadPartTexture(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            if (_textures.TryGetValue(id, out var tex)) return tex;
+            tex = Resources.Load<Texture2D>(FaceTexPrefix + id);
+            if (tex == null) Debug.LogWarning("[Adv] Resources/" + FaceTexPrefix + id + " がありません");
+            _textures[id] = tex;
+            return tex;
+        }
+
+        /// <summary>顔の板（face_base → 目 → 口 → しるし）を合成する。前回と同じなら何もしない。</summary>
+        public void ComposeFace(string eyesId, string mouthId, string markId, float blush)
+        {
+            if (_disposed || _faceRt == null) return;
+            eyesId = eyesId ?? "";
+            mouthId = mouthId ?? "";
+            markId = markId ?? "";
+            if (_lastEyes == eyesId && _lastMouth == mouthId && _lastMark == markId && Mathf.Abs(_lastBlush - blush) < 0.01f)
+                return;
+
+            _lastEyes = eyesId;
+            _lastMouth = mouthId;
+            _lastMark = markId;
+            _lastBlush = blush;
+
+            var prev = RenderTexture.active;
+            RenderTexture.active = _faceRt;
+            GL.PushMatrix();
+            GL.LoadPixelMatrix(0f, CanvasSize, CanvasSize, 0f);
+            GL.Clear(false, true, new Color(0f, 0f, 0f, 0f));
+
+            DrawPart("face_base", 0);
+            if (eyesId.Length > 0) DrawPart(eyesId, 0);
+            if (mouthId.Length > 0) DrawPart(mouthId, 0);
+            if (markId.Length > 0) DrawPart(markId, 0);
+            // blush が 1 より大きい表情で mark に blush が含まれていない場合は mark_blush を重ねる
+            if (blush > 1.05f && markId != "mark_blush")
+                DrawPart("mark_blush", 0);
+
+            GL.PopMatrix();
+            RenderTexture.active = prev;
+        }
+
+        /// <summary>眉の板（brow_* を brow_dy だけ上下にずらして配置）を合成する。前回と同じなら何もしない。</summary>
+        public void ComposeBrow(string browId, int browDy)
+        {
+            if (_disposed || _browRt == null) return;
+            browId = browId ?? "";
+            if (_lastBrow == browId && _lastBrowDy == browDy) return;
+
+            _lastBrow = browId;
+            _lastBrowDy = browDy;
+
+            var prev = RenderTexture.active;
+            RenderTexture.active = _browRt;
+            GL.PushMatrix();
+            GL.LoadPixelMatrix(0f, CanvasSize, CanvasSize, 0f);
+            GL.Clear(false, true, new Color(0f, 0f, 0f, 0f));
+
+            if (browId.Length > 0) DrawPart(browId, browDy);
+
+            GL.PopMatrix();
+            RenderTexture.active = prev;
+        }
+
+        void DrawPart(string id, int dy)
+        {
+            if (!_parts.TryGetValue(id, out var part)) return;
+            var tex = LoadPartTexture(id);
+            if (tex == null) return;
+            var rect = new Rect(part.X, part.Y + dy, part.W, part.H);
+            if (_compositeMat != null)
+                Graphics.DrawTexture(rect, tex, _compositeMat);
+            else
+                Graphics.DrawTexture(rect, tex);
+        }
+
+        static void DestroySafe(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (_faceRt != null)
+            {
+                if (RenderTexture.active == _faceRt) RenderTexture.active = null;
+                _faceRt.Release();
+                DestroySafe(_faceRt);
+                _faceRt = null;
+            }
+            if (_browRt != null)
+            {
+                if (RenderTexture.active == _browRt) RenderTexture.active = null;
+                _browRt.Release();
+                DestroySafe(_browRt);
+                _browRt = null;
+            }
+            if (_compositeMat != null)
+            {
+                DestroySafe(_compositeMat);
+                _compositeMat = null;
+            }
+            _textures.Clear();
+            _parts.Clear();
+        }
+    }
+}

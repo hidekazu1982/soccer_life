@@ -1,0 +1,14 @@
+id,name,eyes,brow,brow_dy,mouth,mark,blush,can_blink,talk
+normal,ふつう,normal,01,0,normal,,1,1,normal
+smile,笑顔,smile,01,0,laugh,blush,1,0,smile
+surprise,驚き,surprise,01,-30,scream_square,sweat_surprise,1,0,normal
+swirl,ぐるぐる,swirl,06,0,wavy,,1,0,normal
+wink,ウインク,wink,01,0,open_small,,1,0,smile
+heart,ハート目,heart,01,0,o_small,blush,1.6,1,normal
+sparkle,キラキラ,sparkle,01,0,laugh,,1,1,smile
+tear,涙,teary,06,0,wobble,teary_drip,1,0,normal
+anger,怒り,normal,05,0,hen,anger,1,1,normal
+coldsweat,冷や汗,normal,06,0,wavy,coldsweat,1,1,normal
+smug,ドヤ顔,smug,01,-20,smug,smug,1,0,smile
+wail,号泣,squeeze,06,0,scream_square,wail,1,0,normal
+rage,激怒,rage,05,0,rage,rage,1,0,normal

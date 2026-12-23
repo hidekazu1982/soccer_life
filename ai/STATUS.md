@@ -14,6 +14,45 @@
 
 ---
 
+## 2026-12-23 T-027 劇（ADV）用の細かい2頭身キャラを Unity に入れ、デバッグメニューで1体を出して表情・まばたき・口パクを確かめる（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/`（`adv_w05.fbx`、`adv_body.png`、`adv_hair_w05.png`、`AdvFaceParts.csv`、`AdvExpressions.csv`、`Face/*.png` 43 枚、`SoccerLifeAdvToon.shader`、`SoccerLifeAdvFace.shader`、`SoccerLifeAdvBrow.shader` および各 `.meta`）、`Assets/SoccerLife/Scripts/Adv/`（`AdvCharacter.cs`、`AdvFaceComposer.cs`、`AdvStage.cs`、`AdvTestController.cs` および各 `.meta`）、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-027/`（素材一式および確認スクリーンショット `unity_*.png` 8 枚）
+- したこと：
+  - **手順 1（素材取り込み）**：
+    - `ai/assets/T-027/` から `adv_w05.fbx`・`adv_body.png`・`adv_hair_w05.png`・`AdvFaceParts.csv`・`AdvExpressions.csv`・`face/*.png`（43 枚）を `Assets/SoccerLife/Resources/Adv/`（顔部品は `Adv/Face/`）へ配置（`.blend`・`.py`・`README.txt`・`preview_expressions.jpg` は含めていない）。
+    - `adv_w05.fbx.meta` は `char2` と同じく Rig=Generic（`animationType: 2`）・Avatar なし（`avatarSetup: 0`）・マテリアル非取り込み（`materialImportMode: 0`）に設定。
+    - `Adv/Face/*.png.meta` 43 枚すべてをミップマップなし（`enableMipMap: 0`）・Clamp（`wrapU/V/W: 1`）・読み取り不要（`isReadable: 0`）に設定し、全 CSV 参照との照合（欠落 0 件）と全 `.meta` の GUID 重複 0 件を確認済み。
+  - **手順 2（塗り：`SoccerLifeAdvToon.shader`）**：
+    - Built-in ForwardBase で、Gamma プロジェクト（`m_ActiveColorSpace: 0`）でも Blender 試作（`adv.py`）と同じ Linear 空間計算（明暗 2 段階 `smoothstep ±0.03`・縁の光・裏返し輪郭線）になるよう実装。
+    - 体：影色 `(0.88, 0.70, 0.74)`・境 `0.45`・縁 `0.10`・キー色塗り替え（遊んでいるクラブの `Color1st`/`Color2nd`・靴は黒）・輪郭線幅 `0.004`・色 sRGB `(0.55, 0.40, 0.34)`。
+    - 髪：影色 `(0.62, 0.62, 0.84)`・境 `0.55`・縁 `0.12`・灰色テクスチャへの線形倍率（`SrgbToLinear(hair) / SrgbToLinear(150/255)`）・輪郭線幅 `0.006`・色 `髪色×0.66`・カメラ方向への微小手前オフセット（`_OutlineZOffset = 0.0015`）で額の肌色すき間を防止。
+    - 光は専用 Directional Light（Layer 29 のみ、Blender 太陽 X 50°・Z -55° 相当 `(-0.627, -0.643, -0.439)`）を使用。
+  - **手順 3（顔合成：`AdvFaceComposer.cs`・`SoccerLifeAdvFace.shader`・`SoccerLifeAdvBrow.shader`）**：
+    - 1024×1024 の `RenderTexture` 2 枚（`AdvFace_RT`・`AdvBrow_RT`）を保持し、表情・まばたき・口パク段階が変わったときだけ `Graphics.DrawTexture` で描き直す（毎フレーム再描画しない）。
+    - 顔の合成順は `face_base → 目 → 口 → しるし`（`AdvFaceParts.csv` の左上原点ピクセル座標）。`blush > 1.05`（ハート目 1.6）では `mark_blush` を重ねる（重複時は 1 回）。光を受けない `SoccerLife/AdvFace` で描画。
+    - 眉は `brow_dy` だけ上下にずらして合成し、髪のあと（`renderQueue = 2030`）に `SoccerLife/AdvBrow` で 2 パス描画（1 パス目 `ZTest LEqual` 100%、2 パス目 `ZTest Greater` で前髪に隠れた部分のみ 70% 透過、色は `灰色/127.5 × (髪色×0.65)`）。
+  - **手順 4（表情・まばたき・口パク・待機・立ちポーズ：`AdvCharacter.cs`）**：
+    - `AdvExpressions.csv` から表情 13 を読み込み `SetExpression(id)` / `SetExpressionIndex` に対応。
+    - まばたき：`can_blink == 1` の 5 表情のみ 2.5〜5.0 秒ごとに 0.12 秒 `eyes_closed` に切り替え、`can_blink == 0` の 8 表情では動かさない。
+    - 口パク：`Say(text)` で 0.06 秒/文字の文字送り中、0.08 秒ごとに `talk_<talk>_0〜3` を 0/3 連続抑制つきでランダム選択、句読点（`、``。``！``？``…`）では 0（閉じ）、終了後に表情の口へ戻す。
+    - 立ちポーズ（`upperarm ±28°`・`forearm -18°`・`head 4°`・`spine -6°`）、呼吸（`spine ±1°`・約 2.6 秒周期）と頭の小さなゆれ、会話中のはずみ（上下リフト）を実装。
+  - **手順 5（専用ステージ：`AdvStage.cs`）**：
+    - 専用レイヤー 29・専用カメラ（85mm 相当 FOV `23.91°`、胸から上の寄り／全身の 2 切替）・専用ライト（Layer 29 のみ、影なし）・1024×1024 透明背景 `RenderTexture`（`AdvStage_RT`）を生成し、他カメラおよびシーン既定ライトから Layer 29 を除外（メイン画面 3D の Layer 30 カメラ・ライト・影設定には影響しない）。未使用時は何も作らない・描かない。
+  - **手順 6（デバッグメニュー・操作 UI：`AdvTestController.cs`・`Main3DHook.cs`・`GameRunner.cs`）**：
+    - デバッグメニューの「3D負荷テスト」の下に見出し「劇（3D）」と「劇のキャラを表示（開始／終了）」を追加（開発ビルド限定）。
+    - 表示中は右半分にキャラ、左下に操作パネル（「表情 ◀ ▶」＋現在表情名、「口パクを試す」＋白四角吹き出し、「髪色切替（茶・黒・金・赤茶・灰）」、「寄り／全身」、「閉じる」）を IMGUI で描画。
+    - 開いている間は `GameRunner` の `DayGaugePaused`・AUTO 日送り・`BeginDayAdvance`・日送りボタンおよびメイン画面 3D カメラ操作／キャラタップを停止し、1 日の進行を止める。
+  - **手順 7・8・完了条件の確認状況**：
+    - 名前の衝突なし、編集した既存ファイル（`GameRunner.cs` BOM なし・`Main3DHook.cs` BOM なし・`CHANGES_NEXT.md` BOM あり）の BOM 変更なし。
+    - ①②⑤⑥（体・髪・顔・眉のずれなし、輪郭線、クラブカラー、表情の見た目、前髪下の眉透け、髪色＋眉色連動、寄り／全身）は、確認用スクリーンショット 8 枚（`ai/assets/T-027/unity_bust_normal.png`・`unity_full_normal.png`・`unity_bust_smile.png`・`unity_bust_surprise.png`・`unity_bust_heart.png`・`unity_bust_coldsweat.png`・`unity_bust_rage.png`・`unity_bust_gold_sparkle.png`）で `preview_expressions.jpg` との一致を含め目視確認済み。
+    - ③まばたき・④口パク・⑦閉じ後の後始末およびデバッグメニューからの Play モード操作はコード精査で確認済み（エディタ Play モードでの対話操作確認は、Unity MCP 未接続のため本セッションでは未実施。実機／エディタ Play モードでの最終確認をお願いします）。
+- Unity Console のエラー：確かめられなかった（Unity MCP 未接続のためエディタ Console は直接確認できず。代わりに Unity 6000.3.26f1 付属の Roslyn `csc.dll` で `SoccerClub`・`Assembly-CSharp` 両アセンブリを Editor ビルド・Android Player ビルドの両条件でコンパイルし、エラー 0 件・警告 0 件を確認済み）
+- CHANGES_NEXT.md：`- 劇の役者になる細かい2頭身キャラを追加し、デバッグメニューで表情を確かめられるように追加`
+- コミット：`T-027 劇（ADV）用の細かい2頭身キャラを Unity に入れ、デバッグメニューで1体を出して表情・まばたき・口パクを確かめる`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`Assets/_Recovery/0 (3).unity`、`Assets/_Recovery/0 (3).unity.meta`）が残っていますが、ルールどおり本コミットには含めていません。
+
+---
+
 ## 2026-12-22 T-026 3Dのメイン画面：カメラを引くとスタジアムの見た目が壊れるのを直し、道で動けなくなるキャラを直し、角度の最初を「低め」にする（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-026/verify_d50_a25.png`、`ai/assets/T-026/verify_d180_a25.png`
 - したこと：

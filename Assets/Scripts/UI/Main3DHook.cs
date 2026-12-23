@@ -70,6 +70,15 @@ namespace SoccerClub.UI
         /// <summary>開発ビルド専用：10 分測定の経過表示や結果パネルを画面の最前面に描く。</summary>
         public static System.Action DrawDebugOverlay;
 
+        /// <summary>開発ビルド専用：劇（3D）のキャラ確認画面を開始／終了する。表示中になったら true。</summary>
+        public static System.Func<bool> ToggleAdvPreview;
+
+        /// <summary>開発ビルド専用：劇（3D）のキャラ確認画面を開いているか。</summary>
+        public static System.Func<bool> IsAdvPreviewOpen;
+
+        /// <summary>開発ビルド専用：劇（3D）のキャラ確認画面を最前面に描く。</summary>
+        public static System.Action DrawAdvPreview;
+
         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
         public static bool BlocksWorldTap;
     }
