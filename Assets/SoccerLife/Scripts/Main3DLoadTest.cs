@@ -199,7 +199,7 @@ namespace SoccerLife.Characters
         // メイン画面モード（Crowd3D 用：本物のクラブの選手・スタッフ・フロントを 3D の敷地に出す）
         const float Map2DX0 = 31f;
         const float Map2DX1 = 1888f;
-        const float Map2DYTop = 469f;
+        const float Map2DYTop = 500f;
         const float Map2DYBottom = 1048f;
         const float MainWarpThresholdUnits = 60f;
         const float MainWarpAnimSeconds = 0.3f;
@@ -482,46 +482,93 @@ namespace SoccerLife.Characters
 
         // 敷地で歩ける所（Blender の座標）。道とスタジアム前の帯（横 -76〜64、奥行き -10〜2）と、
         // その帯から手前へ伸ばした広場（横 14〜64、奥行き -40〜-10）。広場では縦にも歩くので顔が見える
-        const float RoadX0 = -76f, RoadX1 = 64f, StripY0 = -10f, StripY1 = 2f;
-        const float PlazaX0 = 14f, PlazaX1 = 64f, PlazaY0 = -40f;
+        // T-033：歩ける所を「横の位置 x ごとの、手前のふちと奥のふち」の折れ線で表す（敷地 ×1.5 のときの Blender 座標）。
+        // クラブハウス前は奥行き 51 の広場、道は奥行き 27、スタジアム前は手前へ 73。site_island.fbx の舗装と同じ値。
+        const float IslandExpand = 1.5f;
+        static readonly float[] WalkTopX = { -124f, -58f, -48f, 10f, 18f, 86f };
+        static readonly float[] WalkTopY = { 18f, 18f, 42f, 42f, 20f, 20f };
+        static readonly float[] WalkBottomX = { -124f, -6f, 14f, 86f };
+        static readonly float[] WalkBottomY = { -9f, -9f, -53f, -53f };
+        const float WalkMinY = -53f, WalkMaxY = 42f;
+        const float DoorSpread = 8f;             // クラブハウスの扉の前で、横に広がって出入りする幅（片側）
+        const float IslandWidth = 310.232f;      // site_island.fbx の横幅（build_island.py が出す値）
+        const float TrainingTerraceHeight = 7f;  // トレーニング室は一段上
+        const float PracticeTerraceHeight = -9f; // 練習場は一段下
+        static readonly Color Sea = new Color(0.21f, 0.58f, 0.66f, 1f);
+        GameObject _island;
+        Vector3 _islandBaseScale = Vector3.one;
 
         float ExpandX(float x) => ExpandCenter.x + (x - ExpandCenter.x) * SiteExpand;
         float ExpandY(float y) => ExpandCenter.y + (y - ExpandCenter.y) * SiteExpand;
-        float CurRoadX0 => ExpandX(RoadX0);
-        float CurRoadX1 => ExpandX(RoadX1);
-        float CurStripY0 => ExpandY(StripY0);
-        float CurStripY1 => ExpandY(StripY1);
-        float CurPlazaX0 => ExpandX(PlazaX0);
-        float CurPlazaX1 => ExpandX(PlazaX1);
-        float CurPlazaY0 => ExpandY(PlazaY0);
+        float WalkScale => SiteExpand / IslandExpand;
+        float WalkX(float x) => ExpandCenter.x + (x - ExpandCenter.x) * WalkScale;
+        float WalkY(float y) => ExpandCenter.y + (y - ExpandCenter.y) * WalkScale;
+        float CurWalkX0 => WalkX(WalkTopX[0]);
+        float CurWalkX1 => WalkX(WalkTopX[WalkTopX.Length - 1]);
+
+        static float Polyline(float[] xs, float[] ys, float x)
+        {
+            if (x <= xs[0]) return ys[0];
+            for (int i = 1; i < xs.Length; i++)
+                if (x <= xs[i]) return Mathf.Lerp(ys[i - 1], ys[i], (x - xs[i - 1]) / (xs[i] - xs[i - 1]));
+            return ys[ys.Length - 1];
+        }
+
+        /// <summary>横の位置 x（いまの敷地の座標）での、歩ける所の奥のふち。</summary>
+        float WalkTop(float x) => WalkY(Polyline(WalkTopX, WalkTopY, ExpandCenter.x + (x - ExpandCenter.x) / WalkScale));
+
+        /// <summary>横の位置 x（いまの敷地の座標）での、歩ける所の手前のふち。</summary>
+        float WalkBottom(float x) => WalkY(Polyline(WalkBottomX, WalkBottomY, ExpandCenter.x + (x - ExpandCenter.x) / WalkScale));
+
+        bool InWalkArea(Vector2 p, float margin)
+        {
+            return p.x >= CurWalkX0 - margin && p.x <= CurWalkX1 + margin
+                && p.y >= WalkBottom(p.x) - margin && p.y <= WalkTop(p.x) + margin;
+        }
+
+        /// <summary>まっすぐ進むと歩ける所からはみ出すとき、いちばん大きくはみ出す所を内側へ寄せた点を返す（はみ出さなければ目標のまま）。</summary>
+        Vector3 RouteInsideWalkArea(Vector3 from, Vector3 to)
+        {
+            if (_site == null) return to;
+            var a = PosToBlender(from);
+            var b = PosToBlender(to);
+            float worst = 0.3f;
+            Vector2 pick = b;
+            bool found = false;
+            for (int i = 1; i < 12; i++)
+            {
+                var p = Vector2.Lerp(a, b, i / 12f);
+                float lo = WalkBottom(p.x), hi = WalkTop(p.x);
+                float over = Mathf.Max(lo - p.y, p.y - hi);
+                if (over <= worst) continue;
+                worst = over;
+                pick = new Vector2(p.x, Mathf.Clamp(p.y, lo + 1.5f, hi - 1.5f));
+                found = true;
+            }
+            return found ? SitePoint(pick.x, pick.y) : to;
+        }
 
         Vector3 SitePoint(float x, float y) => Vector3.Cross(Vector3.up, _back) * (x * _unit) + _back * (y * _unit);
 
         /// <summary>
-        /// 次の行き先。まっすぐ歩いても練習場や芝に入らないよう、今いる所から行ける範囲だけを選ぶ。
-        /// 手前の広場からは広場の中か帯へ、道の左側（横 14 より左）からは帯の中だけ、帯の右側からは両方へ。
+        /// 次の行き先。歩ける所の中から、広さに比例して選ぶ（はみ出す分は ClampToWalkArea が内側へ収める）。
         /// </summary>
         Vector3 RandomPoint(Vector3 from)
         {
-            if (_site == null) return RandomPoint();
-            float fx = Vector3.Dot(from, Vector3.Cross(Vector3.up, _back)) / _unit;
-            float fy = Vector3.Dot(from, _back) / _unit;
-            float r = Random.value;
-            if (fy < CurStripY0)
-                return r < 0.65f ? SitePoint(Random.Range(CurPlazaX0, CurPlazaX1), Random.Range(CurPlazaY0, CurStripY1))
-                                 : SitePoint(Random.Range(CurPlazaX0, CurPlazaX1), Random.Range(CurStripY0, CurStripY1));
-            if (fx < CurPlazaX0) return SitePoint(Random.Range(CurRoadX0, CurRoadX1), Random.Range(CurStripY0, CurStripY1));
-            return r < 0.5f ? SitePoint(Random.Range(CurPlazaX0, CurPlazaX1), Random.Range(CurPlazaY0, CurStripY1))
-                            : SitePoint(Random.Range(CurRoadX0, CurRoadX1), Random.Range(CurStripY0, CurStripY1));
+            return RandomPoint();
         }
 
         Vector3 RandomPoint()
         {
             if (_site != null)
             {
-                // 最初の位置：半分は道と帯、半分は手前の広場
-                return Random.value < 0.5f ? SitePoint(Random.Range(CurRoadX0, CurRoadX1), Random.Range(CurStripY0, CurStripY1))
-                                           : SitePoint(Random.Range(CurPlazaX0, CurPlazaX1), Random.Range(CurPlazaY0, CurStripY1));
+                for (int i = 0; i < 24; i++)
+                {
+                    var p = new Vector2(Random.Range(CurWalkX0, CurWalkX1), Random.Range(WalkY(WalkMinY), WalkY(WalkMaxY)));
+                    if (InWalkArea(p, 0f)) return SitePoint(p.x, p.y);
+                }
+                float x = Random.Range(CurWalkX0, CurWalkX1);
+                return SitePoint(x, Random.Range(WalkBottom(x), WalkTop(x)));
             }
             return new Vector3(Random.Range(AreaX.x, AreaX.y), 0f, Random.Range(AreaZ.x, AreaZ.y));
         }
@@ -724,7 +771,7 @@ namespace SoccerLife.Characters
             AddGround();
             ApplyToon(_site, _toon, _renderStyle == 0);
             _siteTris = Triangles(_site);
-            _look = new Vector2(20f, -14f);   // 最初は道と手前の広場の境目あたり（Blender の (20, -14)）を見る
+            _look = new Vector2(0f, 8f);   // 最初はクラブハウス前の広場を見る
             _lookFar = new Vector2(8f, 40f);
             _appliedExpand = 1f;
             ApplySiteExpand();
@@ -831,7 +878,7 @@ namespace SoccerLife.Characters
             CacheSiteParts();
             AddGround();
             ApplyToon(_site, _toon, _renderStyle == 0);
-            _look = new Vector2(20f, -14f);
+            _look = new Vector2(0f, 8f);
             _lookFar = new Vector2(8f, 40f);
             _appliedExpand = 1f;
             ApplySiteExpand();
@@ -986,10 +1033,11 @@ namespace SoccerLife.Characters
                 var p = _siteParts[i];
                 if (p.Tr == null) continue;
                 int slot = FacilitySlot(p.Kind);
-                bool active = slot < 0 ? p.Stage == 1 : p.Stage == _facilityStages[slot];
+                bool active = slot < 0 ? p.Stage == 1 && _island == null : p.Stage == _facilityStages[slot];
                 if (p.Tr.gameObject.activeSelf != active)
                     p.Tr.gameObject.SetActive(active);
             }
+            ApplyIslandFill();
             _siteTris = ActiveSiteTriangles();
 
             if (keepHighlight.HasValue) SetBuildingHighlight(keepHighlight);
@@ -1024,7 +1072,7 @@ namespace SoccerLife.Characters
             // Android（非 Reversed-Z 深度バッファ）でカメラを引いたときのスタジアムの Z ファイティングを防ぐ
             _cam.nearClipPlane = Mathf.Max(0.3f * _unit, SiteDistance * _unit * 0.2f);
             _cam.farClipPlane = (SiteDistance + 200f * SiteExpand) * _unit;
-            _cam.backgroundColor = Sky;
+            _cam.backgroundColor = _island != null ? Sea : Sky;
             var rot = Quaternion.LookRotation(dir) * Quaternion.Euler(SiteTilt, 0f, 0f);
             _cam.transform.rotation = rot;
             _cam.transform.position = target + Vector3.up * (0.5f * _unit) - rot * Vector3.forward * (SiteDistance * _unit);
@@ -1206,7 +1254,8 @@ namespace SoccerLife.Characters
                         t.SetFloat("_Threshold", face ? -0.6f : 0.05f);   // 顔はほとんど影にしない
                         bool flat = m.name.StartsWith("grass") || m.name.StartsWith("turf") || m.name.StartsWith("line")
                             || m.name.StartsWith("concrete") || m.name.StartsWith("road") || m.name.StartsWith("track") || m.name.StartsWith("dirt")
-                            || m.name.StartsWith("ground");
+                            || m.name.StartsWith("ground") || m.name.StartsWith("isl_grass") || m.name.StartsWith("isl_pave")
+                            || m.name.StartsWith("isl_water") || m.name.StartsWith("isl_foam") || m.name.StartsWith("isl_shallow") || m.name.StartsWith("isl_lip");
                         t.SetFloat("_OutlineWidth", (noLine || flat || face) ? 0f : OutlineWidth * _unit);
                         if (m == _matBody) ApplyClubColorToMaterial(t);
                         _toonMats[m] = t;
@@ -1268,6 +1317,22 @@ namespace SoccerLife.Characters
         {
             if (_matBody != null && _toonMats.TryGetValue(_matBody, out var t))
                 ApplyClubColorToMaterial(t);
+            ApplyClubColorToIsland(_dioMats);
+            ApplyClubColorToIsland(_toonMats);
+        }
+
+        /// <summary>島の旗・垂れ幕・三角旗・売店の屋根・橋のゲートを、自分のクラブの 1 色目と 2 色目で塗る。</summary>
+        void ApplyClubColorToIsland(Dictionary<Material, Material> mats)
+        {
+            var clubs = WorldFactory.Clubs;
+            if (_island == null || clubs == null || clubs.Length == 0) return;
+            var club = clubs[Mathf.Clamp(_clubColorIdx, 0, clubs.Length - 1)];
+            foreach (var kv in mats)
+            {
+                if (kv.Key == null || kv.Value == null) continue;
+                if (kv.Key.name.StartsWith("isl_club1")) kv.Value.color = RgbToColor(club.Color1st);
+                else if (kv.Key.name.StartsWith("isl_club2")) kv.Value.color = RgbToColor(club.Color2nd);
+            }
         }
 
         Material FaceMat(int g, Material src) => _matFace[g] != null ? _matFace[g] : (_matFace[g] = TexMat(src, g == 0 ? "char2_face_m" : "char2_face_w", Color.white));
@@ -1335,7 +1400,8 @@ namespace SoccerLife.Characters
 
         Vector2 Clamp(Vector2 v)
         {
-            return new Vector2(Mathf.Clamp(v.x, ExpandX(-70f), ExpandX(70f)), Mathf.Clamp(v.y, ExpandY(-35f), ExpandY(80f)));   // 練習場を手前へ移したので手前を広げた
+            // 奥は島の山にカメラが近づきすぎない所まで、手前は広場の手前のふちまで
+            return new Vector2(Mathf.Clamp(v.x, WalkX(-115f), WalkX(86f)), Mathf.Clamp(v.y, WalkY(-50f), WalkY(62f)));
         }
 
         /// <summary>敷地の FBX の子オブジェクトを、道・広場／木／4施設ごとに分類し、元の位置と大きさを記録する。</summary>
@@ -1472,9 +1538,18 @@ namespace SoccerLife.Characters
                     int key = StageGroupKey(p.Kind, p.Stage);
                     var anchor = _siteStageGroupCenters.TryGetValue(key, out var gc) ? gc : p.OrigBlender;
                     var d = (anchor - ExpandCenter) * (s - 1f);
-                    p.Tr.position = p.OrigPos + right * (d.x * _unit) + _back * (d.y * _unit);
+                    float h = _island == null ? 0f : p.Kind == SitePartKind.Training ? TrainingTerraceHeight
+                        : p.Kind == SitePartKind.Practice ? PracticeTerraceHeight : 0f;
+                    p.Tr.position = p.OrigPos + right * (d.x * _unit) + _back * (d.y * _unit) + Vector3.up * (h * _unit);
                     p.Tr.localScale = p.OrigScale;
                 }
+            }
+            if (_island != null)
+            {
+                // 島は ×1.5 の座標で作ってあるので、×1・×2 のときは広場の中心から横と奥行きだけ伸び縮みさせる（高さは同じ）
+                float k = WalkScale;
+                _island.transform.localScale = new Vector3(_islandBaseScale.x * k, _islandBaseScale.y, _islandBaseScale.z * k);
+                _island.transform.position = right * (ExpandCenter.x * (1f - k) * _unit) + _back * (ExpandCenter.y * (1f - k) * _unit);
             }
             if (_ground != null)
                 _ground.transform.localScale = new Vector3(_groundOrigScale.x * s, _groundOrigScale.y * s, _groundOrigScale.z);
@@ -1573,16 +1648,15 @@ namespace SoccerLife.Characters
             EnsureDecoAssets();
             if (_decoMesh == null || _decoMat == null) return;
 
-            // L 字の歩く範囲の完全に外側をぐるっと囲む 6 辺
-            var loop = new[]
+            // 歩く範囲の外側をぐるっと囲む
+            var loop = new Vector2[WalkTopX.Length + WalkBottomX.Length];
+            for (int i = 0; i < WalkTopX.Length; i++)
+                loop[i] = new Vector2(WalkX(WalkTopX[i]), WalkY(WalkTopY[i]) + 1.5f);
+            for (int i = 0; i < WalkBottomX.Length; i++)
             {
-                new Vector2(CurRoadX0 - 2.2f, CurStripY1 + 1.2f),
-                new Vector2(CurRoadX1 + 2.2f, CurStripY1 + 1.2f),
-                new Vector2(CurPlazaX1 + 2.2f, CurPlazaY0 - 2.2f),
-                new Vector2(CurPlazaX0 - 2.0f, CurPlazaY0 - 2.2f),
-                new Vector2(CurPlazaX0 - 2.0f, CurStripY0 - 1.5f),
-                new Vector2(CurRoadX0 - 2.2f, CurStripY0 - 1.5f),
-            };
+                int k = WalkBottomX.Length - 1 - i;
+                loop[WalkTopX.Length + i] = new Vector2(WalkX(WalkBottomX[k]), WalkY(WalkBottomY[k]) - 2f);
+            }
             float total = 0f;
             var segLen = new float[loop.Length];
             for (int i = 0; i < loop.Length; i++)
@@ -1628,9 +1702,60 @@ namespace SoccerLife.Characters
             return loop[0];
         }
 
+        /// <summary>
+        /// 段々の島（Resources/Load3D/site_island.fbx）を敷く。元の道・広場の板と木は隠す（島の側に舗装と木が入っている）。
+        /// 読み込めなければ false を返し、今までの芝の板を使う。
+        /// </summary>
+        bool AddIsland()
+        {
+            _island = null;
+            var prefab = Resources.Load<GameObject>("Load3D/site_island");
+            if (prefab == null) { Debug.LogError("[Load3D] Resources/Load3D/site_island がありません"); return false; }
+            var inst = Instantiate(prefab, Vector3.zero, Quaternion.identity);
+            inst.name = "site3d_island";
+            foreach (var c in inst.GetComponentsInChildren<Camera>(true)) c.enabled = false;
+            foreach (var l in inst.GetComponentsInChildren<Light>(true)) l.enabled = false;
+            var b = BoundsOf(inst);
+            float raw = Mathf.Abs(_back.z) > 0.5f ? b.size.x : b.size.z;
+            if (raw > 0.01f) inst.transform.localScale *= IslandWidth * _unit / raw;
+            inst.transform.SetParent(_site.transform, true);
+            _islandBaseScale = inst.transform.localScale;
+            SetLayer(inst);
+            _island = inst;
+            for (int i = 0; i < _siteParts.Count; i++)
+            {
+                var p = _siteParts[i];
+                if (p.Tr != null && (p.Kind == SitePartKind.WalkBoard || p.Kind == SitePartKind.Tree)) p.Tr.gameObject.SetActive(false);
+            }
+            ApplyIslandFill();
+            return true;
+        }
+
+        /// <summary>
+        /// 施設の敷地は、どの段階でも段階 3 の広さで舗装してある。空いた所を埋める飾り
+        /// （isl_fill_〈施設 0:スタジアム 1:クラブハウス 2:トレーニング室 3:練習場〉_〈段階〉）のうち、今の段階のものだけを出す（段階 3 はスタジアムだけ）。
+        /// </summary>
+        void ApplyIslandFill()
+        {
+            if (_island == null) return;
+            const string prefix = "isl_fill_";
+            bool multiStage = _mainSiteRoots[0] != null;
+            foreach (var t in _island.GetComponentsInChildren<Transform>(true))
+            {
+                if (!t.name.StartsWith(prefix) || t.name.Length < prefix.Length + 3) continue;
+                int slot = t.name[prefix.Length] - '0';
+                int stage = t.name[prefix.Length + 2] - '0';
+                if (slot < 0 || slot >= _facilityStages.Length) continue;
+                int current = multiStage ? _facilityStages[slot] : Mathf.Clamp(_siteLv, 1, 3);
+                bool show = stage == current;
+                if (t.gameObject.activeSelf != show) t.gameObject.SetActive(show);
+            }
+        }
+
         /// <summary>敷地の FBX には地面の芝が入っていないので、広い芝の板を敷く。</summary>
         void AddGround()
         {
+            if (AddIsland()) return;
             Material src = null;
             foreach (var r in _site.GetComponentsInChildren<Renderer>(true))
             {
@@ -1721,6 +1846,7 @@ namespace SoccerLife.Characters
             _dioMats.Clear();
             if (_light != null) _light.shadows = LightShadows.None;
             _site = null;
+            _island = null;
             _ground = null;
             _dragging = false;
             _siteLv = 0;
@@ -1980,7 +2106,7 @@ namespace SoccerLife.Characters
             if (_logTimer >= 10f) { _logTimer = 0f; WriteLog(StatsLine()); }
         }
 
-        /// <summary>地面上の位置を歩ける範囲（敷地ありなら道＋広場の L 字）の内側に収める。</summary>
+        /// <summary>地面上の位置を歩ける範囲（敷地ありなら WalkBottom〜WalkTop の間）の内側に収める。</summary>
         Vector3 ClampToWalkArea(Vector3 pos)
         {
             pos.y = 0f;
@@ -1993,14 +2119,8 @@ namespace SoccerLife.Characters
             var right = Vector3.Cross(Vector3.up, _back);
             float bx = Vector3.Dot(pos, right) / _unit;
             float by = Vector3.Dot(pos, _back) / _unit;
-            // 長方形 A（道・帯）と長方形 B（広場＋帯右）の近い方へクランプ
-            float ax = Mathf.Clamp(bx, CurRoadX0, CurRoadX1);
-            float ay = Mathf.Clamp(by, CurStripY0, CurStripY1);
-            float px = Mathf.Clamp(bx, CurPlazaX0, CurPlazaX1);
-            float py = Mathf.Clamp(by, CurPlazaY0, CurStripY1);
-            float da = (bx - ax) * (bx - ax) + (by - ay) * (by - ay);
-            float dp = (bx - px) * (bx - px) + (by - py) * (by - py);
-            return da <= dp ? SitePoint(ax, ay) : SitePoint(px, py);
+            float cx = Mathf.Clamp(bx, CurWalkX0, CurWalkX1);
+            return SitePoint(cx, Mathf.Clamp(by, WalkBottom(cx), WalkTop(cx)));
         }
 
         /// <summary>半径の和より近い組を、重なった分だけ地面上で押し離す。</summary>
@@ -2567,7 +2687,8 @@ namespace SoccerLife.Characters
 
         Vector2 RoadLeftEntranceBlender()
         {
-            return new Vector2(CurRoadX0, (CurStripY0 + CurStripY1) * 0.5f);
+            float x = CurWalkX0;
+            return new Vector2(x, (WalkBottom(x) + WalkTop(x)) * 0.5f);   // 橋のたもと
         }
 
         Vector2 ClubhouseEntranceBlender()
@@ -2589,33 +2710,27 @@ namespace SoccerLife.Characters
         Vector3 NextEnterWaypoint(MainActor actor, Vector3 pos, Vector3 finalTarget)
         {
             var cur = PosToBlender(pos);
-            if (!actor.Squad)
+            if (!actor.Squad && !InWalkArea(cur, 0.6f))
             {
+                // 扉から広場へ。1 点に集まらないよう、行き先のある側へ広がって出る
                 var door = ClubhouseEntranceBlender();
-                if (cur.y > CurStripY1 + 0.5f)
-                    return SitePoint(door.x, CurStripY1);
+                float x = Mathf.Clamp(PosToBlender(finalTarget).x, door.x - DoorSpread, door.x + DoorSpread);
+                return SitePoint(x, WalkTop(x) - 0.5f);
             }
-            var dst = PosToBlender(finalTarget);
-            if (cur.x < CurPlazaX0 - 0.5f && dst.y < CurStripY0 - 0.5f)
-                return SitePoint(CurPlazaX0 + 2f, (CurStripY0 + CurStripY1) * 0.5f);
             return finalTarget;
         }
 
         /// <summary>敷地内から入口へ（建物を避けて道経由で）帰るための次の経由点。</summary>
         Vector3 NextExitWaypoint(MainActor actor, Vector3 pos)
         {
-            var cur = PosToBlender(pos);
-            float roadMidY = (CurStripY0 + CurStripY1) * 0.5f;
-            // 広場（道より手前）にいるときは、まず道の帯へ上がる
-            if (cur.y < CurStripY0 - 0.5f)
-                return SitePoint(Mathf.Clamp(cur.x, CurPlazaX0, CurPlazaX1), roadMidY);
-
             var gate = EntranceBlenderFor(actor.Squad);
             if (!actor.Squad)
             {
-                // クラブハウス正面へ上がる前に、道の接続点（扉の真南）まで道沿いに歩く
-                if (cur.y < CurStripY1 + 0.5f && Mathf.Abs(cur.x - gate.x) > 2.5f)
-                    return SitePoint(gate.x, CurStripY1);
+                // 扉の前の広いふち（幅 16）のどこかまで行ってから、扉へ向かう
+                var cur = PosToBlender(pos);
+                float x = Mathf.Clamp(cur.x, gate.x - DoorSpread, gate.x + DoorSpread);
+                if (Mathf.Abs(cur.x - x) > 0.5f || cur.y < WalkTop(x) - 1f)
+                    return SitePoint(x, WalkTop(x));
             }
             return SitePoint(gate.x, gate.y);
         }
@@ -2623,62 +2738,19 @@ namespace SoccerLife.Characters
         /// <summary>帰り始めた位置から入口までの、経由点込みの道のりの長さ（ワールド単位）。</summary>
         float ExitPathDistance(bool isSquad, Vector3 startPos)
         {
-            Vector3 p = startPos;
-            p.y = 0f;
-            var cur = PosToBlender(p);
-            float roadMidY = (CurStripY0 + CurStripY1) * 0.5f;
-            float total = 0f;
+            return WalkDistanceLimit(PosToBlender(startPos), EntranceBlenderFor(isSquad));
+        }
 
-            if (cur.y < CurStripY0 - 0.5f)
-            {
-                var p1 = SitePoint(Mathf.Clamp(cur.x, CurPlazaX0, CurPlazaX1), roadMidY);
-                total += Vector3.Distance(p, p1);
-                p = p1;
-                cur = PosToBlender(p);
-            }
-
-            var gate = EntranceBlenderFor(isSquad);
-            if (!isSquad && cur.y < CurStripY1 + 0.5f && Mathf.Abs(cur.x - gate.x) > 2.5f)
-            {
-                var p2 = SitePoint(gate.x, CurStripY1);
-                total += Vector3.Distance(p, p2);
-                p = p2;
-            }
-
-            var gateWorld = SitePoint(gate.x, gate.y);
-            total += Vector3.Distance(p, gateWorld);
-            return total;
+        /// <summary>歩く道のりの見積もり（時間切れの判定用）。曲がり道でも足りるよう、横と奥行きの和にする。</summary>
+        float WalkDistanceLimit(Vector2 a, Vector2 b)
+        {
+            return (Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y)) * _unit;
         }
 
         /// <summary>入口から目標位置までの、経由点込みの道のりの長さ（ワールド単位）。</summary>
         float EnterPathDistance(bool isSquad, Vector3 startPos, Vector3 finalTarget)
         {
-            Vector3 p = startPos;
-            p.y = 0f;
-            var cur = PosToBlender(p);
-            var dst = PosToBlender(finalTarget);
-            float total = 0f;
-
-            if (!isSquad && cur.y > CurStripY1 + 0.5f)
-            {
-                var door = ClubhouseEntranceBlender();
-                var p1 = SitePoint(door.x, CurStripY1);
-                total += Vector3.Distance(p, p1);
-                p = p1;
-                cur = PosToBlender(p);
-            }
-
-            if (cur.x < CurPlazaX0 - 0.5f && dst.y < CurStripY0 - 0.5f)
-            {
-                var p2 = SitePoint(CurPlazaX0 + 2f, (CurStripY0 + CurStripY1) * 0.5f);
-                total += Vector3.Distance(p, p2);
-                p = p2;
-            }
-
-            Vector3 fin = finalTarget;
-            fin.y = 0f;
-            total += Vector3.Distance(p, fin);
-            return total;
+            return WalkDistanceLimit(PosToBlender(startPos), PosToBlender(finalTarget));
         }
 
         static float CalcTransitMaxSeconds(float pathDist, float speed)
@@ -2805,11 +2877,12 @@ namespace SoccerLife.Characters
 
         Vector3 Map2DToSite(Vector2 feet2D)
         {
+            // 2D の奥行きを、その横位置で歩ける奥行きいっぱいに割り当てる。
+            // （前は敷地全体の奥行きに当ててから道へ押し戻していたので、約半分の人が道の手前のふちの 1 本の線に並んでいた）
             float tx = Mathf.InverseLerp(Map2DX0, Map2DX1, feet2D.x);
             float ty = Mathf.InverseLerp(Map2DYBottom, Map2DYTop, feet2D.y);
-            float bx = Mathf.Lerp(CurRoadX0, CurRoadX1, tx);
-            float by = Mathf.Lerp(CurPlazaY0, CurStripY1, ty);
-            return ClampToWalkArea(SitePoint(bx, by));
+            float bx = Mathf.Lerp(CurWalkX0, CurWalkX1, tx);
+            return ClampToWalkArea(SitePoint(bx, Mathf.Lerp(WalkBottom(bx), WalkTop(bx), ty)));
         }
 
         string ResolveHairId(int genderIdx, uint hash)
@@ -2910,6 +2983,7 @@ namespace SoccerLife.Characters
         void MoveMainActorToward(MainActor actor, Vector3 waypoint, float maxStep, float dt, bool clampWalkArea)
         {
             var tr = actor.Go.transform;
+            if (clampWalkArea) waypoint = RouteInsideWalkArea(tr.position, waypoint);
             Vector3 diff = waypoint - tr.position; diff.y = 0f;
             float dist = diff.magnitude;
             if (dist <= 0.05f * _unit || maxStep <= 0f) return;
@@ -3273,8 +3347,8 @@ namespace SoccerLife.Characters
                             if (actor.Id == _mainHeldId) continue;
                             actor.StateTimer += dt;
                             var wp = NextEnterWaypoint(actor, actor.Go.transform.position, target);
-                            bool onRoad = PosToBlender(actor.Go.transform.position).y <= CurStripY1 + 0.5f;
-                            MoveMainActorToward(actor, wp, exitStep, dt, false);
+                            bool onRoad = InWalkArea(PosToBlender(actor.Go.transform.position), 0.6f);
+                            MoveMainActorToward(actor, wp, exitStep, dt, onRoad);
                             Vector3 rem = target - actor.Go.transform.position; rem.y = 0f;
                             float maxEnter = actor.MaxStateSeconds > 0f ? actor.MaxStateSeconds : MainExitMaxLimitSeconds;
                             if ((onRoad && rem.magnitude <= 2.5f * _unit) || actor.StateTimer >= maxEnter)
@@ -3376,7 +3450,9 @@ namespace SoccerLife.Characters
                 var gate = EntranceBlenderFor(a.Squad);
                 var gateWorld = SitePoint(gate.x, gate.y);
                 var wp = NextExitWaypoint(a, a.Go.transform.position);
-                MoveMainActorToward(a, wp, exitStep, dt, false);
+                // 扉へ入る最後の数歩だけ、歩ける所の外へ出る
+                bool toDoor = !a.Squad && (wp - gateWorld).sqrMagnitude < 0.01f * _unit * _unit;
+                MoveMainActorToward(a, wp, exitStep, dt, !toDoor && InWalkArea(PosToBlender(a.Go.transform.position), 0.6f));
                 Vector3 toGate = gateWorld - a.Go.transform.position; toGate.y = 0f;
                 float maxExit = a.MaxStateSeconds > 0f ? a.MaxStateSeconds : MainExitMaxLimitSeconds;
                 if (toGate.magnitude <= 1.5f * _unit)
