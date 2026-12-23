@@ -1,0 +1,950 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using SoccerClub.World;
+using UnityEngine;
+
+namespace SoccerLife.Adv
+{
+    /// <summary>
+    /// 劇（ADV）用の細かい2頭身キャラ 1 体。
+    /// 表情 13（AdvExpressions.csv）・まばたき・口パク・呼吸／会話のはずみ・立ちポーズ・髪色／クラブ色を管理する。
+    /// </summary>
+    public sealed class AdvCharacter : IDisposable
+    {
+        public enum PostureMode
+        {
+            Stand,
+            Walk,
+            Sit,
+        }
+
+        public sealed class ExpressionDef
+        {
+            public string Id;
+            public string Name;
+            public string Eyes;
+            public string Brow;
+            public int BrowDy;
+            public string Mouth;
+            public string Mark;
+            public float Blush;
+            public bool CanBlink;
+            public string Talk;
+        }
+
+        const string ModelPath = "Adv/adv_w05";
+        const string BodyTexPath = "Adv/adv_body";
+        const string HairTexPath = "Adv/adv_hair_w05";
+        const string ExpressionsCsvPath = "Adv/AdvExpressions";
+
+        const float BlinkMinInterval = 2.5f;
+        const float BlinkMaxInterval = 5.0f;
+        const float BlinkDuration = 0.12f;
+        const float CharRevealInterval = 0.06f;
+        const float MouthStepInterval = 0.08f;
+        const float PostureBlendDuration = 0.25f;
+        const float SitThighPitch = -80f; // 座り：お尻とかかとが同じ高さで床に付く角度
+        const float SitLegOpen = 30f;      // 座り：足を左右に開く（片足の角度）
+        const float CommaPauseSeconds = 0.15f;
+        const float SentencePauseSeconds = 0.30f;
+
+        static readonly string[] BoneNames =
+        {
+            "hips", "spine", "head",
+            "upperarm.L", "forearm.L", "upperarm.R", "forearm.R",
+            "thigh.L", "shin.L", "thigh.R", "shin.R",
+        };
+
+        static readonly Color BodyShadeLinear = new Color(0.88f, 0.70f, 0.74f, 1f);
+        static readonly Color HairShadeLinear = new Color(0.62f, 0.62f, 0.84f, 1f);
+        static readonly Color BodyOutlineSrgb = new Color(0.55f, 0.40f, 0.34f, 1f);
+        static readonly Color CleatColor = new Color(0.13f, 0.13f, 0.16f, 1f);
+
+        public static readonly Color[] HairPresetColors =
+        {
+            new Color(0.62f, 0.42f, 0.30f, 1f), // 茶（試作の既定色）
+            new Color(0.18f, 0.17f, 0.21f, 1f), // 黒
+            new Color(0.86f, 0.74f, 0.42f, 1f), // 金
+            new Color(0.70f, 0.28f, 0.24f, 1f), // 赤茶
+            new Color(0.56f, 0.58f, 0.64f, 1f), // 灰
+        };
+
+        public static readonly string[] HairPresetNames = { "茶", "黒", "金", "赤茶", "灰" };
+
+        readonly List<ExpressionDef> _expressions = new List<ExpressionDef>();
+        readonly Dictionary<string, int> _expressionById = new Dictionary<string, int>();
+        readonly Dictionary<string, int> _expressionByName = new Dictionary<string, int>();
+        readonly AdvFaceComposer _composer;
+
+        GameObject _root;
+        GameObject _model;
+        Transform[] _bones;
+        Quaternion[] _restRot;
+        Vector3 _baseModelPos;
+
+        Material _bodyMat;
+        Material _hairMat;
+        Material _faceMat;
+        Material _browMat;
+        Mesh _hairMesh;
+
+        int _expIndex;
+        Color _hairColor = HairPresetColors[0];
+        Color _bodyHairTint = Color.white;
+        Color _faceTint = Color.white;
+        float _animTime;
+        float _blinkWait;
+        float _blinkLeft;
+        bool _blinking;
+
+        // 劇（Theater）用の姿勢・歩行・ジェスチャー
+        PostureMode _posture = PostureMode.Stand;
+        float _walkBlend;
+        float _sitBlend;
+        float _walkPhase;
+        string _gestureName = "";
+        float _gestureTime;
+        float _gestureDuration;
+
+        // 口パクとテキスト送り
+        string _sayText = "";
+        int _sayShownChars;
+        float _sayCharTimer;
+        float _sayPauseLeft;
+        bool _pauseAtPunctuation;
+        float _sayMouthTimer;
+        int _sayMouthStep;
+        int _sayMouthPrev = -1;
+        bool _saying;
+        float _talkBounceAmp;
+        float _talkBouncePhase;
+        bool _disposed;
+
+        public GameObject Root => _root;
+        public int ExpressionCount => _expressions.Count;
+        public int ExpressionIndex => _expIndex;
+        public ExpressionDef CurrentExpression => _expressions.Count > 0 ? _expressions[_expIndex] : null;
+        public bool IsTalking => _saying;
+        public string VisibleSpeech => string.IsNullOrEmpty(_sayText) ? "" : _sayText.Substring(0, Mathf.Clamp(_sayShownChars, 0, _sayText.Length));
+        public bool HasSpeech => !string.IsNullOrEmpty(_sayText);
+        public PostureMode Posture => _posture;
+        public bool IsGesturePlaying => !string.IsNullOrEmpty(_gestureName) && _gestureTime < _gestureDuration;
+        public bool IsPostureTransitioning =>
+            (_posture == PostureMode.Sit && _sitBlend < 0.99f)
+            || (_posture == PostureMode.Walk && (_walkBlend < 0.99f || _sitBlend > 0.01f))
+            || (_posture == PostureMode.Stand && (_sitBlend > 0.01f || _walkBlend > 0.01f));
+        public Vector3 LocalPosition => _root != null ? _root.transform.localPosition : Vector3.zero;
+        public float CurrentYaw => _root != null ? _root.transform.localEulerAngles.y : 0f;
+        public Vector3 HeadWorldPosition =>
+            _bones != null && _bones.Length > 2 && _bones[2] != null
+                ? _bones[2].position
+                : (_root != null ? _root.transform.position + Vector3.up * 0.72f : Vector3.zero);
+
+        public AdvCharacter(int layer, Transform parent = null)
+        {
+            LoadExpressionsCsv();
+            _composer = new AdvFaceComposer();
+
+            _root = new GameObject("AdvCharacterRoot");
+            if (parent != null) _root.transform.SetParent(parent, false);
+
+            var prefab = Resources.Load<GameObject>(ModelPath);
+            if (prefab == null)
+            {
+                Debug.LogError("[Adv] Resources/" + ModelPath + " がありません");
+                return;
+            }
+
+            _model = UnityEngine.Object.Instantiate(prefab, _root.transform, false);
+            _model.name = "adv_w05";
+            _model.transform.localPosition = Vector3.zero;
+            _model.transform.localRotation = Quaternion.identity;
+            _baseModelPos = _model.transform.localPosition;
+
+            SetupMaterials();
+            CacheBones();
+            SetLayerRecursive(_root.transform, layer);
+            SetHairColor(HairPresetColors[0]);
+            ApplyClubColor(1);
+
+            _blinkWait = UnityEngine.Random.Range(BlinkMinInterval, BlinkMaxInterval);
+            SetExpressionIndex(0);
+            ApplyPose(0f);
+        }
+
+        void LoadExpressionsCsv()
+        {
+            var asset = Resources.Load<TextAsset>(ExpressionsCsvPath);
+            if (asset == null)
+            {
+                Debug.LogError("[Adv] Resources/" + ExpressionsCsvPath + ".csv がありません");
+                return;
+            }
+            var lines = asset.text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 1; i < lines.Length; i++)
+            {
+                var line = lines[i].Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                var cols = line.Split(',');
+                if (cols.Length < 10) continue;
+                var def = new ExpressionDef
+                {
+                    Id = cols[0].Trim(),
+                    Name = cols[1].Trim(),
+                    Eyes = cols[2].Trim(),
+                    Brow = cols[3].Trim(),
+                    BrowDy = ParseInt(cols[4]),
+                    Mouth = cols[5].Trim(),
+                    Mark = cols[6].Trim(),
+                    Blush = ParseFloat(cols[7], 1f),
+                    CanBlink = cols[8].Trim() == "1",
+                    Talk = cols[9].Trim(),
+                };
+                _expressionById[def.Id] = _expressions.Count;
+                if (!string.IsNullOrEmpty(def.Name) && !_expressionByName.ContainsKey(def.Name))
+                    _expressionByName[def.Name] = _expressions.Count;
+                _expressions.Add(def);
+            }
+        }
+
+        static int ParseInt(string s)
+        {
+            int v;
+            return int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : 0;
+        }
+
+        static float ParseFloat(string s, float fallback)
+        {
+            float v;
+            return float.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : fallback;
+        }
+
+        void SetupMaterials()
+        {
+            var toonShader = Shader.Find("SoccerLife/AdvToon");
+            var faceShader = Shader.Find("SoccerLife/AdvFace");
+            var browShader = Shader.Find("SoccerLife/AdvBrow");
+            if (toonShader == null) Debug.LogError("[Adv] Shader SoccerLife/AdvToon がありません");
+            if (faceShader == null) Debug.LogError("[Adv] Shader SoccerLife/AdvFace がありません");
+            if (browShader == null) Debug.LogError("[Adv] Shader SoccerLife/AdvBrow がありません");
+
+            var bodyTex = Resources.Load<Texture2D>(BodyTexPath);
+            var hairTex = Resources.Load<Texture2D>(HairTexPath);
+            if (bodyTex == null) Debug.LogError("[Adv] Resources/" + BodyTexPath + " がありません");
+            if (hairTex == null) Debug.LogError("[Adv] Resources/" + HairTexPath + " がありません");
+
+            if (toonShader != null)
+            {
+                _bodyMat = new Material(toonShader) { name = "adv_body_toon", renderQueue = 2000 };
+                _bodyMat.mainTexture = bodyTex;
+                _bodyMat.SetColor("_Color", Color.white);
+                _bodyMat.SetColor("_ShadeColor", BodyShadeLinear);
+                _bodyMat.SetFloat("_Threshold", 0.45f);
+                _bodyMat.SetFloat("_RimStrength", 0.10f);
+                _bodyMat.SetFloat("_HairTintOn", 0f);
+                _bodyMat.SetFloat("_KeyColorOn", 1f);
+                _bodyMat.SetColor("_OutlineColor", BodyOutlineSrgb);
+                _bodyMat.SetFloat("_OutlineWidth", 0.004f);
+                _bodyMat.SetFloat("_OutlineZOffset", 0f);
+
+                _hairMat = new Material(toonShader) { name = "adv_hair_toon", renderQueue = 2020 };
+                _hairMat.mainTexture = hairTex;
+                _hairMat.SetColor("_Color", Color.white);
+                _hairMat.SetColor("_ShadeColor", HairShadeLinear);
+                _hairMat.SetFloat("_Threshold", 0.55f);
+                _hairMat.SetFloat("_RimStrength", 0.12f);
+                _hairMat.SetFloat("_HairTintOn", 1f);
+                _hairMat.SetFloat("_KeyColorOn", 0f);
+                _hairMat.SetFloat("_OutlineWidth", 0.006f);
+                _hairMat.SetFloat("_OutlineZOffset", 0.0015f);
+                _hairMat.SetFloat("_OutlineOuterPush", 0.015f);
+                _hairMat.SetFloat("_StencilRef", 1f);
+            }
+
+            if (faceShader != null)
+            {
+                _faceMat = new Material(faceShader) { name = "adv_face_mat", renderQueue = 2010 };
+                _faceMat.mainTexture = _composer.FaceTexture;
+                _faceMat.SetFloat("_BottomFade", 0.06f);
+                _faceMat.SetFloat("_DepthPush", 0.015f); // 体の口のくぼみの輪郭線が、口の中に線として見えるのを防ぐ
+            }
+
+            if (browShader != null)
+            {
+                _browMat = new Material(browShader) { name = "adv_brow_mat", renderQueue = 2030 };
+                _browMat.mainTexture = _composer.BrowTexture;
+                _browMat.SetFloat("_HiddenAlpha", 0.7f);
+            }
+
+            foreach (var r in _model.GetComponentsInChildren<Renderer>(true))
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                if (r is SkinnedMeshRenderer smr)
+                {
+                    smr.updateWhenOffscreen = true;
+                    smr.forceMatrixRecalculationPerRender = true;
+                }
+                if (r.name.StartsWith("adv_body") && _bodyMat != null) r.sharedMaterial = _bodyMat;
+                else if (r.name.StartsWith("adv_hair") && _hairMat != null)
+                {
+                    r.sharedMaterial = _hairMat;
+                    BuildHairSmoothNormals(r);
+                }
+                else if (r.name.StartsWith("adv_face") && _faceMat != null) r.sharedMaterial = _faceMat;
+                else if (r.name.StartsWith("adv_brow") && _browMat != null) r.sharedMaterial = _browMat;
+            }
+        }
+
+        /// <summary>
+        /// 髪の輪郭線用に、同じ位置の頂点の法線を（面の角度の重みで）平均して UV3 に入れる。
+        /// 髪は硬い角で法線が割れているため、そのまま膨らませると輪郭線がちぎれてギザギザになる。塗りの法線は変えない。
+        /// </summary>
+        void BuildHairSmoothNormals(Renderer hair)
+        {
+            var filter = hair.GetComponent<MeshFilter>();
+            var skinned = hair as SkinnedMeshRenderer;
+            Mesh src = filter != null ? filter.sharedMesh : (skinned != null ? skinned.sharedMesh : null);
+            if (src == null) return;
+            if (!src.isReadable)
+            {
+                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_w05.fbx の Read/Write を有効にしてください）");
+                return;
+            }
+
+            _hairMesh = UnityEngine.Object.Instantiate(src);
+            _hairMesh.name = "adv_hair_smooth";
+            var verts = _hairMesh.vertices;
+            var normals = _hairMesh.normals;
+            var tris = _hairMesh.triangles;
+
+            // 位置が同じ頂点を 1 つのまとまりにする
+            float cell = Mathf.Max(_hairMesh.bounds.size.magnitude * 1e-5f, 1e-9f);
+            var groupOf = new int[verts.Length];
+            var groups = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var key = new Vector3Int(
+                    Mathf.RoundToInt(verts[i].x / cell),
+                    Mathf.RoundToInt(verts[i].y / cell),
+                    Mathf.RoundToInt(verts[i].z / cell));
+                if (!groups.TryGetValue(key, out int g)) { g = groups.Count; groups[key] = g; }
+                groupOf[i] = g;
+            }
+
+            var sum = new Vector3[groups.Count];
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                Vector3 a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
+                // 面積が小さくても 0 に丸められないよう、辺を正規化してから外積を取る
+                Vector3 face = Vector3.Cross(SafeNormalize(b - a), SafeNormalize(c - a));
+                face = SafeNormalize(face);
+                if (face == Vector3.zero) continue;
+                sum[groupOf[tris[t]]] += face * Vector3.Angle(b - a, c - a);
+                sum[groupOf[tris[t + 1]]] += face * Vector3.Angle(c - b, a - b);
+                sum[groupOf[tris[t + 2]]] += face * Vector3.Angle(a - c, b - c);
+            }
+
+            var smooth = new List<Vector3>(verts.Length);
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 n = SafeNormalize(sum[groupOf[i]]);
+                smooth.Add(n == Vector3.zero && i < normals.Length ? normals[i] : n);
+            }
+            _hairMesh.SetUVs(3, smooth);
+
+            if (filter != null) filter.sharedMesh = _hairMesh;
+            else skinned.sharedMesh = _hairMesh;
+            _hairMat.SetFloat("_UseSmoothNormal", 1f);
+        }
+
+        static Vector3 SafeNormalize(Vector3 v)
+        {
+            float m = v.magnitude;
+            return m > 1e-12f ? v / m : Vector3.zero;
+        }
+
+        void CacheBones()
+        {
+            var map = new Dictionary<string, Transform>();
+            foreach (var t in _model.GetComponentsInChildren<Transform>(true))
+                if (!map.ContainsKey(t.name)) map[t.name] = t;
+
+            _bones = new Transform[BoneNames.Length];
+            _restRot = new Quaternion[BoneNames.Length];
+            for (int i = 0; i < BoneNames.Length; i++)
+            {
+                if (map.TryGetValue(BoneNames[i], out var b))
+                {
+                    _bones[i] = b;
+                    _restRot[i] = b.localRotation;
+                }
+            }
+        }
+
+        static void SetLayerRecursive(Transform t, int layer)
+        {
+            t.gameObject.layer = layer;
+            for (int i = 0; i < t.childCount; i++) SetLayerRecursive(t.GetChild(i), layer);
+        }
+
+        static float SrgbToLinear(float c)
+        {
+            return c <= 0.04045f ? c / 12.92f : Mathf.Pow((c + 0.055f) / 1.055f, 2.4f);
+        }
+
+        static Color RgbToColor(int rgb)
+        {
+            return new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
+        }
+
+        /// <summary>髪色（sRGB）を設定する。髪の線形ティント・髪の輪郭線色・眉の色を連動更新する。</summary>
+        public void SetHairColor(Color srgb)
+        {
+            _hairColor = srgb;
+            if (_hairMat != null)
+            {
+                float midLin = SrgbToLinear(150f / 255f);
+                var tint = new Vector4(
+                    SrgbToLinear(srgb.r) / midLin,
+                    SrgbToLinear(srgb.g) / midLin,
+                    SrgbToLinear(srgb.b) / midLin,
+                    1f);
+                _hairMat.SetVector("_HairTint", tint);
+                _hairMat.SetColor("_OutlineColor", new Color(srgb.r * 0.66f, srgb.g * 0.66f, srgb.b * 0.66f, 1f));
+            }
+            if (_browMat != null)
+            {
+                _browMat.SetColor("_BrowColor", new Color(
+                    srgb.r * 0.65f * _faceTint.r,
+                    srgb.g * 0.65f * _faceTint.g,
+                    srgb.b * 0.65f * _faceTint.b,
+                    1f));
+            }
+        }
+
+        /// <summary>時間帯などに合わせて体・髪・顔・眉の色味を軽く調整する（既定は白で無変化）。</summary>
+        public void SetLightingTint(Color bodyHairTint, Color faceTint)
+        {
+            _bodyHairTint = bodyHairTint;
+            _faceTint = faceTint;
+            if (_bodyMat != null) _bodyMat.SetColor("_Color", bodyHairTint);
+            if (_hairMat != null) _hairMat.SetColor("_Color", bodyHairTint);
+            if (_faceMat != null) _faceMat.SetColor("_Color", faceTint);
+            if (_browMat != null)
+            {
+                _browMat.SetColor("_BrowColor", new Color(
+                    _hairColor.r * 0.65f * faceTint.r,
+                    _hairColor.g * 0.65f * faceTint.g,
+                    _hairColor.b * 0.65f * faceTint.b,
+                    1f));
+            }
+        }
+
+        /// <summary>立ち・歩き・座るの姿勢を切り替える（約 0.25 秒でなめらかに補間）。</summary>
+        public void SetPosture(PostureMode mode, bool immediate = false)
+        {
+            _posture = mode;
+            if (immediate)
+            {
+                _walkBlend = mode == PostureMode.Walk ? 1f : 0f;
+                _sitBlend = mode == PostureMode.Sit ? 1f : 0f;
+            }
+        }
+
+        /// <summary>歩いた距離に応じて歩きの足の位相を進める。</summary>
+        public void AdvanceWalkDistance(float meters)
+        {
+            if (meters <= 0f) return;
+            _walkPhase += meters * 10.5f;
+        }
+
+        /// <summary>体の動き（うなずく・首を振る・手を振る・跳ねる・肩を落とす・座る・立つ・驚く）を再生する。</summary>
+        public bool PlayGesture(string gestureName)
+        {
+            if (string.IsNullOrEmpty(gestureName)) return false;
+            switch (gestureName.Trim())
+            {
+                case "座る":
+                    SetPosture(PostureMode.Sit);
+                    ClearGesture();
+                    return true;
+                case "立つ":
+                    SetPosture(PostureMode.Stand);
+                    ClearGesture();
+                    return true;
+                case "うなずく":
+                    _gestureName = "うなずく";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.70f;
+                    return true;
+                case "首を振る":
+                    _gestureName = "首を振る";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.72f;
+                    return true;
+                case "手を振る":
+                    _gestureName = "手を振る";
+                    _gestureTime = 0f;
+                    _gestureDuration = 1.00f;
+                    return true;
+                case "跳ねる":
+                    _gestureName = "跳ねる";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.65f;
+                    return true;
+                case "肩を落とす":
+                    _gestureName = "肩を落とす";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.90f;
+                    return true;
+                case "驚く":
+                    _gestureName = "驚く";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.55f;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public void ClearGesture()
+        {
+            _gestureName = "";
+            _gestureTime = 0f;
+            _gestureDuration = 0f;
+        }
+
+        public void SetLocalPosition(Vector3 localPos)
+        {
+            if (_root != null) _root.transform.localPosition = localPos;
+        }
+
+        public void SetYaw(float yawDeg)
+        {
+            if (_root != null) _root.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (_root != null) _root.SetActive(visible);
+        }
+
+        /// <summary>日本語名（AdvExpressions.csv の name 列）または id で表情を切り替える。</summary>
+        public bool TrySetExpressionByName(string nameOrId)
+        {
+            if (string.IsNullOrEmpty(nameOrId)) return false;
+            string key = nameOrId.Trim();
+            if (_expressionByName.TryGetValue(key, out int idx) || _expressionById.TryGetValue(key, out idx))
+            {
+                SetExpressionIndex(idx);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>ユニフォームのキー色を遊んでいるクラブのカラー（emblemIndex: 1〜20）に塗り替える。</summary>
+        public void ApplyClubColor(int emblemIndex)
+        {
+            if (_bodyMat == null) return;
+            var clubs = WorldFactory.Clubs;
+            if (clubs == null || clubs.Length == 0) return;
+            int idx = Mathf.Clamp(emblemIndex - 1, 0, clubs.Length - 1);
+            var club = clubs[idx];
+            _bodyMat.SetFloat("_KeyColorOn", 1f);
+            _bodyMat.SetColor("_ShirtColor", RgbToColor(club.Color1st));
+            _bodyMat.SetColor("_ShortsColor", RgbToColor(club.Color2nd));
+            _bodyMat.SetColor("_SocksColor", RgbToColor(club.Color2nd));
+            _bodyMat.SetColor("_CleatColor", CleatColor);
+        }
+
+        public void SetExpression(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            if (_expressionById.TryGetValue(id, out int idx))
+                SetExpressionIndex(idx);
+        }
+
+        public void SetExpressionIndex(int index)
+        {
+            if (_expressions.Count == 0) return;
+            _expIndex = ((index % _expressions.Count) + _expressions.Count) % _expressions.Count;
+            _blinking = false;
+            _blinkLeft = 0f;
+            _blinkWait = UnityEngine.Random.Range(BlinkMinInterval, BlinkMaxInterval);
+            RefreshFace();
+        }
+
+        /// <summary>台詞の文字送りと口パクを始める。pauseAtPunctuation=true で句読点の間を取る（劇のセリフ用）。</summary>
+        public void Say(string text, bool pauseAtPunctuation = false)
+        {
+            _sayText = text ?? "";
+            _pauseAtPunctuation = pauseAtPunctuation;
+            _sayPauseLeft = 0f;
+            if (_sayText.Length == 0)
+            {
+                _saying = false;
+                _sayShownChars = 0;
+                RefreshFace();
+                return;
+            }
+            _saying = true;
+            _sayShownChars = 0;
+            _sayCharTimer = 0f;
+            _sayMouthTimer = 0f;
+            _sayMouthStep = 1;
+            _sayMouthPrev = 0;
+            RefreshFace();
+        }
+
+        /// <summary>文字送り途中のセリフを即座に全文表示し、口パクを終了する。</summary>
+        public void CompleteSpeech()
+        {
+            if (!_saying) return;
+            _sayShownChars = _sayText.Length;
+            _sayPauseLeft = 0f;
+            _saying = false;
+            RefreshFace();
+        }
+
+        public void StopSay()
+        {
+            _saying = false;
+            _sayText = "";
+            _sayShownChars = 0;
+            _sayPauseLeft = 0f;
+            RefreshFace();
+        }
+
+        static bool IsCommaPunctuation(char ch)
+        {
+            return ch == '、';
+        }
+
+        static bool IsSentencePunctuation(char ch)
+        {
+            return ch == '。' || ch == '！' || ch == '？' || ch == '…' || ch == '!' || ch == '?';
+        }
+
+        static bool IsPausePunctuation(char ch)
+        {
+            return IsCommaPunctuation(ch) || IsSentencePunctuation(ch);
+        }
+
+        int PickNextMouthStep()
+        {
+            // 0 と 3 が連続しすぎないようランダムに選ぶ
+            int next = UnityEngine.Random.Range(0, 4);
+            if ((next == 0 && _sayMouthPrev == 0) || (next == 3 && _sayMouthPrev == 3))
+                next = UnityEngine.Random.Range(1, 3);
+            _sayMouthPrev = next;
+            return next;
+        }
+
+        public void Tick(float dt)
+        {
+            if (_disposed || _model == null) return;
+            dt = Mathf.Clamp(dt, 0f, 0.1f);
+            _animTime += dt;
+
+            bool faceDirty = false;
+            var exp = CurrentExpression;
+
+            // まばたき（can_blink == 1 の表情だけ）
+            if (exp != null && exp.CanBlink)
+            {
+                if (_blinking)
+                {
+                    _blinkLeft -= dt;
+                    if (_blinkLeft <= 0f)
+                    {
+                        _blinking = false;
+                        _blinkWait = UnityEngine.Random.Range(BlinkMinInterval, BlinkMaxInterval);
+                        faceDirty = true;
+                    }
+                }
+                else
+                {
+                    _blinkWait -= dt;
+                    if (_blinkWait <= 0f)
+                    {
+                        _blinking = true;
+                        _blinkLeft = BlinkDuration;
+                        faceDirty = true;
+                    }
+                }
+            }
+            else if (_blinking)
+            {
+                _blinking = false;
+                faceDirty = true;
+            }
+
+            // 口パクと 1 文字ずつのテキスト送り
+            if (_saying)
+            {
+                if (_sayPauseLeft > 0f)
+                {
+                    _sayPauseLeft -= dt;
+                    if (_sayMouthStep != 0)
+                    {
+                        _sayMouthStep = 0;
+                        _sayMouthPrev = 0;
+                        faceDirty = true;
+                    }
+                    _sayMouthTimer = 0f;
+                }
+                else
+                {
+                    _sayCharTimer += dt;
+                    while (_sayCharTimer >= CharRevealInterval && _sayShownChars < _sayText.Length)
+                    {
+                        _sayCharTimer -= CharRevealInterval;
+                        _sayShownChars++;
+                        if (_pauseAtPunctuation && _sayShownChars < _sayText.Length)
+                        {
+                            char revealed = _sayText[_sayShownChars - 1];
+                            if (IsCommaPunctuation(revealed))
+                            {
+                                _sayPauseLeft = CommaPauseSeconds;
+                                _sayCharTimer = 0f;
+                                break;
+                            }
+                            if (IsSentencePunctuation(revealed))
+                            {
+                                _sayPauseLeft = SentencePauseSeconds;
+                                _sayCharTimer = 0f;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (_sayShownChars >= _sayText.Length)
+                    {
+                        _saying = false;
+                        _sayPauseLeft = 0f;
+                        faceDirty = true;
+                    }
+                    else
+                    {
+                        char cur = _sayText[Mathf.Max(0, _sayShownChars - 1)];
+                        if (_sayPauseLeft > 0f || IsPausePunctuation(cur))
+                        {
+                            if (_sayMouthStep != 0)
+                            {
+                                _sayMouthStep = 0;
+                                _sayMouthPrev = 0;
+                                faceDirty = true;
+                            }
+                            _sayMouthTimer = 0f;
+                        }
+                        else
+                        {
+                            _sayMouthTimer += dt;
+                            if (_sayMouthTimer >= MouthStepInterval)
+                            {
+                                _sayMouthTimer -= MouthStepInterval;
+                                int next = PickNextMouthStep();
+                                if (next != _sayMouthStep)
+                                {
+                                    _sayMouthStep = next;
+                                    faceDirty = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (faceDirty) RefreshFace();
+            ApplyPose(dt);
+        }
+
+        void RefreshFace()
+        {
+            var exp = CurrentExpression;
+            if (exp == null || _composer == null) return;
+
+            string eyesId = _blinking ? "eyes_closed" : ("eyes_" + exp.Eyes);
+            string mouthId;
+            if (_saying)
+            {
+                string talkKind = string.IsNullOrEmpty(exp.Talk) ? "normal" : exp.Talk;
+                mouthId = "mouth_talk_" + talkKind + "_" + Mathf.Clamp(_sayMouthStep, 0, 3);
+            }
+            else
+            {
+                mouthId = "mouth_" + exp.Mouth;
+            }
+            string markId = string.IsNullOrEmpty(exp.Mark) ? "" : ("mark_" + exp.Mark);
+            string browId = string.IsNullOrEmpty(exp.Brow) ? "" : ("brow_" + exp.Brow);
+
+            _composer.ComposeFace(eyesId, mouthId, markId, exp.Blush);
+            _composer.ComposeBrow(browId, exp.BrowDy);
+        }
+
+        static void Turn(Transform b, Vector3 worldAxis, float deg)
+        {
+            if (b == null) return;
+            var p = b.parent;
+            var localAxis = p != null ? Quaternion.Inverse(p.rotation) * worldAxis : worldAxis;
+            b.localRotation = Quaternion.AngleAxis(deg, localAxis) * b.localRotation;
+        }
+
+        void ApplyPose(float dt)
+        {
+            if (_bones == null || _model == null) return;
+            for (int i = 0; i < _bones.Length; i++)
+                if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
+
+            // 姿勢の補間（約 0.25 秒でなめらかにつなぐ）
+            float blendStep = dt / PostureBlendDuration;
+            _walkBlend = Mathf.MoveTowards(_walkBlend, _posture == PostureMode.Walk ? 1f : 0f, blendStep);
+            _sitBlend = Mathf.MoveTowards(_sitBlend, _posture == PostureMode.Sit ? 1f : 0f, blendStep);
+
+            // ジェスチャー進行
+            float gNorm = 0f;
+            bool hasGesture = !string.IsNullOrEmpty(_gestureName);
+            if (hasGesture)
+            {
+                _gestureTime += dt;
+                if (_gestureTime >= _gestureDuration)
+                {
+                    _gestureName = "";
+                    hasGesture = false;
+                }
+                else
+                {
+                    gNorm = Mathf.Clamp01(_gestureTime / Mathf.Max(_gestureDuration, 0.01f));
+                }
+            }
+
+            // 骨の添字：0=hips, 1=spine, 2=head, 3=upperarm.L, 4=forearm.L, 5=upperarm.R, 6=forearm.R,
+            //           7=thigh.L, 8=shin.L, 9=thigh.R, 10=shin.R
+            var rootRot = _root.transform.rotation;
+            Vector3 fwd = rootRot * Vector3.forward;
+            Vector3 right = rootRot * Vector3.right;
+            Vector3 up = rootRot * Vector3.up;
+
+            // 呼吸（spine ±1°、約 2.6 秒周期）＋ 頭の小さなゆれ
+            float breath = Mathf.Sin(_animTime * (Mathf.PI * 2f / 2.6f));
+            float headSway = Mathf.Sin(_animTime * (Mathf.PI * 2f / 3.9f) + 0.7f);
+
+            float w = _walkBlend;
+            float sit = _sitBlend;
+            float s = Mathf.Sin(_walkPhase);
+            float c = Mathf.Cos(_walkPhase);
+
+            // 親から子への順で回転を適用
+            if (w > 0.001f) Turn(_bones[0], up, 6f * s * w);
+
+            float spineYaw = 6f * (1f - w) - 9f * s * w;
+            float spinePitch = breath * 1.0f;
+            float headPitch = breath * 0.5f;
+            float headYaw = 0f;
+            float headRoll = 4f * (1f - w) + headSway * 1.1f;
+            float armLSpread = 28f + breath * 0.6f;
+            float armRSpread = -28f - breath * 0.6f;
+            float armLPitch = 28f * s * w;
+            float armRPitch = -28f * s * w;
+            float forearmLPitch = -18f - 8f * w;
+            float forearmRPitch = -18f - 8f * w;
+            float extraLift = 0f;
+
+            if (hasGesture)
+            {
+                float env = Mathf.Sin(gNorm * Mathf.PI);
+                switch (_gestureName)
+                {
+                    case "うなずく":
+                        headPitch += 16f * Mathf.Max(0f, Mathf.Sin(gNorm * Mathf.PI * 4f));
+                        break;
+                    case "首を振る":
+                        headYaw += 18f * Mathf.Sin(gNorm * Mathf.PI * 4f) * env;
+                        break;
+                    case "手を振る":
+                        armRSpread = Mathf.Lerp(armRSpread, 105f + 22f * Mathf.Sin(gNorm * Mathf.PI * 6f), env);
+                        forearmRPitch = Mathf.Lerp(forearmRPitch, -30f, env);
+                        break;
+                    case "跳ねる":
+                        extraLift += 0.09f * Mathf.Abs(Mathf.Sin(gNorm * Mathf.PI * 2f));
+                        break;
+                    case "肩を落とす":
+                        spinePitch += 10f * env;
+                        headPitch += 12f * env;
+                        extraLift -= 0.018f * env;
+                        break;
+                    case "驚く":
+                        spinePitch -= 8f * env;
+                        headPitch -= 6f * env;
+                        extraLift += 0.055f * Mathf.Sin(Mathf.Min(1f, gNorm * 2.2f) * Mathf.PI);
+                        break;
+                }
+            }
+
+            Turn(_bones[1], up, spineYaw);
+            Turn(_bones[1], right, spinePitch);
+
+            Turn(_bones[3], fwd, armLSpread);
+            if (Mathf.Abs(armLPitch) > 0.001f) Turn(_bones[3], right, armLPitch);
+            Turn(_bones[4], right, forearmLPitch);
+
+            Turn(_bones[5], fwd, armRSpread);
+            if (Mathf.Abs(armRPitch) > 0.001f) Turn(_bones[5], right, armRPitch);
+            Turn(_bones[6], right, forearmRPitch);
+
+            Turn(_bones[2], fwd, headRoll);
+            Turn(_bones[2], right, headPitch);
+            if (Mathf.Abs(headYaw) > 0.001f) Turn(_bones[2], up, headYaw);
+
+            // 脚：座り（thigh を前へ 80°上げて左右へ 30°ずつ開く、shin は 0°）と歩き（太もも・ひざの前後振り）
+            float thighLPitch = -30f * s * w + SitThighPitch * sit;
+            float thighRPitch = 30f * s * w + SitThighPitch * sit;
+            float shinLPitch = 40f * Mathf.Max(0f, -c) * w;
+            float shinRPitch = 40f * Mathf.Max(0f, c) * w;
+            if (Mathf.Abs(thighLPitch) > 0.001f) Turn(_bones[7], right, thighLPitch);
+            if (sit > 0.001f) Turn(_bones[7], up, -SitLegOpen * sit);
+            if (Mathf.Abs(shinLPitch) > 0.001f) Turn(_bones[8], right, shinLPitch);
+            if (Mathf.Abs(thighRPitch) > 0.001f) Turn(_bones[9], right, thighRPitch);
+            if (sit > 0.001f) Turn(_bones[9], up, SitLegOpen * sit);
+            if (Mathf.Abs(shinRPitch) > 0.001f) Turn(_bones[10], right, shinRPitch);
+
+            // 話している間は体を少しはずませる（立ち絵のふわふわ相当）＋ 歩きの小さな上下
+            _talkBounceAmp = Mathf.MoveTowards(_talkBounceAmp, _saying ? 1f : 0f, dt * 6f);
+            float talkLift = 0f;
+            if (_talkBounceAmp > 0.001f)
+            {
+                _talkBouncePhase += dt * 11f;
+                talkLift = Mathf.Abs(Mathf.Sin(_talkBouncePhase)) * 0.014f * _talkBounceAmp;
+            }
+            else
+            {
+                _talkBouncePhase = 0f;
+            }
+            float walkLift = 0.02f * Mathf.Abs(c) * w;
+            _model.transform.localPosition = _baseModelPos + Vector3.up * (talkLift + walkLift + extraLift);
+        }
+
+        static void DestroySafe(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (_root != null) { DestroySafe(_root); _root = null; }
+            _model = null;
+            if (_hairMesh != null) { DestroySafe(_hairMesh); _hairMesh = null; }
+            if (_bodyMat != null) { DestroySafe(_bodyMat); _bodyMat = null; }
+            if (_hairMat != null) { DestroySafe(_hairMat); _hairMat = null; }
+            if (_faceMat != null) { DestroySafe(_faceMat); _faceMat = null; }
+            if (_browMat != null) { DestroySafe(_browMat); _browMat = null; }
+            if (_composer != null) _composer.Dispose();
+        }
+    }
+}

@@ -7,6 +7,7 @@ Shader "SoccerLife/AdvFace"
         _MainTex ("Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
         _BottomFade ("Bottom Fade (UV, face board only)", Range(0, 0.2)) = 0
+        _DepthPush ("View Push (m, face board only)", Float) = 0
     }
     SubShader
     {
@@ -28,6 +29,7 @@ Shader "SoccerLife/AdvFace"
             float4 _MainTex_ST;
             fixed4 _Color;
             float _BottomFade;
+            float _DepthPush;
 
             struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -35,7 +37,19 @@ Shader "SoccerLife/AdvFace"
             v2f vert(appdata v)
             {
                 v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
+                if (_DepthPush > 0.0)
+                {
+                    // 体のモデルには口のくぼみがあり、その縁の輪郭線が顔の板より手前に出て、口の中に細い線が見えていた。
+                    // 板だけをカメラのほうへずらして隠す（見た目の位置は変わらない。奥行きは書かないので髪の前後にも影響しない）。
+                    float3 w = mul(unity_ObjectToWorld, v.vertex).xyz;
+                    w += normalize(_WorldSpaceCameraPos.xyz - w) * _DepthPush;
+                    o.pos = mul(UNITY_MATRIX_VP, float4(w, 1.0));
+                }
+                else
+                {
+                    // 顔の部品の合成（RenderTexture への描画）では 0 のまま
+                    o.pos = UnityObjectToClipPos(v.vertex);
+                }
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
                 return o;
             }

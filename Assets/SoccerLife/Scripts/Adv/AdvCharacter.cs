@@ -44,6 +44,8 @@ namespace SoccerLife.Adv
         const float CharRevealInterval = 0.06f;
         const float MouthStepInterval = 0.08f;
         const float PostureBlendDuration = 0.25f;
+        const float SitThighPitch = -80f; // 座り：お尻とかかとが同じ高さで床に付く角度
+        const float SitLegOpen = 30f;      // 座り：足を左右に開く（片足の角度）
         const float CommaPauseSeconds = 0.15f;
         const float SentencePauseSeconds = 0.30f;
 
@@ -265,6 +267,7 @@ namespace SoccerLife.Adv
                 _faceMat = new Material(faceShader) { name = "adv_face_mat", renderQueue = 2010 };
                 _faceMat.mainTexture = _composer.FaceTexture;
                 _faceMat.SetFloat("_BottomFade", 0.06f);
+                _faceMat.SetFloat("_DepthPush", 0.015f); // 体の口のくぼみの輪郭線が、口の中に線として見えるのを防ぐ
             }
 
             if (browShader != null)
@@ -895,14 +898,16 @@ namespace SoccerLife.Adv
             Turn(_bones[2], right, headPitch);
             if (Mathf.Abs(headYaw) > 0.001f) Turn(_bones[2], up, headYaw);
 
-            // 脚：座り（thigh を前へ 88°、shin は 0°）と歩き（太もも・ひざの前後振り）
-            float thighLPitch = -30f * s * w - 88f * sit;
-            float thighRPitch = 30f * s * w - 88f * sit;
+            // 脚：座り（thigh を前へ 80°上げて左右へ 30°ずつ開く、shin は 0°）と歩き（太もも・ひざの前後振り）
+            float thighLPitch = -30f * s * w + SitThighPitch * sit;
+            float thighRPitch = 30f * s * w + SitThighPitch * sit;
             float shinLPitch = 40f * Mathf.Max(0f, -c) * w;
             float shinRPitch = 40f * Mathf.Max(0f, c) * w;
             if (Mathf.Abs(thighLPitch) > 0.001f) Turn(_bones[7], right, thighLPitch);
+            if (sit > 0.001f) Turn(_bones[7], up, -SitLegOpen * sit);
             if (Mathf.Abs(shinLPitch) > 0.001f) Turn(_bones[8], right, shinLPitch);
             if (Mathf.Abs(thighRPitch) > 0.001f) Turn(_bones[9], right, thighRPitch);
+            if (sit > 0.001f) Turn(_bones[9], up, SitLegOpen * sit);
             if (Mathf.Abs(shinRPitch) > 0.001f) Turn(_bones[10], right, shinRPitch);
 
             // 話している間は体を少しはずませる（立ち絵のふわふわ相当）＋ 歩きの小さな上下

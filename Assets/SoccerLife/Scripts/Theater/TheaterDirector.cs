@@ -65,6 +65,8 @@ namespace SoccerLife.Theater
             public string Type;
             public Vector2 GuiPos1920;
             public float NormalizedTime;
+            public bool TailLeft; // しっぽが左下（役の右上に出す）なら true
+            public float Scale;   // カメラが寄っているときの大きさの倍率
         }
 
         sealed class ActorSlot
@@ -99,6 +101,9 @@ namespace SoccerLife.Theater
         const float TurnSpeedDeg = 420f;
         const float SeatHeightLerpSpeed = 0.44f; // 0.11m / 0.25s
         const float MarkDisplayDuration = 1.5f;
+        const float MarkOffsetUp = 0.60f;
+        const float MarkOffsetSide = 0.40f;
+        const float MarkBasePxPerMeter = 440f; // お花見の基本カメラでの 1m の高さ（1920×1080）
 
         readonly TheaterScriptDef _script;
         readonly TheaterSet _set;
@@ -211,11 +216,17 @@ namespace SoccerLife.Theater
             {
                 var a = _actorList[i];
                 if (!a.Visible || a.MarkTimeLeft <= 0f || string.IsNullOrEmpty(a.MarkType)) continue;
-                Vector3 headWorld = a.Character.HeadWorldPosition + Vector3.up * 0.24f + Vector3.right * (a.Pos.x >= 0f ? -0.26f : 0.26f);
+                // 顔に重ならないよう、頭の斜め上（画面の中央側）に出す。HeadWorldPosition は首の付け根
+                bool tailLeft = a.Pos.x >= 0f;
+                Vector3 neck = a.Character.HeadWorldPosition;
+                Vector3 markWorld = neck + Vector3.up * MarkOffsetUp + Vector3.right * (tailLeft ? -MarkOffsetSide : MarkOffsetSide);
+                float pxPerMeter = Mathf.Abs(_set.WorldToGui1920(neck + Vector3.up).y - _set.WorldToGui1920(neck).y);
                 results.Add(new ActiveMarkInfo
                 {
                     Type = a.MarkType,
-                    GuiPos1920 = _set.WorldToGui1920(headWorld),
+                    GuiPos1920 = _set.WorldToGui1920(markWorld),
+                    TailLeft = tailLeft,
+                    Scale = Mathf.Clamp(pxPerMeter / MarkBasePxPerMeter, 0.8f, 1.5f),
                     NormalizedTime = 1f - Mathf.Clamp01(a.MarkTimeLeft / Mathf.Max(a.MarkDuration, 0.01f)),
                 });
             }
@@ -620,7 +631,7 @@ namespace SoccerLife.Theater
         void ExecuteMark(ActorSlot actor, TheaterStepDef s)
         {
             string m = s.Value.Trim();
-            if (m != "汗" && m != "怒り" && m != "ハート" && m != "！" && m != "？" && m != "涙" && m != "キラキラ")
+            if (!TheaterEmotes.IsKnown(m))
             {
                 Warn(s, "未知のしるし '" + m + "'");
                 return;

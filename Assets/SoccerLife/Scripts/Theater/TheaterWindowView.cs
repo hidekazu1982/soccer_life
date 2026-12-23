@@ -58,6 +58,7 @@ namespace SoccerLife.Theater
 
         // 次へのしるし（64×64、上下 ±4）
         const float NextMarkSize = 64f;
+        const float MarkSize = 150f; // 感情の吹き出し（しっぽ込み）
         const float NextMarkOffsetX = 1067f;
         const float NextMarkY = 955f;
         const float NextMarkBobAmp = 4f;
@@ -85,7 +86,6 @@ namespace SoccerLife.Theater
         GUIStyle _tagTitleStyle;
         GUIStyle _tagNameStyle;
         GUIStyle _resultStyle;
-        GUIStyle _markStyle;
         readonly GUIContent _measureContent = new GUIContent();
 
         // セリフ折り返しキャッシュ（全文が変わったときだけ再計算）
@@ -158,14 +158,6 @@ namespace SoccerLife.Theater
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0),
                 normal = { textColor = BodyTextColor }
-            };
-            _markStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = _font,
-                fontSize = 44,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = Color.white }
             };
         }
 
@@ -403,61 +395,32 @@ namespace SoccerLife.Theater
             }
         }
 
+        /// <summary>頭の横のしるし（感情の吹き出し）。しっぽの先を支点に、ぽんと出して少し浮かせ、最後に消す。</summary>
         void DrawMark(TheaterDirector.ActiveMarkInfo m)
         {
-            float pop = Mathf.Sin(Mathf.Min(1f, m.NormalizedTime * 4f) * Mathf.PI * 0.5f);
-            float floatY = -14f * m.NormalizedTime;
-            float alpha = m.NormalizedTime > 0.8f ? Mathf.Clamp01((1f - m.NormalizedTime) / 0.2f) : 1f;
-            float size = 78f * (0.65f + 0.35f * pop);
-            var r = new Rect(m.GuiPos1920.x - size * 0.5f, m.GuiPos1920.y - size * 0.5f + floatY, size, size);
+            var tex = TheaterEmotes.Load(m.Type, m.TailLeft);
+            if (tex == null) return;
+
+            float t = Mathf.Clamp01(m.NormalizedTime / 0.18f);
+            // 0 → 1.12 → 1 と少し行きすぎて戻る
+            float pop = t < 0.7f
+                ? Mathf.Lerp(0.3f, 1.12f, Mathf.Sin(t / 0.7f * Mathf.PI * 0.5f))
+                : Mathf.Lerp(1.12f, 1f, (t - 0.7f) / 0.3f);
+            float floatY = -10f * m.NormalizedTime;
+            float alpha = m.NormalizedTime > 0.85f ? Mathf.Clamp01((1f - m.NormalizedTime) / 0.15f) : 1f;
+
+            float baseSize = MarkSize * m.Scale;
+            float size = baseSize * pop;
+            // しっぽの先（絵の左下 0.14, 0.90。右向きは左右逆）が動かないように置く
+            float tailU = m.TailLeft ? 0.14f : 0.86f;
+            const float tailV = 0.90f;
+            float tipX = m.GuiPos1920.x + (tailU - 0.5f) * baseSize;
+            float tipY = m.GuiPos1920.y + (tailV - 0.5f) * baseSize + floatY;
+            var r = new Rect(tipX - tailU * size, tipY - tailV * size, size, size);
 
             var prev = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, alpha);
-            Fill(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), new Color(0.22f, 0.28f, 0.40f, 0.85f * alpha));
-            Fill(r, new Color(1f, 1f, 1f, 0.94f * alpha));
-
-            string glyph;
-            Color glyphColor;
-            switch (m.Type)
-            {
-                case "キラキラ":
-                    glyph = "★";
-                    glyphColor = new Color(0.96f, 0.72f, 0.08f, alpha);
-                    break;
-                case "ハート":
-                    glyph = "♥";
-                    glyphColor = new Color(0.95f, 0.30f, 0.50f, alpha);
-                    break;
-                case "！":
-                    glyph = "！";
-                    glyphColor = new Color(0.90f, 0.20f, 0.18f, alpha);
-                    break;
-                case "？":
-                    glyph = "？";
-                    glyphColor = new Color(0.18f, 0.45f, 0.88f, alpha);
-                    break;
-                case "怒り":
-                    glyph = "♯";
-                    glyphColor = new Color(0.88f, 0.16f, 0.16f, alpha);
-                    break;
-                case "汗":
-                    glyph = "；";
-                    glyphColor = new Color(0.22f, 0.62f, 0.95f, alpha);
-                    break;
-                case "涙":
-                    glyph = "・";
-                    glyphColor = new Color(0.25f, 0.66f, 0.96f, alpha);
-                    break;
-                default:
-                    glyph = m.Type;
-                    glyphColor = new Color(0.18f, 0.22f, 0.30f, alpha);
-                    break;
-            }
-
-            var prevText = _markStyle.normal.textColor;
-            _markStyle.normal.textColor = glyphColor;
-            GUI.Label(r, glyph, _markStyle);
-            _markStyle.normal.textColor = prevText;
+            GUI.DrawTexture(r, tex, ScaleMode.StretchToFill, true);
             GUI.color = prev;
         }
 

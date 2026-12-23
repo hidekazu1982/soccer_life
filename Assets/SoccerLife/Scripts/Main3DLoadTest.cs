@@ -119,6 +119,7 @@ namespace SoccerLife.Characters
         bool _dragging;
         Vector3 _dragLast;
         GameObject _ground;
+        Mesh _groundMesh;
         // 新しい2頭身（base2 の体＋カツラ＋顔パーツ）
         const float BodyHeightRatio = 0.855f;   // m02（char2_m）の体の高さ ÷ 髪込みの高さ（1.0 ÷ 1.17）。今までの m02 のキャラと同じ体の大きさにするため
         bool _newModel;
@@ -1636,24 +1637,63 @@ namespace SoccerLife.Characters
                 foreach (var m in r.sharedMaterials) if (m != null && m.name.StartsWith("grass2")) { src = m; break; }
                 if (src != null) break;
             }
-            _ground = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            _ground.name = "site3d_ground";
-            var col = _ground.GetComponent<Collider>();
-            if (col != null) Destroy(col);
+            if (_groundMesh != null)
+            {
+                if (Application.isPlaying) Destroy(_groundMesh);
+                else DestroyImmediate(_groundMesh);
+                _groundMesh = null;
+            }
+            _groundMesh = new Mesh { name = "site3d_ground_quad" };
+            _groundMesh.vertices = new[]
+            {
+                new Vector3(-0.5f, -0.5f, 0f),
+                new Vector3( 0.5f, -0.5f, 0f),
+                new Vector3(-0.5f,  0.5f, 0f),
+                new Vector3( 0.5f,  0.5f, 0f),
+            };
+            _groundMesh.normals = new[]
+            {
+                Vector3.back,
+                Vector3.back,
+                Vector3.back,
+                Vector3.back,
+            };
+            _groundMesh.uv = new[]
+            {
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+            };
+            _groundMesh.triangles = new[] { 0, 3, 1, 3, 0, 2 };
+            _groundMesh.RecalculateBounds();
+
+            _ground = new GameObject("site3d_ground");
+            var mf = _ground.AddComponent<MeshFilter>();
+            mf.sharedMesh = _groundMesh;
+            var mr = _ground.AddComponent<MeshRenderer>();
             _ground.transform.SetParent(_site.transform, true);
             _ground.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             _ground.transform.position = new Vector3(0f, -0.15f * _unit, 0f) + _back * (30f * _unit);
             _ground.transform.localScale = Vector3.one;
             _ground.transform.localScale = new Vector3(600f, 600f, 1f) * _unit / Mathf.Max(0.0001f, _site.transform.lossyScale.x);
             _groundOrigScale = _ground.transform.localScale;
-            var mr = _ground.GetComponent<MeshRenderer>();
             if (src != null)
             {
                 var g = new Material(src) { name = "ground_plain", mainTexture = null };
                 g.color = new Color(0.42f, 0.66f, 0.30f, 1f);
                 mr.sharedMaterial = g;
             }
-            else mr.sharedMaterial.color = new Color(0.42f, 0.66f, 0.30f, 1f);
+            else
+            {
+                var sh = Shader.Find("Standard");
+                if (sh != null)
+                {
+                    var g = new Material(sh) { name = "ground_plain" };
+                    g.color = new Color(0.42f, 0.66f, 0.30f, 1f);
+                    mr.sharedMaterial = g;
+                }
+            }
             _ground.layer = Layer;
         }
 
@@ -1669,6 +1709,12 @@ namespace SoccerLife.Characters
             _appliedExpand = 1f;
             _decoIdx = 0;
             if (_site != null) Destroy(_site);
+            if (_groundMesh != null)
+            {
+                if (Application.isPlaying) Destroy(_groundMesh);
+                else DestroyImmediate(_groundMesh);
+                _groundMesh = null;
+            }
             if (_newModel) SetNewModel(false);
             _origMats.Clear();
             _toonMats.Clear();

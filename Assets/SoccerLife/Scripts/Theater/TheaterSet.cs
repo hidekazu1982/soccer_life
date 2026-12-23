@@ -410,7 +410,7 @@ namespace SoccerLife.Theater
             if (t == null) return;
             t.gameObject.SetActive(visible);
             if (!visible) return;
-            float y = seated ? 0.072f : 0.008f;
+            float y = seated ? 0.010f : 0.008f;
             float sx = seated ? 0.68f : 0.54f;
             float sz = seated ? 0.56f : 0.42f;
             t.localPosition = new Vector3(actorLocalPos.x, y, actorLocalPos.z);
