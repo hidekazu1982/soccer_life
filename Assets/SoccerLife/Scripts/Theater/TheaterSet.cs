@@ -1,0 +1,570 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using SoccerLife.Adv;
+using UnityEngine;
+
+namespace SoccerLife.Theater
+{
+    public enum TheaterTimeOfDay
+    {
+        Day = 0,
+        Evening = 1,
+        Night = 2,
+    }
+
+    /// <summary>
+    /// 3D 劇の舞台（TheaterSets.csv から組み立てる背景・地面・物・丸影・専用カメラ・専用ライト・16:9 RenderTexture）。
+    /// レイヤー 29 を使用し、メイン画面の 3D（レイヤー 30）のカメラ・光・影設定には影響しない。
+    /// </summary>
+    public sealed class TheaterSet : IDisposable
+    {
+        public const int TheaterLayer = AdvStage.AdvLayer; // 29（AdvStage とは同時に開かない）
+        public const int RenderWidth = 1280;
+        public const int RenderHeight = 720;
+        const string SetsCsvPath = "Theater/TheaterSets";
+        const string ResourcePrefix = "Theater/";
+
+        // Blender 試作の太陽と同じ向き
+        static readonly Vector3 SunTravelDir = new Vector3(-0.627f, -0.643f, -0.439f).normalized;
+        static readonly Color GrassColor = new Color(163f / 255f, 200f / 255f, 120f / 255f, 1f);
+
+        public struct SpotDef
+        {
+            public string Name;
+            public Vector3 Position;
+            public float Yaw;
+        }
+
+        public struct SeatDef
+        {
+            public string GroupName;
+            public string FullName;
+            public Vector3 Position;
+            public float Yaw;
+        }
+
+        struct BackgroundDef
+        {
+            public Vector3 Position;
+            public float Width;
+            public string Asset;
+        }
+
+        struct PropDef
+        {
+            public string Name;
+            public Vector3 Position;
+            public float Yaw;
+            public float Scale;
+            public string Asset;
+        }
+
+        readonly Dictionary<string, BackgroundDef> _backgrounds = new Dictionary<string, BackgroundDef>();
+        readonly List<PropDef> _props = new List<PropDef>();
+        readonly Dictionary<string, SpotDef> _spots = new Dictionary<string, SpotDef>();
+        readonly Dictionary<string, List<SeatDef>> _seatGroups = new Dictionary<string, List<SeatDef>>();
+        readonly Dictionary<string, Vector3> _wings = new Dictionary<string, Vector3>();
+        readonly List<Material> _ownedMaterials = new List<Material>();
+        readonly List<Transform> _actorShadows = new List<Transform>();
+
+        Vector3 _baseCamPos = new Vector3(0f, 1.35f, 7.6f);
+        Vector3 _baseCamTarget = new Vector3(0f, 0.82f, 0f);
+        float _baseCamFov = 19f;
+
+        Vector3 _camFromPos;
+        Vector3 _camFromTarget;
+        Vector3 _camToPos;
+        Vector3 _camToTarget;
+        float _camLerpTime = 1f;
+        float _camLerpDuration = 0.5f;
+
+        GameObject _stageRoot;
+        Camera _cam;
+        Light _light;
+        RenderTexture _rt;
+        GameObject _backdropGo;
+        Material _backdropMat;
+        Material _groundMat;
+        Material _shadowMat;
+        readonly List<Material> _propMats = new List<Material>();
+        TheaterTimeOfDay _timeOfDay = TheaterTimeOfDay.Day;
+        bool _disposed;
+
+        public Transform Root => _stageRoot != null ? _stageRoot.transform : null;
+        public Camera Camera => _cam;
+        public RenderTexture Texture => _rt;
+        public TheaterTimeOfDay TimeOfDay => _timeOfDay;
+        public bool IsOpen => !_disposed && _stageRoot != null;
+        public bool IsCameraMoving => _camLerpTime < _camLerpDuration;
+
+        public TheaterSet(string setName)
+        {
+            LoadSetsCsv(setName);
+
+            _stageRoot = new GameObject("TheaterStageRoot");
+            if (Application.isPlaying) UnityEngine.Object.DontDestroyOnLoad(_stageRoot);
+            _stageRoot.transform.position = new Vector3(2000f, 0f, 0f);
+
+            SetupCameraAndLight();
+            BuildBackdropAndGround();
+            BuildProps();
+            SetTimeOfDay(TheaterTimeOfDay.Day);
+            SnapCamera(_baseCamPos, _baseCamTarget);
+        }
+
+        void LoadSetsCsv(string targetSet)
+        {
+            var asset = Resources.Load<TextAsset>(SetsCsvPath);
+            if (asset == null)
+            {
+                Debug.LogError("[Theater] Resources/" + SetsCsvPath + ".csv がありません");
+                return;
+            }
+            var lines = asset.text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 1; i < lines.Length; i++)
+            {
+                var line = lines[i].Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                var cols = line.Split(',');
+                if (cols.Length < 9) continue;
+                if (cols[0].Trim() != targetSet) continue;
+
+                string type = cols[1].Trim();
+                string name = cols[2].Trim();
+                float x = ParseFloat(cols[3], 0f);
+                float y = ParseFloat(cols[4], 0f);
+                float z = ParseFloat(cols[5], 0f);
+                float yaw = ParseFloat(cols[6], 0f);
+                float scale = ParseFloat(cols[7], 1f);
+                string res = cols[8].Trim();
+                var pos = new Vector3(x, y, z);
+
+                switch (type)
+                {
+                    case "camera":
+                        if (name == "基本")
+                        {
+                            _baseCamPos = pos;
+                            if (scale > 1f) _baseCamFov = scale;
+                        }
+                        break;
+                    case "camera_target":
+                        if (name == "基本") _baseCamTarget = pos;
+                        break;
+                    case "background":
+                        _backgrounds[name] = new BackgroundDef { Position = pos, Width = scale > 0.1f ? scale : 13f, Asset = res };
+                        break;
+                    case "prop":
+                        _props.Add(new PropDef { Name = name, Position = pos, Yaw = yaw, Scale = scale > 0.001f ? scale : 1f, Asset = res });
+                        break;
+                    case "spot":
+                        _spots[name] = new SpotDef { Name = name, Position = pos, Yaw = yaw };
+                        break;
+                    case "seat":
+                        string group = name;
+                        int slash = name.IndexOf('/');
+                        if (slash > 0) group = name.Substring(0, slash);
+                        if (!_seatGroups.TryGetValue(group, out var list))
+                        {
+                            list = new List<SeatDef>();
+                            _seatGroups[group] = list;
+                        }
+                        list.Add(new SeatDef { GroupName = group, FullName = name, Position = pos, Yaw = yaw });
+                        break;
+                    case "wing":
+                        _wings[name] = pos;
+                        break;
+                }
+            }
+        }
+
+        static float ParseFloat(string s, float fallback)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return fallback;
+            return float.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : fallback;
+        }
+
+        void SetupCameraAndLight()
+        {
+            var cgo = new GameObject("TheaterCamera");
+            cgo.transform.SetParent(_stageRoot.transform, false);
+            _cam = cgo.AddComponent<Camera>();
+            _cam.enabled = false;
+            _cam.orthographic = false;
+            _cam.fieldOfView = _baseCamFov;
+            _cam.nearClipPlane = 0.1f;
+            _cam.farClipPlane = 40f;
+            _cam.clearFlags = CameraClearFlags.SolidColor;
+            _cam.backgroundColor = new Color(0.55f, 0.72f, 0.90f, 1f);
+            _cam.cullingMask = 1 << TheaterLayer;
+            _cam.allowHDR = false;
+            _cam.allowMSAA = true;
+
+            foreach (var c in Camera.allCameras)
+                if (c != _cam) c.cullingMask &= ~(1 << TheaterLayer);
+
+            var lgo = new GameObject("TheaterLight");
+            lgo.transform.SetParent(_stageRoot.transform, false);
+            _light = lgo.AddComponent<Light>();
+            _light.type = LightType.Directional;
+            _light.shadows = LightShadows.None;
+            _light.cullingMask = 1 << TheaterLayer;
+            _light.intensity = 1.0f;
+            _light.color = Color.white;
+            lgo.transform.rotation = Quaternion.LookRotation(SunTravelDir, Vector3.up);
+
+            foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+                if (l != _light) l.cullingMask &= ~(1 << TheaterLayer);
+
+            // 24bit 深度（ステンシル付き：前髪輪郭線の OUTLINE_OUTER に必要）
+            _rt = new RenderTexture(RenderWidth, RenderHeight, 24, RenderTextureFormat.ARGB32)
+            {
+                name = "TheaterStage_RT",
+                antiAliasing = 2,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+            _rt.Create();
+            _cam.targetTexture = _rt;
+            _cam.aspect = (float)RenderWidth / RenderHeight;
+        }
+
+        void BuildBackdropAndGround()
+        {
+            var bgShader = Shader.Find("SoccerLife/TheaterBackdrop") ?? Shader.Find("Unlit/Texture");
+            _backdropMat = new Material(bgShader) { name = "theater_backdrop_mat" };
+            _ownedMaterials.Add(_backdropMat);
+
+            _backdropGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            _backdropGo.name = "TheaterBackdrop";
+            RemoveCollider(_backdropGo);
+            _backdropGo.transform.SetParent(_stageRoot.transform, false);
+            // カメラ（+Z → -Z）から見て左右が裏返らず表を向くよう Y=180° 回転
+            _backdropGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            var bgMr = _backdropGo.GetComponent<Renderer>();
+            bgMr.sharedMaterial = _backdropMat;
+            bgMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            bgMr.receiveShadows = false;
+            SetLayerRecursive(_backdropGo.transform, TheaterLayer);
+
+            var dioShader = Shader.Find("SoccerLife/Diorama") ?? Shader.Find("Standard");
+            _groundMat = new Material(dioShader) { name = "theater_ground_mat" };
+            _groundMat.SetColor("_Color", GrassColor);
+            _groundMat.SetFloat("_Wrap", 0.65f);
+            _groundMat.SetFloat("_ShadowStrength", 0f);
+            _ownedMaterials.Add(_groundMat);
+
+            var groundGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            groundGo.name = "TheaterGround";
+            RemoveCollider(groundGo);
+            groundGo.transform.SetParent(_stageRoot.transform, false);
+            groundGo.transform.localPosition = new Vector3(0f, 0f, 1.5f);
+            groundGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            groundGo.transform.localScale = new Vector3(22f, 16f, 1f);
+            var gMr = groundGo.GetComponent<Renderer>();
+            gMr.sharedMaterial = _groundMat;
+            gMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            gMr.receiveShadows = false;
+            SetLayerRecursive(groundGo.transform, TheaterLayer);
+
+            var shShader = Shader.Find("SoccerLife/TheaterBlobShadow");
+            if (shShader != null)
+            {
+                _shadowMat = new Material(shShader) { name = "theater_blob_shadow_mat" };
+                _shadowMat.SetColor("_Color", new Color(0.10f, 0.14f, 0.22f, 0.34f));
+                _shadowMat.SetFloat("_Softness", 0.60f);
+                _ownedMaterials.Add(_shadowMat);
+            }
+        }
+
+        void BuildProps()
+        {
+            var dioShader = Shader.Find("SoccerLife/Diorama") ?? Shader.Find("Standard");
+            foreach (var p in _props)
+            {
+                var prefab = Resources.Load<GameObject>(ResourcePrefix + p.Asset);
+                if (prefab == null)
+                {
+                    Debug.LogWarning("[Theater] 物のモデルが見つかりません: " + ResourcePrefix + p.Asset);
+                    continue;
+                }
+                // FBX ルートに rot=(270,0,0)・scale=(100,100,100) が付いているため、親ホルダー側で配置・回転・倍率を適用する
+                var holder = new GameObject("Prop_" + p.Name);
+                holder.transform.SetParent(_stageRoot.transform, false);
+                holder.transform.localPosition = p.Position;
+                holder.transform.localRotation = Quaternion.Euler(0f, p.Yaw, 0f);
+                holder.transform.localScale = Vector3.one * p.Scale;
+
+                var go = UnityEngine.Object.Instantiate(prefab, holder.transform, false);
+                go.name = p.Asset;
+
+                var tex = Resources.Load<Texture2D>(ResourcePrefix + p.Asset);
+                var mat = new Material(dioShader) { name = "theater_prop_" + p.Asset };
+                mat.mainTexture = tex;
+                mat.SetColor("_Color", Color.white);
+                mat.SetFloat("_Wrap", 0.55f);
+                mat.SetFloat("_ShadowStrength", 0f);
+                _ownedMaterials.Add(mat);
+                _propMats.Add(mat);
+
+                foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.sharedMaterial = mat;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                }
+                SetLayerRecursive(holder.transform, TheaterLayer);
+
+                // 物の足もとの丸影（シート自体は薄い敷物なので不要）
+                if (p.Asset == "prop_sakura")
+                    CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, 0.006f, p.Position.z), 1.85f, 1.25f);
+                else if (p.Asset == "prop_lantern")
+                    CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, 0.006f, p.Position.z), 0.78f, 0.60f);
+                else if (p.Asset == "prop_bento")
+                    CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, p.Position.y + 0.004f, p.Position.z), 0.72f, 0.52f);
+            }
+        }
+
+        Transform CreateShadowQuad(string name, Vector3 localPos, float sx, float sz)
+        {
+            if (_shadowMat == null) return null;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = name;
+            RemoveCollider(go);
+            go.transform.SetParent(_stageRoot.transform, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            go.transform.localScale = new Vector3(sx, sz, 1f);
+            var mr = go.GetComponent<Renderer>();
+            mr.sharedMaterial = _shadowMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            SetLayerRecursive(go.transform, TheaterLayer);
+            return go.transform;
+        }
+
+        public int RegisterActorShadow(string name)
+        {
+            var t = CreateShadowQuad("Shadow_" + name, new Vector3(0f, 0.008f, 0f), 0.56f, 0.44f);
+            _actorShadows.Add(t);
+            return _actorShadows.Count - 1;
+        }
+
+        public void UpdateActorShadow(int shadowIndex, Vector3 actorLocalPos, bool visible, bool seated)
+        {
+            if (shadowIndex < 0 || shadowIndex >= _actorShadows.Count) return;
+            var t = _actorShadows[shadowIndex];
+            if (t == null) return;
+            t.gameObject.SetActive(visible);
+            if (!visible) return;
+            float y = seated ? 0.072f : 0.008f;
+            float sx = seated ? 0.68f : 0.54f;
+            float sz = seated ? 0.56f : 0.42f;
+            t.localPosition = new Vector3(actorLocalPos.x, y, actorLocalPos.z);
+            t.localScale = new Vector3(sx, sz, 1f);
+        }
+
+        public void SetTimeOfDay(TheaterTimeOfDay tod)
+        {
+            _timeOfDay = tod;
+            string bgKey = tod == TheaterTimeOfDay.Evening ? "夕方" : (tod == TheaterTimeOfDay.Night ? "夜" : "昼");
+            if (_backgrounds.TryGetValue(bgKey, out var bg) && _backdropGo != null && _backdropMat != null)
+            {
+                _backdropGo.transform.localPosition = bg.Position;
+                _backdropGo.transform.localScale = new Vector3(bg.Width, bg.Width * 9f / 16f, 1f);
+                var tex = Resources.Load<Texture2D>(ResourcePrefix + bg.Asset);
+                if (tex != null) _backdropMat.mainTexture = tex;
+            }
+
+            Color lightColor;
+            Color shadeColor;
+            Color camClear;
+            Color shadowTint;
+            if (tod == TheaterTimeOfDay.Evening)
+            {
+                lightColor = new Color(1.00f, 0.82f, 0.68f, 1f);
+                shadeColor = new Color(0.68f, 0.54f, 0.58f, 1f);
+                camClear = new Color(0.86f, 0.58f, 0.36f, 1f);
+                shadowTint = new Color(0.18f, 0.10f, 0.14f, 0.36f);
+            }
+            else if (tod == TheaterTimeOfDay.Night)
+            {
+                lightColor = new Color(0.62f, 0.68f, 0.95f, 1f);
+                shadeColor = new Color(0.40f, 0.46f, 0.72f, 1f);
+                camClear = new Color(0.12f, 0.16f, 0.28f, 1f);
+                shadowTint = new Color(0.05f, 0.07f, 0.16f, 0.42f);
+            }
+            else
+            {
+                lightColor = Color.white;
+                shadeColor = new Color(0.66f, 0.72f, 0.88f, 1f);
+                camClear = new Color(0.58f, 0.78f, 0.94f, 1f);
+                shadowTint = new Color(0.10f, 0.14f, 0.22f, 0.34f);
+            }
+
+            if (_light != null) _light.color = lightColor;
+            if (_cam != null) _cam.backgroundColor = camClear;
+            if (_groundMat != null) _groundMat.SetColor("_ShadeColor", shadeColor);
+            foreach (var pm in _propMats)
+                if (pm != null) pm.SetColor("_ShadeColor", shadeColor);
+            if (_shadowMat != null) _shadowMat.SetColor("_Color", shadowTint);
+        }
+
+        /// <summary>時間帯に合わせたキャラ用の体・髪ティントと顔ティントを返す（夜も顔が暗くなりすぎないように調整）。</summary>
+        public void GetActorLightingTint(out Color bodyHairTint, out Color faceTint)
+        {
+            if (_timeOfDay == TheaterTimeOfDay.Evening)
+            {
+                bodyHairTint = new Color(1.00f, 0.86f, 0.74f, 1f);
+                faceTint = new Color(1.00f, 0.93f, 0.88f, 1f);
+            }
+            else if (_timeOfDay == TheaterTimeOfDay.Night)
+            {
+                bodyHairTint = new Color(0.70f, 0.75f, 0.96f, 1f);
+                faceTint = new Color(0.84f, 0.88f, 0.98f, 1f);
+            }
+            else
+            {
+                bodyHairTint = Color.white;
+                faceTint = Color.white;
+            }
+        }
+
+        public static string TimeOfDayLabel(TheaterTimeOfDay tod)
+        {
+            return tod == TheaterTimeOfDay.Evening ? "夕方" : (tod == TheaterTimeOfDay.Night ? "夜" : "昼");
+        }
+
+        public bool TryGetSpot(string name, out SpotDef spot)
+        {
+            return _spots.TryGetValue(name, out spot);
+        }
+
+        public bool TryGetSeats(string groupName, out List<SeatDef> seats)
+        {
+            return _seatGroups.TryGetValue(groupName, out seats);
+        }
+
+        public bool TryGetWing(string side, out Vector3 pos)
+        {
+            return _wings.TryGetValue(side, out pos);
+        }
+
+        public void FocusActor(Vector3 actorLocalPos, float duration = 0.5f)
+        {
+            Vector3 target = new Vector3(actorLocalPos.x, actorLocalPos.y + 0.68f, actorLocalPos.z);
+            Vector3 offset = new Vector3(-0.18f, 0.14f, 2.95f);
+            MoveCamera(target + offset, target, duration);
+        }
+
+        public void ResetCamera(float duration = 0.5f)
+        {
+            MoveCamera(_baseCamPos, _baseCamTarget, duration);
+        }
+
+        public void SnapCamera(Vector3 localPos, Vector3 localTarget)
+        {
+            _camFromPos = _camToPos = localPos;
+            _camFromTarget = _camToTarget = localTarget;
+            _camLerpDuration = 0.01f;
+            _camLerpTime = _camLerpDuration;
+            ApplyCameraLocal(localPos, localTarget);
+        }
+
+        void MoveCamera(Vector3 toPos, Vector3 toTarget, float duration)
+        {
+            if (_cam == null) return;
+            _camFromPos = _cam.transform.localPosition;
+            float u = Mathf.Clamp01(_camLerpTime / Mathf.Max(_camLerpDuration, 0.001f));
+            u = u * u * (3f - 2f * u);
+            _camFromTarget = Vector3.Lerp(_camFromTarget, _camToTarget, u);
+            _camToPos = toPos;
+            _camToTarget = toTarget;
+            _camLerpDuration = Mathf.Max(0.01f, duration);
+            _camLerpTime = 0f;
+        }
+
+        public void UpdateCamera(float dt)
+        {
+            if (_cam == null || _stageRoot == null) return;
+            if (_camLerpTime < _camLerpDuration)
+            {
+                _camLerpTime = Mathf.Min(_camLerpDuration, _camLerpTime + dt);
+                float u = Mathf.Clamp01(_camLerpTime / _camLerpDuration);
+                u = u * u * (3f - 2f * u);
+                ApplyCameraLocal(Vector3.Lerp(_camFromPos, _camToPos, u), Vector3.Lerp(_camFromTarget, _camToTarget, u));
+            }
+        }
+
+        void ApplyCameraLocal(Vector3 localPos, Vector3 localTarget)
+        {
+            if (_cam == null || _stageRoot == null) return;
+            _cam.transform.localPosition = localPos;
+            _cam.transform.LookAt(_stageRoot.transform.TransformPoint(localTarget), Vector3.up);
+        }
+
+        /// <summary>ワールド座標を 1920×1080 の GUI 座標（左上原点）へ投影する。</summary>
+        public Vector2 WorldToGui1920(Vector3 worldPos)
+        {
+            if (_cam == null) return new Vector2(960f, 400f);
+            Vector3 vp = _cam.WorldToViewportPoint(worldPos);
+            return new Vector2(vp.x * 1920f, (1f - vp.y) * 1080f);
+        }
+
+        public void Render()
+        {
+            if (_disposed || _cam == null || _rt == null) return;
+            _cam.Render();
+        }
+
+        static void RemoveCollider(GameObject go)
+        {
+            var col = go.GetComponent<Collider>();
+            if (col != null) DestroySafe(col);
+        }
+
+        static void SetLayerRecursive(Transform t, int layer)
+        {
+            t.gameObject.layer = layer;
+            for (int i = 0; i < t.childCount; i++) SetLayerRecursive(t.GetChild(i), layer);
+        }
+
+        static void DestroySafe(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (_cam != null) _cam.targetTexture = null;
+            if (_rt != null)
+            {
+                if (RenderTexture.active == _rt) RenderTexture.active = null;
+                _rt.Release();
+                DestroySafe(_rt);
+                _rt = null;
+            }
+            for (int i = 0; i < _ownedMaterials.Count; i++)
+                DestroySafe(_ownedMaterials[i]);
+            _ownedMaterials.Clear();
+            _propMats.Clear();
+            _actorShadows.Clear();
+            if (_stageRoot != null)
+            {
+                DestroySafe(_stageRoot);
+                _stageRoot = null;
+            }
+            _cam = null;
+            _light = null;
+            _backdropGo = null;
+            _backdropMat = null;
+            _groundMat = null;
+            _shadowMat = null;
+        }
+    }
+}

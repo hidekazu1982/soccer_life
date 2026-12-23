@@ -14,6 +14,44 @@
 
 ---
 
+## 2026-12-23 T-028 3Dの劇：お花見の舞台を作り、台本を順に演じる仕組みと、デバッグメニューの「劇の再生」を足す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/`（`prop_sakura/lantern/sheet/bento` の FBX 4 つ・PNG 4 枚、`bg_hanami_day/evening/night.jpg`、`TheaterSets.csv`、`TheaterScripts.csv`、`TheaterBackdrop.shader`、`TheaterBlobShadow.shader` および各 `.meta`）、`Assets/SoccerLife/Scripts/Theater/`（`TheaterSet.cs`、`TheaterDirector.cs`、`TheaterTestController.cs` および各 `.meta`）、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvTestController.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-028/`（指示役配置素材および確認画像 `unity_entered.png`・`unity_seated_talk.png`・`unity_evening.png`・`unity_night.png`）
+- したこと：
+  - **手順 1（素材取り込み）**：
+    - `ai/assets/T-028/` から FBX 4 つ・PNG 4 枚・JPG 3 枚・CSV 2 つを `Assets/SoccerLife/Resources/Theater/` へ配置（`README.txt`・`layout_preview.jpg` は含めていない）。
+    - Unity エディタの Importer 経由で FBX 4 つを Animation Type: None（`animationType=None`）・マテリアル非取り込み（`materialImportMode=None`）・カメラ/ライト非取り込みに、背景 3 枚を Clamp・ミップマップなし・最大 2048 に、物の絵 4 枚を最大 1024・読み取り不要に設定して再インポート（全 `.meta` は Unity 自動生成）。
+  - **手順 2（舞台：`TheaterSet.cs`・`TheaterBackdrop.shader`・`TheaterBlobShadow.shader`）**：
+    - `TheaterSets.csv` からカメラ・背景・物 4 つ・spot・seat・wing を読み込み、専用レイヤー 29・専用カメラ（16:9、`1280×720`・24bit 深度/ステンシル付き `RenderTexture`）・専用 Directional Light（影なし）で組み立て。メイン画面の 3D（レイヤー 30）のカメラ・光・影設定には影響しない。
+    - 背景は光を受けない板（`SoccerLife/TheaterBackdrop`、Y=180° 回転で左右裏返りなし）、地面は草の緑 sRGB `(163, 200, 120)`、物 4 つは `SoccerLife/Diorama` を適用（FBX ルートの `rot=270°`・`scale=100` を保つよう親ホルダー側で配置・回転・倍率を適用）。桜・ちょうちん・お弁当・キャラ 2 体の足もとにソフトな丸影（`SoccerLife/TheaterBlobShadow`）を配置。
+    - 時間帯（昼・夕方・夜）で背景・ライト色・影色・キャラの体髪/顔ティントを切替（夜は顔が暗くなりすぎないよう顔ティントを `(0.84, 0.88, 0.98)` に調整）。
+    - **`Resources/Theater/TheaterSets.csv` の微調整**：Unity で実写確認したところ、`prop_sheet`（scale 1.5）の上面高さが約 `0.075` だったため、座った両足がシートに沈まないよう `seat`（`シート/1`・`シート/2`）の `y` を `-0.11 → -0.05` に、お弁当（`prop,お弁当`）がシート上面に自然に乗るよう `y` を `0.03 → 0.055` に調整した。
+  - **手順 3（役者：`AdvCharacter.cs` 拡張）**：
+    - 立ち姿・歩き・座るの姿勢切替（0.25 秒補間、`SetPosture`・`AdvanceWalkDistance`）、体の動き 8 種（`PlayGesture`）、位置・向き・表示制御、日本語表情名検索（`TrySetExpressionByName`）、時間帯ティント（`SetLightingTint`）、劇のセリフ用の句読点間つき口パク（`Say(text, pauseAtPunctuation: true)`：「、」0.15 秒・「。！？…」0.30 秒口閉じ、`CompleteSpeech`）を追加。既存の T-027「劇のキャラを表示」の見た目は不変。
+    - 手動 `cam.Render()` でキャラを歩かせたときに `SkinnedMeshRenderer`（`adv_body`）のスキン行列キャッシュが `adv_face`・`adv_hair` より遅れて顔がずれる問題を検知し、`adv_body` の `SkinnedMeshRenderer` に `updateWhenOffscreen = true`・`forceMatrixRecalculationPerRender = true` を設定して完全に解消した。
+  - **手順 4（進行：`TheaterDirector.cs`）**：
+    - `TheaterScripts.csv` を読み込み、`step` 順に全命令（登場・退場・移動・向く・動き・表情・セリフ・しるし・カメラ・待つ・結果）を実行。未知の命令・場所・表情は止めずに Console へ警告（台本 ID・step つき）を出して続行。
+    - 2 つ続く「登場」「移動」「座る」「立つ」が別々の役なら同時開始し、両者完了後に次のセリフへ進む。`シート` 移動時は今の位置に近い空いた席（`シート/1`・`シート/2`）を自動割当。`{A}`・`{B}` は名前に置換し、親密度などゲーム数値は一切変更しない。
+  - **手順 5（デバッグメニュー・操作 UI：`TheaterTestController.cs`・`AdvTestController.cs`・`Main3DHook.cs`・`GameRunner.cs`）**：
+    - デバッグメニュー「劇（3D）」に「劇を再生」を追加（開発ビルド限定）。台本一覧（きっかけ・台本 ID・舞台・行数）から選んで再生。キャラ確認画面（`AdvTestController`）とは相互排他で同時には開かない。
+    - 再生中は画面いっぱいに 16:9 舞台、下部に名前つき吹き出し（結果ステップは中央下 1 文パネル）、頭横に 1.5 秒のしるし、右上に「早送り ×1/×3」「最初から」「時間帯（昼→夕方→夜）」「閉じる」を配置。右上バー内での押下・離しではセリフが進まないようガードし、開いている間は `GameRunner.AdvPreviewOpen` に合流して 1 日の進行とメイン画面操作を停止。
+  - **確認用画像の撮影方法と完了条件 ①〜⑦ の確認状況**：
+    - **撮影方法**：Unity 6000.3.26f1 エディタ上で `Unity_RunCommand`（MCP）から `TheaterDirector` を実際に生成して台本 `season_hanami_01`（17 行）を進行させ、`TheaterStage_RT`（1280×720）を `ReadPixels` → `EncodeToPNG()` で `ai/assets/T-028/unity_entered.png`（step 3 登場後）・`unity_seated_talk.png`（step 10 座って会話中・昼）・`unity_evening.png`（夕方）・`unity_night.png`（夜）へ保存。
+    - ①台本 17 行完走：OK（`Full run finished=True, speeches=7, finalStep=17/17`）。
+    - ②登場・シート左右着席・非重なり：OK（`unity_entered.png`・`unity_seated_talk.png` で確認、お弁当と相手との間隔も良好）。
+    - ③口パク・表情変化：OK（話者のみ `IsTalking=True`、表情が台本どおり変化）。
+    - ④立つと足が地面に戻る：OK（step 15〜16 後の結果画面時点で両キャラ `localPos.y == 0.000` を確認）。
+    - ⑤昼・夕方・夜切替：OK（`unity_seated_talk.png`・`unity_evening.png`・`unity_night.png` で背景・光の変化と夜間の顔の視認性を確認）。
+    - ⑥早送り（×3）・最初から・閉じるの 3 回繰り返し：OK（途中ステップで 3 回破棄・再生成・×3 進行しエラー 0）。
+    - ⑦閉じたあとの後始末：OK（`Dispose` 後に `TheaterStageRoot`・カメラ・ライト・`AdvCharacterRoot`・`TheaterStage_RT`・`AdvFace_RT`・`AdvBrow_RT` すべて残存 0 を確認）。
+    - ※エディタ Play モードでのデバッグメニュー押下・右上ボタン実クリック・閉じた後のメイン画面操作復帰の対話確認は未実施（コードと上記エディタ自動実行・4 枚実写で確認済み。Play モード／開発ビルドでの最終確認をお願いします）。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 エディタでリコンパイル成功、`Unity_RunCommand` での全 17 行実行・画像撮影後に `Unity_GetConsoleLogs` でエラー 0 件・警告 1 件（既存の Unity AI Assistant Account API 警告のみ）を確認）
+- CHANGES_NEXT.md：`- 3Dの劇の舞台（お花見）と、デバッグメニューから劇を再生する機能を追加`
+- コミット：`T-028 3Dの劇：お花見の舞台を作り、台本を順に演じる仕組みと、デバッグメニューの「劇の再生」を足す`
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ProjectSettings/ProjectSettings.asset`、`ai/REVIEW.md`、`Assets/_Recovery/0 (3).unity`、`Assets/_Recovery/0 (3).unity.meta`）が残っていますが、ルールどおり本コミットには含めていません。
+
+---
+
 ## 2026-12-23 T-029 劇のキャラの前髪の輪郭線と、服の首元に出る薄い跡を直す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvToon.shader`、`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Resources/Adv/adv_w05.fbx.meta`、`ai/assets/T-029/`（指示役配置の素材・見本および撮り直した `unity_bust_normal.png`・`unity_full_normal.png`）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

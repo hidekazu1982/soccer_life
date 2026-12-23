@@ -34,6 +34,7 @@ namespace SoccerLife.Adv
             Main3DHook.ToggleAdvPreview = TogglePreview;
             Main3DHook.IsAdvPreviewOpen = () => _stage != null && _stage.IsOpen;
             Main3DHook.DrawAdvPreview = DrawPreviewGui;
+            Main3DHook.CloseAdvPreview = ClosePreview;
         }
 
         void OnDestroy()
@@ -42,6 +43,7 @@ namespace SoccerLife.Adv
             Main3DHook.ToggleAdvPreview = null;
             Main3DHook.IsAdvPreviewOpen = null;
             Main3DHook.DrawAdvPreview = null;
+            Main3DHook.CloseAdvPreview = null;
         }
 
         bool TogglePreview()
@@ -58,6 +60,7 @@ namespace SoccerLife.Adv
 
         void OpenPreview()
         {
+            Main3DHook.CloseTheater?.Invoke();
             ClosePreview();
             int emblem = 1;
             var runner = FindAnyObjectByType<GameRunner>();

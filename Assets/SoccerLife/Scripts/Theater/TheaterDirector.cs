@@ -1,0 +1,812 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using SoccerLife.Adv;
+using UnityEngine;
+
+namespace SoccerLife.Theater
+{
+    public sealed class TheaterStepDef
+    {
+        public int Step;
+        public string Role;
+        public string Cmd;
+        public string Value;
+        public string Line;
+        public string Face;
+    }
+
+    public sealed class TheaterScriptDef
+    {
+        public string ScriptId;
+        public string Kind;
+        public string Trigger;
+        public string Stage;
+        public string Condition;
+        public string SetName;
+        public readonly List<TheaterStepDef> Steps = new List<TheaterStepDef>();
+    }
+
+    /// <summary>
+    /// 3D 劇の台本（TheaterScripts.csv）を読み、step の順に 1 行ずつ演じる進行役。
+    /// 2 人（{A}・{B}）の登場・移動・座る・立つ・表情・口パクセリフ・しるし・カメラ・結果までを制御する。
+    /// 親密度などのゲーム数値は変更しない。
+    /// </summary>
+    public sealed class TheaterDirector : IDisposable
+    {
+        public enum PlayMode
+        {
+            Action,
+            Speech,
+            Result,
+            Finished,
+        }
+
+        public struct ActiveMarkInfo
+        {
+            public string Type;
+            public Vector2 GuiPos1920;
+            public float NormalizedTime;
+        }
+
+        sealed class ActorSlot
+        {
+            public string Role;
+            public string DisplayName;
+            public AdvCharacter Character;
+            public int ShadowIndex = -1;
+            public bool Visible;
+            public Vector3 Pos;
+            public float Yaw;
+            public float TargetY;
+            public bool Moving;
+            public Vector3 MoveTarget;
+            public float ArrivalYaw;
+            public bool DespawnOnArrive;
+            public bool Turning;
+            public float TurnTargetYaw;
+            public bool Seated;
+            public string ReservedSeatGroup = "";
+            public int ReservedSeatIndex = -1;
+            public float ReservedSeatY = -0.11f;
+            public string MarkType = "";
+            public float MarkTimeLeft;
+            public float MarkDuration = 1.5f;
+        }
+
+        const string ScriptsCsvPath = "Theater/TheaterScripts";
+        const float WalkSpeed = 1.0f;
+        const float TurnSpeedDeg = 420f;
+        const float SeatHeightLerpSpeed = 0.44f; // 0.11m / 0.25s
+        const float MarkDisplayDuration = 1.5f;
+
+        readonly TheaterScriptDef _script;
+        readonly TheaterSet _set;
+        readonly Dictionary<string, ActorSlot> _actors = new Dictionary<string, ActorSlot>();
+        readonly List<ActorSlot> _actorList = new List<ActorSlot>();
+
+        int _stepCursor;
+        PlayMode _mode = PlayMode.Action;
+        float _waitTimer;
+        float _markWaitTimer;
+        ActorSlot _speakingActor;
+        string _speechFullText = "";
+        string _resultText = "";
+        bool _disposed;
+
+        public TheaterScriptDef Script => _script;
+        public TheaterSet Set => _set;
+        public PlayMode Mode => _mode;
+        public bool IsFinished => _mode == PlayMode.Finished;
+        public int CurrentStepIndex => _stepCursor;
+        public int TotalSteps => _script != null ? _script.Steps.Count : 0;
+
+        public string SpeakerName => _speakingActor != null ? _speakingActor.DisplayName : "";
+        public string VisibleSpeech => _speakingActor != null && _speakingActor.Character != null
+            ? _speakingActor.Character.VisibleSpeech
+            : _speechFullText;
+        public bool IsSpeechRevealing => _mode == PlayMode.Speech && _speakingActor != null
+            && _speakingActor.Character != null && _speakingActor.Character.IsTalking;
+        public string ResultText => _resultText;
+
+        public TheaterDirector(TheaterScriptDef script, string nameA, string nameB, int clubEmblemIndex,
+            TheaterTimeOfDay initialTimeOfDay = TheaterTimeOfDay.Day)
+        {
+            _script = script;
+            string setName = !string.IsNullOrEmpty(script.SetName) ? script.SetName : "お花見";
+            _set = new TheaterSet(setName);
+            _set.SetTimeOfDay(initialTimeOfDay);
+
+            CreateActor("A", string.IsNullOrEmpty(nameA) ? "選手A" : nameA, AdvCharacter.HairPresetColors[0], clubEmblemIndex);
+            CreateActor("B", string.IsNullOrEmpty(nameB) ? "選手B" : nameB, AdvCharacter.HairPresetColors[1], clubEmblemIndex);
+            ApplyLightingTintToActors();
+
+            BeginNextStep();
+            Tick(0f);
+        }
+
+        void CreateActor(string role, string displayName, Color hairColor, int clubEmblemIndex)
+        {
+            var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root);
+            ch.SetHairColor(hairColor);
+            ch.ApplyClubColor(clubEmblemIndex);
+            ch.SetVisible(false);
+
+            var slot = new ActorSlot
+            {
+                Role = role,
+                DisplayName = displayName,
+                Character = ch,
+                ShadowIndex = _set.RegisterActorShadow("Actor_" + role),
+                Visible = false,
+            };
+            _set.UpdateActorShadow(slot.ShadowIndex, Vector3.zero, false, false);
+            _actors[role] = slot;
+            _actorList.Add(slot);
+        }
+
+        public void SetTimeOfDay(TheaterTimeOfDay tod)
+        {
+            if (_disposed || _set == null) return;
+            _set.SetTimeOfDay(tod);
+            ApplyLightingTintToActors();
+        }
+
+        void ApplyLightingTintToActors()
+        {
+            if (_set == null) return;
+            _set.GetActorLightingTint(out var bodyHairTint, out var faceTint);
+            for (int i = 0; i < _actorList.Count; i++)
+                _actorList[i].Character?.SetLightingTint(bodyHairTint, faceTint);
+        }
+
+        public void GetActiveMarks(List<ActiveMarkInfo> results)
+        {
+            results.Clear();
+            if (_disposed || _set == null) return;
+            for (int i = 0; i < _actorList.Count; i++)
+            {
+                var a = _actorList[i];
+                if (!a.Visible || a.MarkTimeLeft <= 0f || string.IsNullOrEmpty(a.MarkType)) continue;
+                Vector3 headWorld = a.Character.HeadWorldPosition + Vector3.up * 0.24f + Vector3.right * (a.Pos.x >= 0f ? -0.26f : 0.26f);
+                results.Add(new ActiveMarkInfo
+                {
+                    Type = a.MarkType,
+                    GuiPos1920 = _set.WorldToGui1920(headWorld),
+                    NormalizedTime = 1f - Mathf.Clamp01(a.MarkTimeLeft / Mathf.Max(a.MarkDuration, 0.01f)),
+                });
+            }
+        }
+
+        /// <summary>画面タップでセリフの全文表示／次ステップへ進む／結果画面を閉じる。</summary>
+        public void OnTap()
+        {
+            if (_disposed) return;
+            if (_mode == PlayMode.Speech)
+            {
+                if (_speakingActor != null && _speakingActor.Character != null && _speakingActor.Character.IsTalking)
+                {
+                    _speakingActor.Character.CompleteSpeech();
+                }
+                else
+                {
+                    if (_speakingActor != null && _speakingActor.Character != null)
+                        _speakingActor.Character.StopSay();
+                    _speakingActor = null;
+                    _speechFullText = "";
+                    _mode = PlayMode.Action;
+                    BeginNextStep();
+                }
+            }
+            else if (_mode == PlayMode.Result)
+            {
+                _mode = PlayMode.Finished;
+            }
+        }
+
+        public void Tick(float dt)
+        {
+            if (_disposed || _set == null) return;
+            dt = Mathf.Max(0f, dt);
+
+            // 大きな dt（早送り等）でも歩きや補間が安定するよう細分化する
+            float remaining = dt;
+            int guard = 0;
+            do
+            {
+                float stepDt = Mathf.Min(remaining, 0.05f);
+                remaining -= stepDt;
+                StepSimulation(stepDt);
+                guard++;
+            } while (remaining > 0.0001f && guard < 20 && !_disposed && _mode != PlayMode.Finished);
+
+            _set.Render();
+        }
+
+        void StepSimulation(float dt)
+        {
+            if (_waitTimer > 0f) _waitTimer = Mathf.Max(0f, _waitTimer - dt);
+            if (_markWaitTimer > 0f) _markWaitTimer = Mathf.Max(0f, _markWaitTimer - dt);
+
+            _set.UpdateCamera(dt);
+
+            for (int i = 0; i < _actorList.Count; i++)
+            {
+                var a = _actorList[i];
+                if (a.MarkTimeLeft > 0f)
+                {
+                    a.MarkTimeLeft -= dt;
+                    if (a.MarkTimeLeft <= 0f)
+                    {
+                        a.MarkTimeLeft = 0f;
+                        a.MarkType = "";
+                    }
+                }
+
+                if (a.Moving)
+                {
+                    Vector3 delta = a.MoveTarget - a.Pos;
+                    delta.y = 0f;
+                    float dist = delta.magnitude;
+                    float move = WalkSpeed * dt;
+                    if (dist <= move + 0.005f)
+                    {
+                        a.Pos.x = a.MoveTarget.x;
+                        a.Pos.z = a.MoveTarget.z;
+                        a.Character.AdvanceWalkDistance(dist);
+                        a.Moving = false;
+                        a.Character.SetPosture(AdvCharacter.PostureMode.Stand);
+                        if (a.DespawnOnArrive)
+                        {
+                            a.DespawnOnArrive = false;
+                            a.Visible = false;
+                            a.Character.SetVisible(false);
+                        }
+                        else
+                        {
+                            a.Turning = true;
+                            a.TurnTargetYaw = a.ArrivalYaw;
+                        }
+                    }
+                    else
+                    {
+                        Vector3 dir = delta / dist;
+                        a.Pos.x += dir.x * move;
+                        a.Pos.z += dir.z * move;
+                        a.Character.AdvanceWalkDistance(move);
+                        float walkYaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+                        a.Yaw = Mathf.MoveTowardsAngle(a.Yaw, walkYaw, TurnSpeedDeg * dt);
+                    }
+                }
+                else if (a.Turning)
+                {
+                    a.Yaw = Mathf.MoveTowardsAngle(a.Yaw, a.TurnTargetYaw, TurnSpeedDeg * dt);
+                    if (Mathf.Abs(Mathf.DeltaAngle(a.Yaw, a.TurnTargetYaw)) <= 0.5f)
+                    {
+                        a.Yaw = a.TurnTargetYaw;
+                        a.Turning = false;
+                    }
+                }
+
+                // 座り・立ちの Y 高さ補間
+                if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.0005f)
+                {
+                    a.Pos.y = Mathf.MoveTowards(a.Pos.y, a.TargetY, SeatHeightLerpSpeed * dt);
+                }
+
+                if (a.Visible)
+                {
+                    a.Character.SetLocalPosition(a.Pos);
+                    a.Character.SetYaw(a.Yaw);
+                    a.Character.Tick(dt);
+                }
+                bool shadowOnSheet = a.Seated || a.ReservedSeatIndex >= 0;
+                _set.UpdateActorShadow(a.ShadowIndex, a.Pos, a.Visible, shadowOnSheet);
+            }
+
+            if (_mode == PlayMode.Action && !IsAnyActionRunning())
+                BeginNextStep();
+        }
+
+        bool IsAnyActionRunning()
+        {
+            if (_waitTimer > 0f || _markWaitTimer > 0f || _set.IsCameraMoving) return true;
+            for (int i = 0; i < _actorList.Count; i++)
+            {
+                var a = _actorList[i];
+                if (!a.Visible) continue;
+                if (a.Moving || a.Turning) return true;
+                if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.002f) return true;
+                if (a.Character.IsGesturePlaying || a.Character.IsPostureTransitioning) return true;
+            }
+            return false;
+        }
+
+        static bool IsParallelizable(TheaterStepDef s)
+        {
+            if (s == null || string.IsNullOrEmpty(s.Role)) return false;
+            if (s.Cmd == "登場" || s.Cmd == "移動") return true;
+            if (s.Cmd == "動き" && (s.Value == "座る" || s.Value == "立つ")) return true;
+            return false;
+        }
+
+        void BeginNextStep()
+        {
+            int guard = 0;
+            while (_mode == PlayMode.Action && guard < 32)
+            {
+                guard++;
+                if (_script == null || _stepCursor >= _script.Steps.Count)
+                {
+                    _mode = PlayMode.Finished;
+                    return;
+                }
+
+                var s1 = _script.Steps[_stepCursor++];
+                ExecuteStep(s1);
+
+                // 2つ続く「登場」「移動」「座る」「立つ」が別々の役なら同時に開始する
+                if (_mode == PlayMode.Action && IsParallelizable(s1) && _stepCursor < _script.Steps.Count)
+                {
+                    var s2 = _script.Steps[_stepCursor];
+                    if (IsParallelizable(s2) && s2.Role != s1.Role)
+                    {
+                        _stepCursor++;
+                        ExecuteStep(s2);
+                    }
+                }
+
+                if (_mode != PlayMode.Action || IsAnyActionRunning())
+                    return;
+            }
+        }
+
+        void ExecuteStep(TheaterStepDef s)
+        {
+            ActorSlot actor = null;
+            if (!string.IsNullOrEmpty(s.Role) && !_actors.TryGetValue(s.Role, out actor))
+            {
+                Warn(s, "未知の役 '" + s.Role + "'");
+                return;
+            }
+
+            switch (s.Cmd)
+            {
+                case "登場":
+                    if (actor == null) { Warn(s, "登場に role がありません"); return; }
+                    ExecuteEnter(actor, s);
+                    break;
+                case "退場":
+                    if (actor == null) { Warn(s, "退場に role がありません"); return; }
+                    ExecuteExit(actor, s);
+                    break;
+                case "移動":
+                    if (actor == null) { Warn(s, "移動に role がありません"); return; }
+                    ExecuteMove(actor, s);
+                    break;
+                case "向く":
+                    if (actor == null) { Warn(s, "向くに role がありません"); return; }
+                    ExecuteTurn(actor, s);
+                    break;
+                case "動き":
+                    if (actor == null) { Warn(s, "動きに role がありません"); return; }
+                    ExecuteGesture(actor, s);
+                    break;
+                case "表情":
+                    if (actor == null) { Warn(s, "表情に role がありません"); return; }
+                    ApplyFace(actor, string.IsNullOrEmpty(s.Value) ? s.Face : s.Value, s);
+                    break;
+                case "セリフ":
+                    if (actor == null) { Warn(s, "セリフに role がありません"); return; }
+                    ExecuteSpeech(actor, s);
+                    break;
+                case "しるし":
+                    if (actor == null) { Warn(s, "しるしに role がありません"); return; }
+                    ExecuteMark(actor, s);
+                    break;
+                case "カメラ":
+                    ExecuteCamera(s);
+                    break;
+                case "待つ":
+                    if (float.TryParse(s.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float sec) && sec > 0f)
+                        _waitTimer = Mathf.Max(_waitTimer, sec);
+                    else
+                        Warn(s, "待つ の秒数が不正です: '" + s.Value + "'");
+                    break;
+                case "結果":
+                    _resultText = ExpandNames(s.Line);
+                    _mode = PlayMode.Result;
+                    break;
+                default:
+                    Warn(s, "未知の命令 '" + s.Cmd + "'");
+                    break;
+            }
+        }
+
+        void ExecuteEnter(ActorSlot actor, TheaterStepDef s)
+        {
+            ParsePlaceAndDirection(s.Value, out string place, out string dirHint);
+            if (!TryResolveDestination(actor, place, out Vector3 destPos, out float destYaw, out bool isSeat, out float seatY))
+            {
+                Warn(s, "未知の登場場所 '" + s.Value + "'");
+                return;
+            }
+
+            string wingSide;
+            if (dirHint.Contains("左")) wingSide = "左";
+            else if (dirHint.Contains("右")) wingSide = "右";
+            else wingSide = destPos.x >= 0f ? "左" : "右";
+
+            if (!_set.TryGetWing(wingSide, out Vector3 startPos))
+                startPos = new Vector3(wingSide == "左" ? 3.2f : -3.2f, 0f, destPos.z);
+
+            actor.Visible = true;
+            actor.Character.SetVisible(true);
+            actor.Seated = false;
+            actor.TargetY = 0f;
+            actor.Pos = new Vector3(startPos.x, 0f, startPos.z);
+            if (!isSeat) ClearSeatReservation(actor);
+            else actor.ReservedSeatY = seatY;
+
+            Vector3 d = destPos - actor.Pos;
+            actor.Yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+            actor.Character.SetLocalPosition(actor.Pos);
+            actor.Character.SetYaw(actor.Yaw);
+            actor.Character.SetPosture(AdvCharacter.PostureMode.Walk);
+            actor.Moving = true;
+            actor.MoveTarget = new Vector3(destPos.x, 0f, destPos.z);
+            actor.ArrivalYaw = destYaw;
+            actor.DespawnOnArrive = false;
+            actor.Turning = false;
+
+            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
+        }
+
+        void ExecuteExit(ActorSlot actor, TheaterStepDef s)
+        {
+            string side = s.Value.Contains("右") ? "右" : (s.Value.Contains("左") ? "左" : (actor.Pos.x >= 0f ? "左" : "右"));
+            if (!_set.TryGetWing(side, out Vector3 wingPos))
+                wingPos = new Vector3(side == "左" ? 3.2f : -3.2f, 0f, actor.Pos.z);
+
+            ClearSeatReservation(actor);
+            actor.Seated = false;
+            actor.TargetY = 0f;
+            actor.Character.SetPosture(AdvCharacter.PostureMode.Walk);
+            actor.Moving = true;
+            actor.MoveTarget = new Vector3(wingPos.x, 0f, wingPos.z);
+            actor.DespawnOnArrive = true;
+            actor.Turning = false;
+            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
+        }
+
+        void ExecuteMove(ActorSlot actor, TheaterStepDef s)
+        {
+            if (!TryResolveDestination(actor, s.Value.Trim(), out Vector3 destPos, out float destYaw, out bool isSeat, out float seatY))
+            {
+                Warn(s, "未知の移動先 '" + s.Value + "'");
+                return;
+            }
+            if (!isSeat) ClearSeatReservation(actor);
+            else actor.ReservedSeatY = seatY;
+
+            actor.Seated = false;
+            actor.TargetY = 0f;
+            actor.Character.SetPosture(AdvCharacter.PostureMode.Walk);
+            actor.Moving = true;
+            actor.MoveTarget = new Vector3(destPos.x, 0f, destPos.z);
+            actor.ArrivalYaw = destYaw;
+            actor.DespawnOnArrive = false;
+            actor.Turning = false;
+            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
+        }
+
+        void ExecuteTurn(ActorSlot actor, TheaterStepDef s)
+        {
+            string v = s.Value.Trim();
+            float targetYaw;
+            if (v == "相手")
+            {
+                var other = GetOtherActor(actor);
+                if (other != null)
+                {
+                    Vector3 d = other.Pos - actor.Pos;
+                    targetYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+                }
+                else targetYaw = 0f;
+            }
+            else if (v == "正面") targetYaw = 0f;
+            else if (v == "左") targetYaw = 75f;
+            else if (v == "右") targetYaw = -75f;
+            else
+            {
+                Warn(s, "未知の向き '" + v + "'");
+                return;
+            }
+            actor.Turning = true;
+            actor.TurnTargetYaw = targetYaw;
+            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
+        }
+
+        void ExecuteGesture(ActorSlot actor, TheaterStepDef s)
+        {
+            string g = s.Value.Trim();
+            if (!actor.Character.PlayGesture(g))
+            {
+                Warn(s, "未知の動き '" + g + "'");
+                return;
+            }
+            if (g == "座る")
+            {
+                actor.Seated = true;
+                actor.TargetY = actor.ReservedSeatIndex >= 0 ? actor.ReservedSeatY : -0.11f;
+            }
+            else if (g == "立つ")
+            {
+                actor.Seated = false;
+                actor.TargetY = 0f;
+            }
+            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
+        }
+
+        void ExecuteSpeech(ActorSlot actor, TheaterStepDef s)
+        {
+            // 話していない役の口パクを止める
+            for (int i = 0; i < _actorList.Count; i++)
+                if (_actorList[i] != actor) _actorList[i].Character?.StopSay();
+
+            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
+            _speakingActor = actor;
+            _speechFullText = ExpandNames(s.Line);
+            actor.Character.Say(_speechFullText, pauseAtPunctuation: true);
+            _mode = PlayMode.Speech;
+        }
+
+        void ExecuteMark(ActorSlot actor, TheaterStepDef s)
+        {
+            string m = s.Value.Trim();
+            if (m != "汗" && m != "怒り" && m != "ハート" && m != "！" && m != "？" && m != "涙" && m != "キラキラ")
+            {
+                Warn(s, "未知のしるし '" + m + "'");
+                return;
+            }
+            actor.MarkType = m;
+            actor.MarkDuration = MarkDisplayDuration;
+            actor.MarkTimeLeft = MarkDisplayDuration;
+            _markWaitTimer = Mathf.Max(_markWaitTimer, MarkDisplayDuration);
+            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
+        }
+
+        void ExecuteCamera(TheaterStepDef s)
+        {
+            string v = s.Value.Trim();
+            if (v.StartsWith("寄る"))
+            {
+                string targetRole = s.Role;
+                if (v.Contains("A") || v.Contains("Ａ")) targetRole = "A";
+                else if (v.Contains("B") || v.Contains("Ｂ")) targetRole = "B";
+                if (!string.IsNullOrEmpty(targetRole) && _actors.TryGetValue(targetRole, out var actor))
+                    _set.FocusActor(actor.Pos, 0.5f);
+                else
+                    Warn(s, "カメラ 寄る の対象役が見つかりません: '" + v + "'");
+            }
+            else if (v == "引く")
+            {
+                _set.ResetCamera(0.5f);
+            }
+            else
+            {
+                Warn(s, "未知のカメラ指定 '" + v + "'");
+            }
+        }
+
+        bool TryResolveDestination(ActorSlot actor, string place, out Vector3 pos, out float yaw, out bool isSeat, out float seatY)
+        {
+            pos = Vector3.zero;
+            yaw = 0f;
+            isSeat = false;
+            seatY = 0f;
+
+            if (_set.TryGetSeats(place, out var seats) && seats.Count > 0)
+            {
+                // すでに同じグループの席を予約済みならそれを使う。なければ今の位置にいちばん近い空き席を選ぶ
+                int chosen = -1;
+                if (actor.ReservedSeatGroup == place && actor.ReservedSeatIndex >= 0 && actor.ReservedSeatIndex < seats.Count)
+                {
+                    chosen = actor.ReservedSeatIndex;
+                }
+                else
+                {
+                    float bestDist = float.MaxValue;
+                    for (int i = 0; i < seats.Count; i++)
+                    {
+                        if (IsSeatTakenByOther(actor, place, i)) continue;
+                        float d = Vector2.Distance(
+                            new Vector2(actor.Pos.x, actor.Pos.z),
+                            new Vector2(seats[i].Position.x, seats[i].Position.z));
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            chosen = i;
+                        }
+                    }
+                    if (chosen < 0) chosen = 0;
+                    actor.ReservedSeatGroup = place;
+                    actor.ReservedSeatIndex = chosen;
+                }
+                var seat = seats[chosen];
+                pos = seat.Position;
+                yaw = seat.Yaw;
+                isSeat = true;
+                seatY = seat.Position.y;
+                return true;
+            }
+
+            if (_set.TryGetSpot(place, out var spot))
+            {
+                pos = spot.Position;
+                yaw = spot.Yaw;
+                return true;
+            }
+            return false;
+        }
+
+        bool IsSeatTakenByOther(ActorSlot self, string group, int index)
+        {
+            for (int i = 0; i < _actorList.Count; i++)
+            {
+                var other = _actorList[i];
+                if (other == self) continue;
+                if (other.ReservedSeatGroup == group && other.ReservedSeatIndex == index)
+                    return true;
+            }
+            return false;
+        }
+
+        static void ClearSeatReservation(ActorSlot actor)
+        {
+            actor.ReservedSeatGroup = "";
+            actor.ReservedSeatIndex = -1;
+        }
+
+        ActorSlot GetOtherActor(ActorSlot self)
+        {
+            for (int i = 0; i < _actorList.Count; i++)
+                if (_actorList[i] != self) return _actorList[i];
+            return null;
+        }
+
+        void ApplyFace(ActorSlot actor, string faceName, TheaterStepDef s)
+        {
+            if (string.IsNullOrWhiteSpace(faceName)) return;
+            if (!actor.Character.TrySetExpressionByName(faceName))
+                Warn(s, "未知の表情 '" + faceName + "'");
+        }
+
+        string ExpandNames(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            string res = text;
+            if (_actors.TryGetValue("A", out var a)) res = res.Replace("{A}", a.DisplayName);
+            if (_actors.TryGetValue("B", out var b)) res = res.Replace("{B}", b.DisplayName);
+            return res;
+        }
+
+        static void ParsePlaceAndDirection(string raw, out string place, out string dirHint)
+        {
+            place = (raw ?? "").Trim();
+            dirHint = "";
+            int open = place.IndexOf('（');
+            int close = place.IndexOf('）');
+            if (open < 0)
+            {
+                open = place.IndexOf('(');
+                close = place.IndexOf(')');
+            }
+            if (open >= 0 && close > open)
+            {
+                dirHint = place.Substring(open + 1, close - open - 1).Trim();
+                place = place.Substring(0, open).Trim();
+            }
+        }
+
+        void Warn(TheaterStepDef s, string message)
+        {
+            string id = _script != null ? _script.ScriptId : "?";
+            Debug.LogWarning("[Theater] " + message + " (script=" + id + ", step=" + s.Step + ")");
+        }
+
+        /// <summary>Resources/Theater/TheaterScripts.csv を読み込み、台本一覧を返す。</summary>
+        public static List<TheaterScriptDef> LoadScripts()
+        {
+            var result = new List<TheaterScriptDef>();
+            var byId = new Dictionary<string, TheaterScriptDef>();
+            var asset = Resources.Load<TextAsset>(ScriptsCsvPath);
+            if (asset == null)
+            {
+                Debug.LogError("[Theater] Resources/" + ScriptsCsvPath + ".csv がありません");
+                return result;
+            }
+            var lines = asset.text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                var cols = SplitCsvLine(line);
+                if (cols.Count < 12) continue;
+
+                string id = cols[0].Trim();
+                if (string.IsNullOrEmpty(id)) continue;
+
+                if (!byId.TryGetValue(id, out var def))
+                {
+                    def = new TheaterScriptDef
+                    {
+                        ScriptId = id,
+                        Kind = cols[1].Trim(),
+                        Trigger = cols[2].Trim(),
+                        Stage = cols[3].Trim(),
+                        Condition = cols[4].Trim(),
+                        SetName = cols[5].Trim(),
+                    };
+                    byId[id] = def;
+                    result.Add(def);
+                }
+
+                int.TryParse(cols[6].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int stepNum);
+                def.Steps.Add(new TheaterStepDef
+                {
+                    Step = stepNum,
+                    Role = cols[7].Trim(),
+                    Cmd = cols[8].Trim(),
+                    Value = cols[9].Trim(),
+                    Line = cols[10].Trim(),
+                    Face = cols[11].Trim(),
+                });
+            }
+
+            for (int i = 0; i < result.Count; i++)
+                result[i].Steps.Sort((a, b) => a.Step.CompareTo(b.Step));
+            return result;
+        }
+
+        static List<string> SplitCsvLine(string line)
+        {
+            var cols = new List<string>(12);
+            var sb = new StringBuilder();
+            bool inQuotes = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (c == '"')
+                {
+                    if (inQuotes && i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                    else inQuotes = !inQuotes;
+                }
+                else if (c == ',' && !inQuotes)
+                {
+                    cols.Add(sb.ToString());
+                    sb.Length = 0;
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            cols.Add(sb.ToString());
+            return cols;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            for (int i = 0; i < _actorList.Count; i++)
+                _actorList[i].Character?.Dispose();
+            _actorList.Clear();
+            _actors.Clear();
+            _speakingActor = null;
+            _set?.Dispose();
+        }
+    }
+}

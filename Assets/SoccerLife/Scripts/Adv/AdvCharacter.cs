@@ -12,6 +12,13 @@ namespace SoccerLife.Adv
     /// </summary>
     public sealed class AdvCharacter : IDisposable
     {
+        public enum PostureMode
+        {
+            Stand,
+            Walk,
+            Sit,
+        }
+
         public sealed class ExpressionDef
         {
             public string Id;
@@ -36,6 +43,9 @@ namespace SoccerLife.Adv
         const float BlinkDuration = 0.12f;
         const float CharRevealInterval = 0.06f;
         const float MouthStepInterval = 0.08f;
+        const float PostureBlendDuration = 0.25f;
+        const float CommaPauseSeconds = 0.15f;
+        const float SentencePauseSeconds = 0.30f;
 
         static readonly string[] BoneNames =
         {
@@ -62,6 +72,7 @@ namespace SoccerLife.Adv
 
         readonly List<ExpressionDef> _expressions = new List<ExpressionDef>();
         readonly Dictionary<string, int> _expressionById = new Dictionary<string, int>();
+        readonly Dictionary<string, int> _expressionByName = new Dictionary<string, int>();
         readonly AdvFaceComposer _composer;
 
         GameObject _root;
@@ -78,15 +89,28 @@ namespace SoccerLife.Adv
 
         int _expIndex;
         Color _hairColor = HairPresetColors[0];
+        Color _bodyHairTint = Color.white;
+        Color _faceTint = Color.white;
         float _animTime;
         float _blinkWait;
         float _blinkLeft;
         bool _blinking;
 
+        // 劇（Theater）用の姿勢・歩行・ジェスチャー
+        PostureMode _posture = PostureMode.Stand;
+        float _walkBlend;
+        float _sitBlend;
+        float _walkPhase;
+        string _gestureName = "";
+        float _gestureTime;
+        float _gestureDuration;
+
         // 口パクとテキスト送り
         string _sayText = "";
         int _sayShownChars;
         float _sayCharTimer;
+        float _sayPauseLeft;
+        bool _pauseAtPunctuation;
         float _sayMouthTimer;
         int _sayMouthStep;
         int _sayMouthPrev = -1;
@@ -102,6 +126,18 @@ namespace SoccerLife.Adv
         public bool IsTalking => _saying;
         public string VisibleSpeech => string.IsNullOrEmpty(_sayText) ? "" : _sayText.Substring(0, Mathf.Clamp(_sayShownChars, 0, _sayText.Length));
         public bool HasSpeech => !string.IsNullOrEmpty(_sayText);
+        public PostureMode Posture => _posture;
+        public bool IsGesturePlaying => !string.IsNullOrEmpty(_gestureName) && _gestureTime < _gestureDuration;
+        public bool IsPostureTransitioning =>
+            (_posture == PostureMode.Sit && _sitBlend < 0.99f)
+            || (_posture == PostureMode.Walk && (_walkBlend < 0.99f || _sitBlend > 0.01f))
+            || (_posture == PostureMode.Stand && (_sitBlend > 0.01f || _walkBlend > 0.01f));
+        public Vector3 LocalPosition => _root != null ? _root.transform.localPosition : Vector3.zero;
+        public float CurrentYaw => _root != null ? _root.transform.localEulerAngles.y : 0f;
+        public Vector3 HeadWorldPosition =>
+            _bones != null && _bones.Length > 2 && _bones[2] != null
+                ? _bones[2].position
+                : (_root != null ? _root.transform.position + Vector3.up * 0.72f : Vector3.zero);
 
         public AdvCharacter(int layer, Transform parent = null)
         {
@@ -164,6 +200,8 @@ namespace SoccerLife.Adv
                     Talk = cols[9].Trim(),
                 };
                 _expressionById[def.Id] = _expressions.Count;
+                if (!string.IsNullOrEmpty(def.Name) && !_expressionByName.ContainsKey(def.Name))
+                    _expressionByName[def.Name] = _expressions.Count;
                 _expressions.Add(def);
             }
         }
@@ -240,6 +278,11 @@ namespace SoccerLife.Adv
             {
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = false;
+                if (r is SkinnedMeshRenderer smr)
+                {
+                    smr.updateWhenOffscreen = true;
+                    smr.forceMatrixRecalculationPerRender = true;
+                }
                 if (r.name.StartsWith("adv_body") && _bodyMat != null) r.sharedMaterial = _bodyMat;
                 else if (r.name.StartsWith("adv_hair") && _hairMat != null)
                 {
@@ -370,8 +413,132 @@ namespace SoccerLife.Adv
             }
             if (_browMat != null)
             {
-                _browMat.SetColor("_BrowColor", new Color(srgb.r * 0.65f, srgb.g * 0.65f, srgb.b * 0.65f, 1f));
+                _browMat.SetColor("_BrowColor", new Color(
+                    srgb.r * 0.65f * _faceTint.r,
+                    srgb.g * 0.65f * _faceTint.g,
+                    srgb.b * 0.65f * _faceTint.b,
+                    1f));
             }
+        }
+
+        /// <summary>時間帯などに合わせて体・髪・顔・眉の色味を軽く調整する（既定は白で無変化）。</summary>
+        public void SetLightingTint(Color bodyHairTint, Color faceTint)
+        {
+            _bodyHairTint = bodyHairTint;
+            _faceTint = faceTint;
+            if (_bodyMat != null) _bodyMat.SetColor("_Color", bodyHairTint);
+            if (_hairMat != null) _hairMat.SetColor("_Color", bodyHairTint);
+            if (_faceMat != null) _faceMat.SetColor("_Color", faceTint);
+            if (_browMat != null)
+            {
+                _browMat.SetColor("_BrowColor", new Color(
+                    _hairColor.r * 0.65f * faceTint.r,
+                    _hairColor.g * 0.65f * faceTint.g,
+                    _hairColor.b * 0.65f * faceTint.b,
+                    1f));
+            }
+        }
+
+        /// <summary>立ち・歩き・座るの姿勢を切り替える（約 0.25 秒でなめらかに補間）。</summary>
+        public void SetPosture(PostureMode mode, bool immediate = false)
+        {
+            _posture = mode;
+            if (immediate)
+            {
+                _walkBlend = mode == PostureMode.Walk ? 1f : 0f;
+                _sitBlend = mode == PostureMode.Sit ? 1f : 0f;
+            }
+        }
+
+        /// <summary>歩いた距離に応じて歩きの足の位相を進める。</summary>
+        public void AdvanceWalkDistance(float meters)
+        {
+            if (meters <= 0f) return;
+            _walkPhase += meters * 10.5f;
+        }
+
+        /// <summary>体の動き（うなずく・首を振る・手を振る・跳ねる・肩を落とす・座る・立つ・驚く）を再生する。</summary>
+        public bool PlayGesture(string gestureName)
+        {
+            if (string.IsNullOrEmpty(gestureName)) return false;
+            switch (gestureName.Trim())
+            {
+                case "座る":
+                    SetPosture(PostureMode.Sit);
+                    ClearGesture();
+                    return true;
+                case "立つ":
+                    SetPosture(PostureMode.Stand);
+                    ClearGesture();
+                    return true;
+                case "うなずく":
+                    _gestureName = "うなずく";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.70f;
+                    return true;
+                case "首を振る":
+                    _gestureName = "首を振る";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.72f;
+                    return true;
+                case "手を振る":
+                    _gestureName = "手を振る";
+                    _gestureTime = 0f;
+                    _gestureDuration = 1.00f;
+                    return true;
+                case "跳ねる":
+                    _gestureName = "跳ねる";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.65f;
+                    return true;
+                case "肩を落とす":
+                    _gestureName = "肩を落とす";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.90f;
+                    return true;
+                case "驚く":
+                    _gestureName = "驚く";
+                    _gestureTime = 0f;
+                    _gestureDuration = 0.55f;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public void ClearGesture()
+        {
+            _gestureName = "";
+            _gestureTime = 0f;
+            _gestureDuration = 0f;
+        }
+
+        public void SetLocalPosition(Vector3 localPos)
+        {
+            if (_root != null) _root.transform.localPosition = localPos;
+        }
+
+        public void SetYaw(float yawDeg)
+        {
+            if (_root != null) _root.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (_root != null) _root.SetActive(visible);
+        }
+
+        /// <summary>日本語名（AdvExpressions.csv の name 列）または id で表情を切り替える。</summary>
+        public bool TrySetExpressionByName(string nameOrId)
+        {
+            if (string.IsNullOrEmpty(nameOrId)) return false;
+            string key = nameOrId.Trim();
+            if (_expressionByName.TryGetValue(key, out int idx) || _expressionById.TryGetValue(key, out idx))
+            {
+                SetExpressionIndex(idx);
+                return true;
+            }
+            return false;
         }
 
         /// <summary>ユニフォームのキー色を遊んでいるクラブのカラー（emblemIndex: 1〜20）に塗り替える。</summary>
@@ -406,10 +573,12 @@ namespace SoccerLife.Adv
             RefreshFace();
         }
 
-        /// <summary>台詞の文字送りと口パクを始める。</summary>
-        public void Say(string text)
+        /// <summary>台詞の文字送りと口パクを始める。pauseAtPunctuation=true で句読点の間を取る（劇のセリフ用）。</summary>
+        public void Say(string text, bool pauseAtPunctuation = false)
         {
             _sayText = text ?? "";
+            _pauseAtPunctuation = pauseAtPunctuation;
+            _sayPauseLeft = 0f;
             if (_sayText.Length == 0)
             {
                 _saying = false;
@@ -426,17 +595,38 @@ namespace SoccerLife.Adv
             RefreshFace();
         }
 
+        /// <summary>文字送り途中のセリフを即座に全文表示し、口パクを終了する。</summary>
+        public void CompleteSpeech()
+        {
+            if (!_saying) return;
+            _sayShownChars = _sayText.Length;
+            _sayPauseLeft = 0f;
+            _saying = false;
+            RefreshFace();
+        }
+
         public void StopSay()
         {
             _saying = false;
             _sayText = "";
             _sayShownChars = 0;
+            _sayPauseLeft = 0f;
             RefreshFace();
+        }
+
+        static bool IsCommaPunctuation(char ch)
+        {
+            return ch == '、';
+        }
+
+        static bool IsSentencePunctuation(char ch)
+        {
+            return ch == '。' || ch == '！' || ch == '？' || ch == '…' || ch == '!' || ch == '?';
         }
 
         static bool IsPausePunctuation(char ch)
         {
-            return ch == '、' || ch == '。' || ch == '！' || ch == '？' || ch == '…' || ch == '!' || ch == '?';
+            return IsCommaPunctuation(ch) || IsSentencePunctuation(ch);
         }
 
         int PickNextMouthStep()
@@ -491,42 +681,73 @@ namespace SoccerLife.Adv
             // 口パクと 1 文字ずつのテキスト送り
             if (_saying)
             {
-                _sayCharTimer += dt;
-                while (_sayCharTimer >= CharRevealInterval && _sayShownChars < _sayText.Length)
+                if (_sayPauseLeft > 0f)
                 {
-                    _sayCharTimer -= CharRevealInterval;
-                    _sayShownChars++;
-                }
-
-                if (_sayShownChars >= _sayText.Length)
-                {
-                    _saying = false;
-                    faceDirty = true;
+                    _sayPauseLeft -= dt;
+                    if (_sayMouthStep != 0)
+                    {
+                        _sayMouthStep = 0;
+                        _sayMouthPrev = 0;
+                        faceDirty = true;
+                    }
+                    _sayMouthTimer = 0f;
                 }
                 else
                 {
-                    char cur = _sayText[Mathf.Max(0, _sayShownChars - 1)];
-                    if (IsPausePunctuation(cur))
+                    _sayCharTimer += dt;
+                    while (_sayCharTimer >= CharRevealInterval && _sayShownChars < _sayText.Length)
                     {
-                        if (_sayMouthStep != 0)
+                        _sayCharTimer -= CharRevealInterval;
+                        _sayShownChars++;
+                        if (_pauseAtPunctuation && _sayShownChars < _sayText.Length)
                         {
-                            _sayMouthStep = 0;
-                            _sayMouthPrev = 0;
-                            faceDirty = true;
+                            char revealed = _sayText[_sayShownChars - 1];
+                            if (IsCommaPunctuation(revealed))
+                            {
+                                _sayPauseLeft = CommaPauseSeconds;
+                                _sayCharTimer = 0f;
+                                break;
+                            }
+                            if (IsSentencePunctuation(revealed))
+                            {
+                                _sayPauseLeft = SentencePauseSeconds;
+                                _sayCharTimer = 0f;
+                                break;
+                            }
                         }
-                        _sayMouthTimer = 0f;
+                    }
+
+                    if (_sayShownChars >= _sayText.Length)
+                    {
+                        _saying = false;
+                        _sayPauseLeft = 0f;
+                        faceDirty = true;
                     }
                     else
                     {
-                        _sayMouthTimer += dt;
-                        if (_sayMouthTimer >= MouthStepInterval)
+                        char cur = _sayText[Mathf.Max(0, _sayShownChars - 1)];
+                        if (_sayPauseLeft > 0f || IsPausePunctuation(cur))
                         {
-                            _sayMouthTimer -= MouthStepInterval;
-                            int next = PickNextMouthStep();
-                            if (next != _sayMouthStep)
+                            if (_sayMouthStep != 0)
                             {
-                                _sayMouthStep = next;
+                                _sayMouthStep = 0;
+                                _sayMouthPrev = 0;
                                 faceDirty = true;
+                            }
+                            _sayMouthTimer = 0f;
+                        }
+                        else
+                        {
+                            _sayMouthTimer += dt;
+                            if (_sayMouthTimer >= MouthStepInterval)
+                            {
+                                _sayMouthTimer -= MouthStepInterval;
+                                int next = PickNextMouthStep();
+                                if (next != _sayMouthStep)
+                                {
+                                    _sayMouthStep = next;
+                                    faceDirty = true;
+                                }
                             }
                         }
                     }
@@ -574,7 +795,30 @@ namespace SoccerLife.Adv
             for (int i = 0; i < _bones.Length; i++)
                 if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
 
-            // 骨の添字：0=hips, 1=spine, 2=head, 3=upperarm.L, 4=forearm.L, 5=upperarm.R, 6=forearm.R
+            // 姿勢の補間（約 0.25 秒でなめらかにつなぐ）
+            float blendStep = dt / PostureBlendDuration;
+            _walkBlend = Mathf.MoveTowards(_walkBlend, _posture == PostureMode.Walk ? 1f : 0f, blendStep);
+            _sitBlend = Mathf.MoveTowards(_sitBlend, _posture == PostureMode.Sit ? 1f : 0f, blendStep);
+
+            // ジェスチャー進行
+            float gNorm = 0f;
+            bool hasGesture = !string.IsNullOrEmpty(_gestureName);
+            if (hasGesture)
+            {
+                _gestureTime += dt;
+                if (_gestureTime >= _gestureDuration)
+                {
+                    _gestureName = "";
+                    hasGesture = false;
+                }
+                else
+                {
+                    gNorm = Mathf.Clamp01(_gestureTime / Mathf.Max(_gestureDuration, 0.01f));
+                }
+            }
+
+            // 骨の添字：0=hips, 1=spine, 2=head, 3=upperarm.L, 4=forearm.L, 5=upperarm.R, 6=forearm.R,
+            //           7=thigh.L, 8=shin.L, 9=thigh.R, 10=shin.R
             var rootRot = _root.transform.rotation;
             Vector3 fwd = rootRot * Vector3.forward;
             Vector3 right = rootRot * Vector3.right;
@@ -584,29 +828,97 @@ namespace SoccerLife.Adv
             float breath = Mathf.Sin(_animTime * (Mathf.PI * 2f / 2.6f));
             float headSway = Mathf.Sin(_animTime * (Mathf.PI * 2f / 3.9f) + 0.7f);
 
-            // 立ちポーズ（adv.py と同じ：spine -6° ひねり、腕を下ろし ±28°、前腕 -18°、頭 4° 傾け）
-            Turn(_bones[1], up, 6f);
-            Turn(_bones[1], right, breath * 1.0f);
-            Turn(_bones[3], fwd, 28f + breath * 0.6f);
-            Turn(_bones[5], fwd, -28f - breath * 0.6f);
-            Turn(_bones[4], right, -18f);
-            Turn(_bones[6], right, -18f);
-            Turn(_bones[2], fwd, 4f + headSway * 1.1f);
-            Turn(_bones[2], right, breath * 0.5f);
+            float w = _walkBlend;
+            float sit = _sitBlend;
+            float s = Mathf.Sin(_walkPhase);
+            float c = Mathf.Cos(_walkPhase);
 
-            // 話している間は体を少しはずませる（立ち絵のふわふわ相当）
+            // 親から子への順で回転を適用
+            if (w > 0.001f) Turn(_bones[0], up, 6f * s * w);
+
+            float spineYaw = 6f * (1f - w) - 9f * s * w;
+            float spinePitch = breath * 1.0f;
+            float headPitch = breath * 0.5f;
+            float headYaw = 0f;
+            float headRoll = 4f * (1f - w) + headSway * 1.1f;
+            float armLSpread = 28f + breath * 0.6f;
+            float armRSpread = -28f - breath * 0.6f;
+            float armLPitch = 28f * s * w;
+            float armRPitch = -28f * s * w;
+            float forearmLPitch = -18f - 8f * w;
+            float forearmRPitch = -18f - 8f * w;
+            float extraLift = 0f;
+
+            if (hasGesture)
+            {
+                float env = Mathf.Sin(gNorm * Mathf.PI);
+                switch (_gestureName)
+                {
+                    case "うなずく":
+                        headPitch += 16f * Mathf.Max(0f, Mathf.Sin(gNorm * Mathf.PI * 4f));
+                        break;
+                    case "首を振る":
+                        headYaw += 18f * Mathf.Sin(gNorm * Mathf.PI * 4f) * env;
+                        break;
+                    case "手を振る":
+                        armRSpread = Mathf.Lerp(armRSpread, 105f + 22f * Mathf.Sin(gNorm * Mathf.PI * 6f), env);
+                        forearmRPitch = Mathf.Lerp(forearmRPitch, -30f, env);
+                        break;
+                    case "跳ねる":
+                        extraLift += 0.09f * Mathf.Abs(Mathf.Sin(gNorm * Mathf.PI * 2f));
+                        break;
+                    case "肩を落とす":
+                        spinePitch += 10f * env;
+                        headPitch += 12f * env;
+                        extraLift -= 0.018f * env;
+                        break;
+                    case "驚く":
+                        spinePitch -= 8f * env;
+                        headPitch -= 6f * env;
+                        extraLift += 0.055f * Mathf.Sin(Mathf.Min(1f, gNorm * 2.2f) * Mathf.PI);
+                        break;
+                }
+            }
+
+            Turn(_bones[1], up, spineYaw);
+            Turn(_bones[1], right, spinePitch);
+
+            Turn(_bones[3], fwd, armLSpread);
+            if (Mathf.Abs(armLPitch) > 0.001f) Turn(_bones[3], right, armLPitch);
+            Turn(_bones[4], right, forearmLPitch);
+
+            Turn(_bones[5], fwd, armRSpread);
+            if (Mathf.Abs(armRPitch) > 0.001f) Turn(_bones[5], right, armRPitch);
+            Turn(_bones[6], right, forearmRPitch);
+
+            Turn(_bones[2], fwd, headRoll);
+            Turn(_bones[2], right, headPitch);
+            if (Mathf.Abs(headYaw) > 0.001f) Turn(_bones[2], up, headYaw);
+
+            // 脚：座り（thigh を前へ 88°、shin は 0°）と歩き（太もも・ひざの前後振り）
+            float thighLPitch = -30f * s * w - 88f * sit;
+            float thighRPitch = 30f * s * w - 88f * sit;
+            float shinLPitch = 40f * Mathf.Max(0f, -c) * w;
+            float shinRPitch = 40f * Mathf.Max(0f, c) * w;
+            if (Mathf.Abs(thighLPitch) > 0.001f) Turn(_bones[7], right, thighLPitch);
+            if (Mathf.Abs(shinLPitch) > 0.001f) Turn(_bones[8], right, shinLPitch);
+            if (Mathf.Abs(thighRPitch) > 0.001f) Turn(_bones[9], right, thighRPitch);
+            if (Mathf.Abs(shinRPitch) > 0.001f) Turn(_bones[10], right, shinRPitch);
+
+            // 話している間は体を少しはずませる（立ち絵のふわふわ相当）＋ 歩きの小さな上下
             _talkBounceAmp = Mathf.MoveTowards(_talkBounceAmp, _saying ? 1f : 0f, dt * 6f);
+            float talkLift = 0f;
             if (_talkBounceAmp > 0.001f)
             {
                 _talkBouncePhase += dt * 11f;
-                float lift = Mathf.Abs(Mathf.Sin(_talkBouncePhase)) * 0.014f * _talkBounceAmp;
-                _model.transform.localPosition = _baseModelPos + Vector3.up * lift;
+                talkLift = Mathf.Abs(Mathf.Sin(_talkBouncePhase)) * 0.014f * _talkBounceAmp;
             }
             else
             {
                 _talkBouncePhase = 0f;
-                _model.transform.localPosition = _baseModelPos;
             }
+            float walkLift = 0.02f * Mathf.Abs(c) * w;
+            _model.transform.localPosition = _baseModelPos + Vector3.up * (talkLift + walkLift + extraLift);
         }
 
         static void DestroySafe(UnityEngine.Object obj)

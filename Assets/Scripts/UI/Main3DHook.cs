@@ -79,6 +79,21 @@ namespace SoccerClub.UI
         /// <summary>開発ビルド専用：劇（3D）のキャラ確認画面を最前面に描く。</summary>
         public static System.Action DrawAdvPreview;
 
+        /// <summary>開発ビルド専用：劇（3D）のキャラ確認画面を閉じる（劇の再生との相互排他用）。</summary>
+        public static System.Action CloseAdvPreview;
+
+        /// <summary>開発ビルド専用：劇（3D）の台本一覧を開く／閉じる。表示中になったら true。</summary>
+        public static System.Func<bool> OpenTheaterList;
+
+        /// <summary>開発ビルド専用：劇（3D）の台本一覧または再生を開いているか。</summary>
+        public static System.Func<bool> IsTheaterOpen;
+
+        /// <summary>開発ビルド専用：劇（3D）の台本一覧または再生画面を描く。</summary>
+        public static System.Action DrawTheater;
+
+        /// <summary>開発ビルド専用：劇（3D）を閉じる（キャラ確認との相互排他用）。</summary>
+        public static System.Action CloseTheater;
+
         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
         public static bool BlocksWorldTap;
     }

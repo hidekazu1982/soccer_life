@@ -743,7 +743,9 @@ namespace SoccerClub.Core
                 BeginDayAdvance();
         }
 
-        static bool AdvPreviewOpen => Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen();
+        static bool AdvPreviewOpen =>
+            (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen())
+            || (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen());
 
         /// <summary>
         /// メイン画面の 1 日の進行を止めるとき（版 1.96）。ダイアログ（メニュー・施設・クラブハウスなど）、
@@ -820,6 +822,12 @@ namespace SoccerClub.Core
         // 版 2.10：OnGUI はタイトル画面（GameRunner.Title.cs）が受け、ゲームの画面はここで描く。
         void DrawGameGui()
         {
+            if (Debug.isDebugBuild && Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen())
+            {
+                Main3DHook.DrawTheater?.Invoke();
+                Main3DHook.DrawDebugOverlay?.Invoke();
+                return;
+            }
             DrawGameGuiCore();
             if (Debug.isDebugBuild)
             {
@@ -1843,9 +1851,10 @@ namespace SoccerClub.Core
             _debugMenu.Add("3D負荷テスト", "3D敷地 カメラの距離を切替", load3d, () => Main3DHook.RunSite(10));
             _debugMenu.Add("3D負荷テスト", "3D負荷テストを終える", load3d, () => Main3DHook.Run(-1));
 
-            // 劇（3D）：会話イベント用の細かい 2 頭身キャラの確認。
+            // 劇（3D）：会話イベント用の細かい 2 頭身キャラの確認と劇の再生。
             var adv3d = new Color(0.56f, 0.34f, 0.68f, 1f);
             _debugMenu.Add("劇（3D）", "劇のキャラを表示（開始／終了）", adv3d, DebugToggleAdvPreview);
+            _debugMenu.Add("劇（3D）", "劇を再生", adv3d, DebugOpenTheater);
         }
 
         bool DebugToggleAdvPreview()
@@ -1853,6 +1862,14 @@ namespace SoccerClub.Core
             if (!Debug.isDebugBuild || Main3DHook.ToggleAdvPreview == null) return false;
             bool opened = Main3DHook.ToggleAdvPreview();
             _status = opened ? "劇（3D）のキャラ確認を開きました。" : "劇（3D）のキャラ確認を閉じました。";
+            return true;
+        }
+
+        bool DebugOpenTheater()
+        {
+            if (!Debug.isDebugBuild || Main3DHook.OpenTheaterList == null) return false;
+            bool opened = Main3DHook.OpenTheaterList();
+            _status = opened ? "劇（3D）の台本一覧を開きました。" : "劇（3D）を閉じました。";
             return true;
         }
 
