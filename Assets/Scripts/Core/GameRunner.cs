@@ -124,6 +124,7 @@ namespace SoccerClub.Core
 
         string _status = "右下の「1日進める」で日が進みます。シーズン中の休日は5秒、ウィンターブレイクとオフシーズンは1秒です。";
         float _dayElapsed = -1f;
+        float _matchDayWait = -1f; // AUTO の試合日に、ロッカールームへ進む前にメイン画面で待つ時間（-1＝待っていない）
         float _growthCursor;
         bool _matchScreen;
         DayPhase _phase;
@@ -345,6 +346,7 @@ namespace SoccerClub.Core
             _growthLogQueue.Clear();
             Session.StateChanged += OnSessionChanged;
             _playerFixtureCached = false;
+            _matchDayWait = -1f;
             _squadDepartureDate = DateTime.MinValue;
             _crowd = CreateMainCrowd();
             _crowd.Load();
@@ -401,6 +403,7 @@ namespace SoccerClub.Core
             Main3DHook.CloseMain3D?.Invoke();
             _squadDepartureDate = DateTime.MinValue;
             _dayElapsed = -1f;
+            _matchDayWait = -1f;
             _growthCursor = 0f;
             _autoPlay = false;
             _fullAuto = false;
@@ -720,7 +723,30 @@ namespace SoccerClub.Core
             // （以前は AUTO だと同じフレームで次の日が始まり、何も止まらない日が来るまで出なかった）。
             else if (_autoPlay && _phase == DayPhase.Idle && _dayElapsed < 0f && !holdDialog && !holdNotice && !_miniEvents.HoldsDay
                      && !AdvPreviewOpen && !CanOpenAwakening())
-                BeginDayAdvance();
+            {
+                if (_matchDayWait >= 0f)
+                {
+                    var today = PlayerFixtureToday();
+                    if (today == null || today.Result != null || _fullAuto)
+                    {
+                        _matchDayWait = -1f;
+                        BeginDayAdvance();
+                    }
+                    else if (!DayGaugePaused)
+                    {
+                        _matchDayWait += UnityEngine.Time.deltaTime;
+                        if (_matchDayWait >= PaceSeconds())
+                        {
+                            _matchDayWait = -1f;
+                            OpenLockerRoom();
+                        }
+                    }
+                }
+                else
+                {
+                    BeginDayAdvance();
+                }
+            }
         }
 
         static bool AdvPreviewOpen =>
@@ -1679,6 +1705,8 @@ namespace SoccerClub.Core
         {
             if (_dayElapsed >= 0f)
                 DrawDayGauge(MainGaugeRect, Mathf.Clamp01(_dayElapsed / PaceSeconds()));
+            else if (_matchDayWait >= 0f)
+                DrawDayGauge(MainGaugeRect, Mathf.Clamp01(_matchDayWait / PaceSeconds()));
 
             var fixture = PlayerFixtureToday();
             if (fixture != null && fixture.Result == null)
@@ -2026,7 +2054,11 @@ namespace SoccerClub.Core
             if (InCapsule(rect, MouseInReference()) && click.type == EventType.MouseUp && click.button == 0)
             {
                 _autoPlay = !_autoPlay;
-                if (!_autoPlay) _fullAuto = false;
+                if (!_autoPlay)
+                {
+                    _fullAuto = false;
+                    _matchDayWait = -1f;
+                }
                 click.Use();
             }
         }
@@ -2059,6 +2091,7 @@ namespace SoccerClub.Core
                 if (_fullAuto)
                 {
                     _autoPlay = true;
+                    _matchDayWait = -1f;
                     _dialogs.Close();
                 }
 
@@ -2167,6 +2200,11 @@ namespace SoccerClub.Core
             var today = PlayerFixtureToday();
             if (today != null && today.Result == null)
             {
+                if (_autoPlay && !_fullAuto)
+                {
+                    _matchDayWait = 0f;
+                    return;
+                }
                 // 版 2.09：中継のオープニングの前に、ロッカールームで作戦を決める。
                 OpenLockerRoom();
                 return;
@@ -2187,6 +2225,7 @@ namespace SoccerClub.Core
 
         void OpenLockerRoom()
         {
+            _matchDayWait = -1f;
             var fixture = PlayerFixtureToday();
             var club = Session.PlayerClub;
             var opponent = fixture == null ? null : fixture.Home == club ? fixture.Away : fixture.Home;
@@ -2340,6 +2379,7 @@ namespace SoccerClub.Core
         void StartDayAdvance()
         {
             if (Session == null || Session.GameOver || _phase != DayPhase.Idle || _dayElapsed >= 0f) return;
+            _matchDayWait = -1f;
             Session.ClearSeasonNotice();
             // 版 2.03：ゴールのリプレイはフルオートでは見せない。試合の長さに効くので、日を進める頭でだけ決める。
             MatchScreenView.ReplayEnabled = !_fullAuto;
@@ -4001,6 +4041,7 @@ namespace SoccerClub.Core
 
         void AdvanceOneDay()
         {
+            _matchDayWait = -1f;
             var fixtures = Session.AdvanceDay();
             var club = Session.PlayerClub;
             if (fixtures.Count == 0)
