@@ -1,4 +1,4 @@
-set,type,name,x,y,z,yaw,scale,asset
+set,type,name,x,y,z,yaw,scale,asset,scale_y,scale_z
 お花見,camera,基本,0,1.35,7.6,,19,
 お花見,camera_target,基本,0,0.82,0,,,
 お花見,camera_shift,基本,0,0.157,0,,,
@@ -27,7 +27,7 @@ set,type,name,x,y,z,yaw,scale,asset
 ベンチ,background,昼,0,2.62,-4.5,,10,bg_bench_day
 ベンチ,background,夕方,0,2.62,-4.5,,10,bg_bench_evening
 ベンチ,background,夜,0,2.62,-4.5,,10,bg_bench_night
-ベンチ,prop,ベンチ,0.6,0,-0.25,0,1,prop_bench
+ベンチ,prop,ベンチ,0.65,0,-0.25,0,0.88,prop_bench,0.58,0.78
 ベンチ,prop,ボールかご,-1.75,0,-0.55,25,1.15,prop_ballbox
 ベンチ,spot,左端,1.6,0,1.0,-35,,
 ベンチ,spot,左,0.85,0,1.0,-35,,
@@ -35,10 +35,10 @@ set,type,name,x,y,z,yaw,scale,asset
 ベンチ,spot,右,-0.85,0,1.0,35,,
 ベンチ,spot,右端,-1.6,0,1.0,35,,
 ベンチ,spot,ボールかご,-1.35,0,0.15,20,,
-ベンチ,seat,ベンチ/1,1.02,0.415,-0.08,-12,,
-ベンチ,seat,ベンチ/2,0.2,0.415,-0.08,12,,
-ベンチ,seat_front,ベンチ/1,1.02,0,0.55,-12,,
-ベンチ,seat_front,ベンチ/2,0.2,0,0.55,12,,
+ベンチ,seat,ベンチ/1,1.04,0.183,-0.12,-12,,
+ベンチ,seat,ベンチ/2,0.26,0.183,-0.12,12,,
+ベンチ,seat_front,ベンチ/1,1.04,0,0.55,-12,,
+ベンチ,seat_front,ベンチ/2,0.26,0,0.55,12,,
 ベンチ,wing,左,3.2,0,1.0,,,
 ベンチ,wing,右,-3.2,0,1.0,,,
 食堂,camera,基本,0,1.35,7.6,,19,

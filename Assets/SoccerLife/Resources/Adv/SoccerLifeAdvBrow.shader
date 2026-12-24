@@ -20,7 +20,7 @@ Shader "SoccerLife/AdvBrow"
             Cull Back
             ZWrite Off
             ZTest LEqual
-            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha, One OneMinusSrcAlpha
 
             CGPROGRAM
             #pragma vertex vert
@@ -46,7 +46,8 @@ Shader "SoccerLife/AdvBrow"
             {
                 fixed4 tex = tex2D(_MainTex, i.uv);
                 // 灰色（0..1）を 255/127.5 = 2.0 倍して _BrowColor（髪色 × 0.65）を掛ける
-                fixed3 rgb = saturate(tex.rgb * 2.0 * _BrowColor.rgb);
+                // 眉の絵は合成のときに色へアルファが掛かっている。もう一度掛けるとふちが黒くにごるので、そのまま足す
+                fixed3 rgb = min(tex.rgb * 2.0 * _BrowColor.rgb, tex.aaa);
                 return fixed4(rgb, tex.a);
             }
             ENDCG
@@ -58,7 +59,7 @@ Shader "SoccerLife/AdvBrow"
             Cull Back
             ZWrite Off
             ZTest Greater
-            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha, One OneMinusSrcAlpha
 
             CGPROGRAM
             #pragma vertex vert
@@ -84,8 +85,8 @@ Shader "SoccerLife/AdvBrow"
             fixed4 frag(v2f i) : SV_Target
             {
                 fixed4 tex = tex2D(_MainTex, i.uv);
-                fixed3 rgb = saturate(tex.rgb * 2.0 * _BrowColor.rgb);
-                return fixed4(rgb, tex.a * _HiddenAlpha);
+                fixed3 rgb = min(tex.rgb * 2.0 * _BrowColor.rgb, tex.aaa);
+                return fixed4(rgb, tex.a) * _HiddenAlpha;
             }
             ENDCG
         }

@@ -20,8 +20,8 @@ namespace SoccerLife.Theater
     public sealed class TheaterSet : IDisposable
     {
         public const int TheaterLayer = AdvStage.AdvLayer; // 29（AdvStage とは同時に開かない）
-        public const int RenderWidth = 1280;
-        public const int RenderHeight = 720;
+        public const int RenderWidth = 1920;
+        public const int RenderHeight = 1080;
         const string SetsCsvPath = "Theater/TheaterSets";
         const string ResourcePrefix = "Theater/";
 
@@ -63,7 +63,9 @@ namespace SoccerLife.Theater
             public string Name;
             public Vector3 Position;
             public float Yaw;
-            public float Scale;
+            public float Scale;   // 横幅の倍率
+            public float ScaleY;  // 高さの倍率（CSV の 10 列目。空なら Scale と同じ）
+            public float ScaleZ;  // 奥行きの倍率（CSV の 11 列目。空なら Scale と同じ）
             public string Asset;
         }
 
@@ -174,7 +176,10 @@ namespace SoccerLife.Theater
                         _backgrounds[name] = new BackgroundDef { Position = pos, Width = scale > 0.1f ? scale : 13f, Asset = res };
                         break;
                     case "prop":
-                        _props.Add(new PropDef { Name = name, Position = pos, Yaw = yaw, Scale = scale > 0.001f ? scale : 1f, Asset = res });
+                        float propScale = scale > 0.001f ? scale : 1f;
+                        float propScaleY = cols.Length > 9 ? ParseFloat(cols[9], propScale) : propScale;
+                        float propScaleZ = cols.Length > 10 ? ParseFloat(cols[10], propScale) : propScale;
+                        _props.Add(new PropDef { Name = name, Position = pos, Yaw = yaw, Scale = propScale, ScaleY = propScaleY, ScaleZ = propScaleZ, Asset = res });
                         break;
                     case "spot":
                         _spots[name] = new SpotDef { Name = name, Position = pos, Yaw = yaw };
@@ -268,7 +273,7 @@ namespace SoccerLife.Theater
             _rt = new RenderTexture(RenderWidth, RenderHeight, 24, RenderTextureFormat.ARGB32)
             {
                 name = "TheaterStage_RT",
-                antiAliasing = 2,
+                antiAliasing = 4,
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
             };
@@ -402,7 +407,7 @@ namespace SoccerLife.Theater
                 holder.transform.SetParent(_stageRoot.transform, false);
                 holder.transform.localPosition = p.Position;
                 holder.transform.localRotation = Quaternion.Euler(0f, p.Yaw, 0f);
-                holder.transform.localScale = Vector3.one * p.Scale;
+                holder.transform.localScale = new Vector3(p.Scale, p.ScaleY, p.ScaleZ);
 
                 var go = UnityEngine.Object.Instantiate(prefab, holder.transform, false);
                 go.name = p.Asset;

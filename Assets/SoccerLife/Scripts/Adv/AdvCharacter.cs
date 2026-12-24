@@ -282,6 +282,7 @@ namespace SoccerLife.Adv
                 _faceMat = new Material(faceShader) { name = "adv_face_mat", renderQueue = 2010 };
                 _faceMat.mainTexture = _composer.FaceTexture;
                 _faceMat.SetFloat("_BottomFade", 0.06f);
+                _faceMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One); // 合成した絵は色にアルファが掛かっている。もう一度掛けるとふちが灰色ににごる
                 _faceMat.SetFloat("_DepthPush", 0.015f); // 体の口のくぼみの輪郭線が、口の中に線として見えるのを防ぐ
             }
 
