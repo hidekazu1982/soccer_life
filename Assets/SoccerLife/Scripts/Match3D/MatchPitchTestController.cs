@@ -7,6 +7,7 @@ namespace SoccerLife.Match3D
     /// <summary>
     /// 開発ビルド専用：デバッグメニュー「試合（3D）→ ピッチを表示」から MatchPitchStage を画面いっぱいに出し、
     /// カメラ・ゴールの演出・観客の入り・選手の有無を切り替えて、見た目と重さ（fps）を確かめる。
+    /// 上の列では、サッカーの動き（場面と、動き1つずつ）を再生する。
     /// </summary>
     public sealed class MatchPitchTestController : MonoBehaviour
     {
@@ -15,6 +16,7 @@ namespace SoccerLife.Match3D
 
         MatchPitchStage _stage;
         int _fillIndex;
+        int _clipIndex = -1;
         readonly float[] _frames = new float[SampleCount];
         int _frameCount;
         Font _font;
@@ -60,6 +62,7 @@ namespace SoccerLife.Match3D
             if (runner != null && runner.Session != null && runner.Session.PlayerClub != null)
                 emblem = runner.Session.PlayerClub.EmblemIndex;
             _fillIndex = 0;
+            _clipIndex = -1;
             _frameCount = 0;
             _stage = new MatchPitchStage(emblem);
             _stage.TickAndRender(0f);
@@ -79,6 +82,42 @@ namespace SoccerLife.Match3D
             _frames[_frameCount % SampleCount] = Time.unscaledDeltaTime;
             _frameCount++;
             _stage.TickAndRender(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>動きの列：場面のボタン、動き1つずつ、ゆっくり、やめる。</summary>
+        void DrawMotionBar()
+        {
+            if (_stage == null || !_stage.IsOpen) return;
+            var bar = new Rect(40f, 888f, 1840f, 80f);
+            GUI.color = new Color(0.08f, 0.11f, 0.15f, 0.85f);
+            GUI.DrawTexture(bar, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            float x = bar.x + 14f;
+            const float y = 900f, h = 56f;
+            var scenes = _stage.MotionScenes;
+            for (int i = 0; i < scenes.Count; i++)
+            {
+                if (GUI.Button(new Rect(x, y, 206f, h), scenes[i].Label, _button))
+                {
+                    _frameCount = 0;
+                    _stage.PlayScene(i);
+                }
+                x += 214f;
+            }
+            var clips = _stage.MotionClips;
+            string clip = _clipIndex >= 0 && _clipIndex < clips.Count ? clips[_clipIndex].Label : "1つずつ";
+            if (clips.Count > 0 && GUI.Button(new Rect(x, y, 356f, h), "動き：" + clip, _button))
+            {
+                _clipIndex = (_clipIndex + 1) % clips.Count;
+                _frameCount = 0;
+                _stage.PlayClip(_clipIndex);
+            }
+            x += 364f;
+            bool slow = _stage.MotionSpeed < 0.99f;
+            if (GUI.Button(new Rect(x, y, 196f, h), slow ? "速さ：ゆっくり" : "速さ：ふつう", _button))
+                _stage.MotionSpeed = slow ? 1f : 0.4f;
+            x += 204f;
+            if (GUI.Button(new Rect(x, y, 156f, h), "動きを止める", _button)) _stage.SetView(_stage.CurrentView);
         }
 
         string FpsText()
@@ -156,6 +195,7 @@ namespace SoccerLife.Match3D
             GUI.Label(new Rect(x, y, 480f, h), FpsText(), _label);
             if (GUI.Button(new Rect(bar.xMax - 174f, y, 160f, h), "閉じる", _button)) Close();
 
+            DrawMotionBar();
             GUI.color = prevColor;
             GUI.matrix = prevMatrix;
         }

@@ -11,7 +11,7 @@ namespace SoccerLife.Match3D
     /// 1 ＝ 2 頭身キャラの背の高さ（実物の 1m ＝ 0.4）。原点＝センターマーク、X＝ゴール方向、Z＝奥、Y＝上。
     /// 今は開発ビルドの確認用。試合の本番でも、この舞台をそのまま使えるように画面の操作とは分けてある。
     /// </summary>
-    public sealed class MatchPitchStage : IDisposable
+    public sealed partial class MatchPitchStage : IDisposable
     {
         // 寸法（build_pitch.py と同じ値。選手とボールの位置を決めるときに使う）
         public const float HalfLength = 21f;
@@ -296,10 +296,10 @@ namespace SoccerLife.Match3D
                 var p = new Vector3(CastSpots[i, 0] * side, 0f, CastSpots[i, 1]);
                 _cast[i].SetLocalPosition(p);
                 _cast[i].SetYaw(Mathf.Atan2(CastSpots[i, 2] * side, CastSpots[i, 3]) * Mathf.Rad2Deg);
-                _cast[i].SetVisible(_castVisible);
+                _cast[i].SetVisible(_castVisible && !MotionPlaying);
                 if (i >= _castShadows.Count) continue;
                 _castShadows[i].localPosition = p + Vector3.up * 0.012f;
-                _castShadows[i].gameObject.SetActive(_castVisible);
+                _castShadows[i].gameObject.SetActive(_castVisible && !MotionPlaying);
             }
         }
 
@@ -352,6 +352,7 @@ namespace SoccerLife.Match3D
 
         public void SetView(View view)
         {
+            StopMotion();
             _view = view;
             int i = (int)view;
             _cam.transform.localPosition = ViewPos[i];
@@ -378,6 +379,7 @@ namespace SoccerLife.Match3D
         /// <summary>ゴールの演出：ボールがネットに入り、ネットがふくらんで揺れ、自分のクラブの観客が盛り上がる。</summary>
         public void PlayGoal()
         {
+            if (MotionPlaying) SetView(_view);
             StopGoal();
             _goalTime = 0f;
         }
@@ -441,9 +443,10 @@ namespace SoccerLife.Match3D
         {
             if (!IsOpen) return;
             dt = Mathf.Clamp(dt, 0f, 0.1f);
-            if (_castVisible)
+            if (_castVisible && !MotionPlaying)
                 foreach (var c in _cast) c.Tick(dt);
             TickGoal(dt);
+            TickMotion(dt);
 
             // 影と環境光の設定は描く間だけ変え、ほかの画面に影響させない
             var mode = RenderSettings.ambientMode;
@@ -471,6 +474,7 @@ namespace SoccerLife.Match3D
         {
             if (_disposed) return;
             _disposed = true;
+            DisposeMotion();
             foreach (var c in _cast) c.Dispose();
             _cast.Clear();
             if (_cam != null) _cam.targetTexture = null;

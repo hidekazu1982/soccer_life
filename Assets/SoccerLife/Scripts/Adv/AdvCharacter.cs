@@ -125,6 +125,7 @@ namespace SoccerLife.Adv
         float _talkBounceAmp;
         float _talkBouncePhase;
         bool _disposed;
+        bool _externalPose;
 
         public GameObject Root => _root;
         public int ExpressionCount => _expressions.Count;
@@ -800,6 +801,26 @@ namespace SoccerLife.Adv
             _composer.ComposeBrow(browId, exp.BrowDy);
         }
 
+        /// <summary>
+        /// 体の動きを外（試合の SoccerPoseRig）に任せる。骨を元の姿勢に戻してモデルを返し、これ以降は立ち・歩き・ジェスチャーを付けない。
+        /// 表情・まばたき・口パクは今までどおり動く。元には戻せない。
+        /// </summary>
+        public Transform BeginExternalPose()
+        {
+            if (_model == null || _bones == null) return null;
+            for (int i = 0; i < _bones.Length; i++)
+                if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
+            _model.transform.localPosition = _baseModelPos;
+            _externalPose = true;
+            return _model.transform;
+        }
+
+        public Transform FindBone(string boneName)
+        {
+            int i = Array.IndexOf(BoneNames, boneName);
+            return i >= 0 && _bones != null ? _bones[i] : null;
+        }
+
         static void Turn(Transform b, Vector3 worldAxis, float deg)
         {
             if (b == null) return;
@@ -811,6 +832,7 @@ namespace SoccerLife.Adv
         void ApplyPose(float dt)
         {
             if (_bones == null || _model == null) return;
+            if (_externalPose) return; // 試合の動き（SoccerPoseRig）が骨を動かしている
             for (int i = 0; i < _bones.Length; i++)
                 if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
 
