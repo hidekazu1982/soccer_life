@@ -181,7 +181,9 @@ namespace SoccerLife.Theater
                     DrawMark(marksBuf[i]);
             }
 
-            if (director.Mode == TheaterDirector.PlayMode.Speech)
+            if (director.Mode == TheaterDirector.PlayMode.Recap)
+                DrawResultWindow(director.RecapText, animTime);
+            else if (director.Mode == TheaterDirector.PlayMode.Speech)
                 DrawSpeechWindow(director, animTime);
             else if (director.Mode == TheaterDirector.PlayMode.Result)
                 DrawResultWindow(director.ResultText, animTime);

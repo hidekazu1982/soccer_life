@@ -94,6 +94,49 @@ namespace SoccerLife.Theater
             Main3DHook.CloseTheater = null;
         }
 
+        public bool IsPickerOpen => _pickerOpen;
+        public TheaterDirector ActiveDirector => _director;
+        public TheaterScriptDef ActiveScript => _activeScript;
+        public TheaterActorInfo[] ActiveActors => _activeActors;
+        public TheaterTimeOfDay CurrentTimeOfDay
+        {
+            get => _timeOfDay;
+            set
+            {
+                _timeOfDay = value;
+                _director?.SetTimeOfDay(value);
+            }
+        }
+        public bool FastForward
+        {
+            get => _fastForward;
+            set => _fastForward = value;
+        }
+
+        public void SetKindFilter(int index)
+        {
+            int clamped = Mathf.Clamp(index, 0, FilterLabels.Length - 1);
+            if (_kindFilterIndex == clamped) return;
+            _kindFilterIndex = clamped;
+            _listScrollY = 0f;
+            RebuildFilteredScripts();
+        }
+
+        public void PlayScript(TheaterScriptDef script, bool keepCastAndTime = false)
+        {
+            if (script == null) return;
+            if (_scripts == null) _scripts = TheaterDirector.LoadScripts();
+            StartScript(script, keepCastAndTime);
+        }
+
+        public void TapPlayback()
+        {
+            if (_director == null) return;
+            _director.OnTap();
+            if (_director != null && _director.IsFinished)
+                HandleDirectorFinished();
+        }
+
         bool IsOpen()
         {
             return _pickerOpen || _director != null;
@@ -163,7 +206,7 @@ namespace SoccerLife.Theater
             return count;
         }
 
-        void DisposeDirector()
+        void DisposeDirector(bool keepFastForward = false)
         {
             if (_director != null)
             {
@@ -175,27 +218,70 @@ namespace SoccerLife.Theater
                 _windowView.Dispose();
                 _windowView = null;
             }
-            _fastForward = false;
+            if (!keepFastForward)
+                _fastForward = false;
         }
 
         void StartScript(TheaterScriptDef script, bool keepCastAndTime = false)
         {
+            StartScriptInternal(script, keepCast: keepCastAndTime, keepTime: keepCastAndTime, keepFastForward: false, unloadUnused: false, forceDay: false);
+        }
+
+        void StartNextEpisode(TheaterScriptDef nextScript)
+        {
+            StartScriptInternal(nextScript, keepCast: true, keepTime: false, keepFastForward: true, unloadUnused: true, forceDay: true);
+        }
+
+        void StartScriptInternal(TheaterScriptDef script, bool keepCast, bool keepTime, bool keepFastForward, bool unloadUnused, bool forceDay)
+        {
             Main3DHook.CloseAdvPreview?.Invoke();
             _pickerOpen = false;
+            _pressedInTopBar = false;
             ResetListPointer();
-            DisposeDirector();
+            DisposeDirector(keepFastForward);
+            if (unloadUnused)
+                Resources.UnloadUnusedAssets();
 
             _activeScript = script;
-            if (!keepCastAndTime || _activeActors == null || _activeActors.Length == 0)
+            if (!keepTime)
             {
-                _timeOfDay = script != null && script.Trigger == "クリスマスイブ"
+                _timeOfDay = !forceDay && script != null && script.Trigger == "クリスマスイブ"
                     ? TheaterTimeOfDay.Night
                     : TheaterTimeOfDay.Day;
-                PickDebugActors(out _activeActors, out _activeEmblem);
+            }
+            if (!keepCast || _activeActors == null || _activeActors.Length == 0)
+            {
+                PickDebugActors(script, out _activeActors, out _activeEmblem);
             }
 
             _windowView = new TheaterWindowView();
             _director = new TheaterDirector(script, _activeActors, _activeEmblem, _timeOfDay);
+        }
+
+        TheaterScriptDef FindNextEpisode(TheaterScriptDef current)
+        {
+            if (current == null || string.IsNullOrEmpty(current.Story) || current.Episode <= 0)
+                return null;
+            if (_scripts == null)
+                _scripts = TheaterDirector.LoadScripts();
+            int nextEpisode = current.Episode + 1;
+            for (int i = 0; i < _scripts.Count; i++)
+            {
+                var s = _scripts[i];
+                if (s != null && string.Equals(s.Story, current.Story, System.StringComparison.Ordinal) && s.Episode == nextEpisode)
+                    return s;
+            }
+            return null;
+        }
+
+        void HandleDirectorFinished()
+        {
+            if (_director == null || !_director.IsFinished) return;
+            var next = FindNextEpisode(_activeScript);
+            if (next != null)
+                StartNextEpisode(next);
+            else
+                ReturnToPicker();
         }
 
         void RefreshClubSquad(out int emblem)
@@ -291,33 +377,148 @@ namespace SoccerLife.Theater
         }
 
         /// <summary>
-        /// デバッグ再生用の 2 人を決める。指定がある役は選んだ選手を使い、ランダム枠は自クラブの残り選手から男女の区別なく選ぶ
-        /// （髪型は選手の名前と性別で決まる。名前札は選んだ選手の性別色になる）。
+        /// デバッグ再生用の 2 人を決める。指定がある役は選んだ選手を使い、ランダム枠は自クラブの残り選手から選ぶ。
+        /// 条件が「異性」なら男女1人ずつ、きっかけが「恋人になる」なら18歳以上から選ぶ（条件が空の台本は従来どおり）。
         /// </summary>
-        void PickDebugActors(out TheaterActorInfo[] actors, out int emblem)
+        void PickDebugActors(TheaterScriptDef script, out TheaterActorInfo[] actors, out int emblem)
         {
+            RefreshClubSquad(out emblem);
+            SanitizeSelectedActors();
+            actors = PickActorsFromSquad(_squadBuf, script, _selectedActorAId, _selectedActorBId);
+        }
+
+        public static TheaterActorInfo[] PickActorsFromSquad(
+            IReadOnlyList<Player> squad,
+            TheaterScriptDef script,
+            string selectedActorAId,
+            string selectedActorBId)
+        {
+            bool requireOpposite = script != null && script.Condition == "異性";
+            bool requireAdult = script != null && script.Trigger == "恋人になる";
+
             var fallback = new[]
             {
                 new TheaterActorInfo { Role = "A", DisplayName = "ミオ", Gender = Gender.Female, Title = "FW" },
-                new TheaterActorInfo { Role = "B", DisplayName = "ユイ", Gender = Gender.Female, Title = "MF" },
+                requireOpposite
+                    ? new TheaterActorInfo { Role = "B", DisplayName = "ハルト", Gender = Gender.Male, Title = "MF" }
+                    : new TheaterActorInfo { Role = "B", DisplayName = "ユイ", Gender = Gender.Female, Title = "MF" },
             };
 
-            RefreshClubSquad(out emblem);
-            SanitizeSelectedActors();
-            if (_squadBuf.Count == 0)
+            if (squad == null || squad.Count == 0)
+                return fallback;
+
+            Player playerA = FindPlayerById(squad, selectedActorAId);
+            Player playerB = FindPlayerById(squad, selectedActorBId);
+
+            if (requireOpposite || requireAdult)
             {
-                actors = fallback;
-                return;
+                if (!TryPickConstrainedActors(squad, requireOpposite, requireAdult, ref playerA, ref playerB))
+                {
+                    string sid = script != null ? script.ScriptId : "?";
+                    Debug.LogWarning("[Theater] 条件に合う役者が見つからないため通常の選び方に戻しました (script=" + sid + ")");
+                    FillRandomActorsDefault(squad, ref playerA, ref playerB);
+                }
+            }
+            else
+            {
+                FillRandomActorsDefault(squad, ref playerA, ref playerB);
             }
 
-            Player playerA = FindInSquad(_selectedActorAId);
-            Player playerB = FindInSquad(_selectedActorBId);
-
-            var pool = new List<Player>(_squadBuf.Count);
-            for (int i = 0; i < _squadBuf.Count; i++)
+            return new[]
             {
-                var p = _squadBuf[i];
-                if (p == playerA || p == playerB) continue;
+                playerA != null ? BuildPlayerActorInfo("A", playerA) : fallback[0],
+                playerB != null ? BuildPlayerActorInfo("B", playerB) : fallback[1],
+            };
+        }
+
+        static Player FindPlayerById(IReadOnlyList<Player> squad, string playerId)
+        {
+            if (squad == null || string.IsNullOrEmpty(playerId)) return null;
+            for (int i = 0; i < squad.Count; i++)
+                if (squad[i] != null && squad[i].Id == playerId) return squad[i];
+            return null;
+        }
+
+        static bool TryPickConstrainedActors(
+            IReadOnlyList<Player> squad,
+            bool requireOpposite,
+            bool requireAdult,
+            ref Player playerA,
+            ref Player playerB)
+        {
+            if (playerA != null && playerB != null)
+                return true;
+
+            if (playerA != null || playerB != null)
+            {
+                Player fixedPlayer = playerA ?? playerB;
+                var candidates = new List<Player>(squad.Count);
+                for (int i = 0; i < squad.Count; i++)
+                {
+                    var p = squad[i];
+                    if (p == null || p == fixedPlayer) continue;
+                    if (requireAdult && p.Age < 18) continue;
+                    if (requireOpposite && p.Gender == fixedPlayer.Gender) continue;
+                    candidates.Add(p);
+                }
+                if (candidates.Count == 0) return false;
+                var picked = candidates[Random.Range(0, candidates.Count)];
+                if (playerA == null) playerA = picked;
+                else playerB = picked;
+                return true;
+            }
+
+            if (requireOpposite)
+            {
+                var males = new List<Player>();
+                var females = new List<Player>();
+                for (int i = 0; i < squad.Count; i++)
+                {
+                    var p = squad[i];
+                    if (p == null) continue;
+                    if (requireAdult && p.Age < 18) continue;
+                    if (p.Gender == Gender.Male) males.Add(p);
+                    else females.Add(p);
+                }
+                if (males.Count == 0 || females.Count == 0) return false;
+                var m = males[Random.Range(0, males.Count)];
+                var f = females[Random.Range(0, females.Count)];
+                if (Random.Range(0, 2) == 0)
+                {
+                    playerA = m;
+                    playerB = f;
+                }
+                else
+                {
+                    playerA = f;
+                    playerB = m;
+                }
+                return true;
+            }
+
+            var eligible = new List<Player>(squad.Count);
+            for (int i = 0; i < squad.Count; i++)
+            {
+                var p = squad[i];
+                if (p == null) continue;
+                if (requireAdult && p.Age < 18) continue;
+                eligible.Add(p);
+            }
+            if (eligible.Count < 2) return false;
+            int idxA = Random.Range(0, eligible.Count);
+            playerA = eligible[idxA];
+            eligible.RemoveAt(idxA);
+            playerB = eligible[Random.Range(0, eligible.Count)];
+            return true;
+        }
+
+        static void FillRandomActorsDefault(IReadOnlyList<Player> squad, ref Player playerA, ref Player playerB)
+        {
+            var pool = new List<Player>(squad.Count);
+            for (int i = 0; i < squad.Count; i++)
+            {
+                var p = squad[i];
+                if (p == null || p == playerA || p == playerB) continue;
                 pool.Add(p);
             }
 
@@ -333,12 +534,6 @@ namespace SoccerLife.Theater
                 playerB = pool[idx];
                 pool.RemoveAt(idx);
             }
-
-            actors = new[]
-            {
-                playerA != null ? BuildPlayerActorInfo("A", playerA) : fallback[0],
-                playerB != null ? BuildPlayerActorInfo("B", playerB) : fallback[1],
-            };
         }
 
         static TheaterActorInfo BuildPlayerActorInfo(string role, Player p)
@@ -364,7 +559,7 @@ namespace SoccerLife.Theater
             float speed = _fastForward ? 3f : 1f;
             _director.Tick(Time.unscaledDeltaTime * speed);
             if (_director != null && _director.IsFinished)
-                ReturnToPicker();
+                HandleDirectorFinished();
         }
 
         void EnsureStyles()
@@ -514,12 +709,7 @@ namespace SoccerLife.Theater
                 GUI.Label(tabRect, tabText, _tabLabelStyle);
                 if (released && !_draggingList && tabRect.Contains(mouse))
                 {
-                    if (_kindFilterIndex != t)
-                    {
-                        _kindFilterIndex = t;
-                        _listScrollY = 0f;
-                        RebuildFilteredScripts();
-                    }
+                    SetKindFilter(t);
                     ev.Use();
                 }
             }
@@ -602,7 +792,10 @@ namespace SoccerLife.Theater
                     {
                         bool hover = inView && rowRect.Contains(localMouse);
                         Fill(rowRect, hover ? RowHoverColor : RowBgColor);
-                        string label = "【" + s.Trigger + "】 " + s.ScriptId + "  （舞台：" + s.SetName + " / " + s.Steps.Count + "行）";
+                        string epPart = !string.IsNullOrEmpty(s.Story) && s.Episode > 0
+                            ? " 第" + s.Episode + "話 "
+                            : " ";
+                        string label = "【" + s.Trigger + "】" + epPart + s.ScriptId + "  （舞台：" + s.SetName + " / " + s.Steps.Count + "行）";
                         GUI.Label(new Rect(rowRect.x + 18f, rowRect.y, rowRect.width - 36f, rowRect.height), label, _rowLabelStyle);
                         if (tapList && inView && pickedScript == null && rowRect.Contains(localMouse))
                             pickedScript = s;
@@ -735,11 +928,7 @@ namespace SoccerLife.Theater
                     bool allowTap = !inTopBar && !_pressedInTopBar;
                     _pressedInTopBar = false;
                     if (allowTap)
-                    {
-                        _director.OnTap();
-                        if (_director != null && _director.IsFinished)
-                            ReturnToPicker();
-                    }
+                        TapPlayback();
                 }
                 ev.Use();
             }

@@ -26,6 +26,10 @@ namespace SoccerLife.Theater
         public string Stage;
         public string Condition;
         public string SetName;
+        public string Story = "";
+        public int Episode;
+        public string MemoryAdd = "";
+        public string Recap = "";
         public readonly List<TheaterStepDef> Steps = new List<TheaterStepDef>();
     }
 
@@ -55,6 +59,7 @@ namespace SoccerLife.Theater
     {
         public enum PlayMode
         {
+            Recap,
             Action,
             Speech,
             Result,
@@ -116,6 +121,7 @@ namespace SoccerLife.Theater
         const float MarkOffsetUp = 0.60f;
         const float MarkOffsetSide = 0.40f;
         const float MarkBasePxPerMeter = 440f; // お花見の基本カメラでの 1m の高さ（1920×1080）
+        const float RecapDisplayDuration = 2.5f;
 
         readonly TheaterScriptDef _script;
         readonly TheaterSet _set;
@@ -126,9 +132,11 @@ namespace SoccerLife.Theater
         PlayMode _mode = PlayMode.Action;
         float _waitTimer;
         float _markWaitTimer;
+        float _recapTimer;
         ActorSlot _speakingActor;
         SpeechWindowSide _speechWindowSide = SpeechWindowSide.Center;
         string _speechFullText = "";
+        string _recapText = "";
         string _resultText = "";
         bool _disposed;
 
@@ -149,7 +157,15 @@ namespace SoccerLife.Theater
             : _speechFullText;
         public bool IsSpeechRevealing => _mode == PlayMode.Speech && _speakingActor != null
             && _speakingActor.Character != null && _speakingActor.Character.IsTalking;
+        public string RecapText => _recapText;
         public string ResultText => _resultText;
+
+        public string GetActorHairStyle(string role)
+        {
+            if (!string.IsNullOrEmpty(role) && _actors.TryGetValue(role, out var slot) && slot.Character != null)
+                return slot.Character.HairStyle;
+            return "";
+        }
 
         public TheaterDirector(TheaterScriptDef script, IReadOnlyList<TheaterActorInfo> actors, int clubEmblemIndex,
             TheaterTimeOfDay initialTimeOfDay = TheaterTimeOfDay.Day)
@@ -179,7 +195,17 @@ namespace SoccerLife.Theater
             }
             ApplyLightingTintToActors();
 
-            BeginNextStep();
+            if (_script != null && !string.IsNullOrWhiteSpace(_script.Recap))
+            {
+                _recapText = "前回：" + ExpandNames(_script.Recap.Trim());
+                _recapTimer = RecapDisplayDuration;
+                _mode = PlayMode.Recap;
+            }
+            else
+            {
+                _mode = PlayMode.Action;
+                BeginNextStep();
+            }
             Tick(0f);
         }
 
@@ -270,11 +296,17 @@ namespace SoccerLife.Theater
             }
         }
 
-        /// <summary>画面タップでセリフの全文表示／次ステップへ進む／結果画面を閉じる。</summary>
+        /// <summary>画面タップで前回の1行を進める／セリフの全文表示／次ステップへ進む／結果画面を閉じる。</summary>
         public void OnTap()
         {
             if (_disposed) return;
-            if (_mode == PlayMode.Speech)
+            if (_mode == PlayMode.Recap)
+            {
+                _recapTimer = 0f;
+                _mode = PlayMode.Action;
+                BeginNextStep();
+            }
+            else if (_mode == PlayMode.Speech)
             {
                 if (_speakingActor != null && _speakingActor.Character != null && _speakingActor.Character.IsTalking)
                 {
@@ -408,8 +440,20 @@ namespace SoccerLife.Theater
                 _set.UpdateActorShadow(a.ShadowIndex, a.Pos, a.Visible, a.Seated, a.Yaw, onSheet);
             }
 
-            if (_mode == PlayMode.Action && !IsAnyActionRunning())
+            if (_mode == PlayMode.Recap)
+            {
+                _recapTimer -= dt;
+                if (_recapTimer <= 0f)
+                {
+                    _recapTimer = 0f;
+                    _mode = PlayMode.Action;
+                    BeginNextStep();
+                }
+            }
+            else if (_mode == PlayMode.Action && !IsAnyActionRunning())
+            {
                 BeginNextStep();
+            }
         }
 
         bool IsAnyActionRunning()
@@ -917,6 +961,27 @@ namespace SoccerLife.Theater
                     result.Add(def);
                 }
 
+                if (cols.Count > 12 && string.IsNullOrEmpty(def.Story))
+                {
+                    string story = cols[12].Trim();
+                    if (!string.IsNullOrEmpty(story)) def.Story = story;
+                }
+                if (cols.Count > 13 && def.Episode == 0)
+                {
+                    if (int.TryParse(cols[13].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ep) && ep > 0)
+                        def.Episode = ep;
+                }
+                if (cols.Count > 14 && string.IsNullOrEmpty(def.MemoryAdd))
+                {
+                    string mem = cols[14].Trim();
+                    if (!string.IsNullOrEmpty(mem)) def.MemoryAdd = mem;
+                }
+                if (cols.Count > 15 && string.IsNullOrEmpty(def.Recap))
+                {
+                    string recap = cols[15].Trim();
+                    if (!string.IsNullOrEmpty(recap)) def.Recap = recap;
+                }
+
                 int.TryParse(cols[6].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int stepNum);
                 def.Steps.Add(new TheaterStepDef
                 {
@@ -936,7 +1001,7 @@ namespace SoccerLife.Theater
 
         static List<string> SplitCsvLine(string line)
         {
-            var cols = new List<string>(12);
+            var cols = new List<string>(16);
             var sb = new StringBuilder();
             bool inQuotes = false;
             for (int i = 0; i < line.Length; i++)
