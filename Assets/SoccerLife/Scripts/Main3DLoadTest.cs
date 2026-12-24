@@ -355,6 +355,7 @@ namespace SoccerLife.Characters
             Main3DHook.ToggleBench10Min = ToggleBench10Min;
             Main3DHook.IsBench10MinRunning = () => _benchRunning;
             Main3DHook.CycleIslandSeason = CycleIslandSeason;
+            Main3DHook.CycleTimeOfDay = CycleTimeOfDay;
             Main3DHook.DrawDebugOverlay = DrawDebugOverlay;
             Main3DHook.BlocksWorldTap = false;
         }
@@ -376,6 +377,7 @@ namespace SoccerLife.Characters
             Main3DHook.ToggleBench10Min = null;
             Main3DHook.IsBench10MinRunning = null;
             Main3DHook.CycleIslandSeason = null;
+            Main3DHook.CycleTimeOfDay = null;
             Main3DHook.DrawDebugOverlay = null;
             Main3DHook.BlocksWorldTap = false;
             Main3DHook.UseMain3D = false;
@@ -497,6 +499,29 @@ namespace SoccerLife.Characters
         const float TrainingTerraceHeight = 7f;  // トレーニング室は一段上
         const float PracticeTerraceHeight = -9f; // 練習場は一段下
         static readonly Color Sea = new Color(0.21f, 0.58f, 0.66f, 1f);
+        // 昼と夕方の光・影・海・街灯の定義（昼は従来の値のまま）
+        static readonly Color DaySunColor = new Color(1f, 0.96f, 0.88f, 1f);
+        const float DaySunIntensity = 1.05f;
+        const float DaySunDown = 1.4f;
+        static readonly Color DayAmbient = new Color(0.50f, 0.56f, 0.66f, 1f);
+        static readonly Color DayShadeColor = new Color(0.66f, 0.72f, 0.90f, 1f);
+        static readonly Color DaySea = Sea;
+
+        static readonly Color EveningSunColor = new Color(1.00f, 0.78f, 0.58f, 1f);
+        const float EveningSunIntensity = 1.05f;
+        const float EveningSunDown = DaySunDown * 0.6f; // 約 6 割の高さにして影を長くする
+        static readonly Color EveningAmbient = new Color(0.52f, 0.46f, 0.60f, 1f);
+        static readonly Color EveningShadeColor = new Color(0.66f, 0.56f, 0.78f, 1f);
+        static readonly Color EveningSea = new Color(0.35f, 0.45f, 0.60f, 1f);
+        static readonly Color EveningLampColor = new Color(1.00f, 0.95f, 0.70f, 1f);
+
+        const float EveningBlendDuration = 0.5f;
+        static readonly string[] TimeOfDayOverrideLabels = { "日付どおり", "昼", "夕方" };
+        int _timeOfDayOverride; // 0=日付どおり, 1=昼, 2=夕方
+        float _eveningBlend;    // 0=昼, 1=夕方
+        float _eveningTarget;   // 0=昼, 1=夕方
+        float _appliedEveningBlend = -1f;
+
         GameObject _island;
         Vector3 _islandBaseScale = Vector3.one;
 
@@ -832,8 +857,7 @@ namespace SoccerLife.Characters
             _light.intensity = 0.85f;
             SaveOriginalRenderSettings();
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            ApplyLighting();
-            _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * 1.4f).normalized);
+            SyncTimeOfDay(true);
 
             PlaceSiteCamera();
             if (!forMainScreen)
@@ -920,8 +944,7 @@ namespace SoccerLife.Characters
             SaveOriginalRenderSettings();
             _mainRenderSuspended = false;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            ApplyLighting();
-            _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * 1.4f).normalized);
+            SyncTimeOfDay(true);
 
             PlaceSiteCamera();
             return true;
@@ -969,7 +992,7 @@ namespace SoccerLife.Characters
             {
                 SaveOriginalRenderSettings();
                 RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-                ApplyLighting();
+                SyncTimeOfDay(true);
             }
         }
 
@@ -1025,6 +1048,7 @@ namespace SoccerLife.Characters
             }
             ApplyFacilityStages(club, false);
             SyncIslandSeason();
+            SyncTimeOfDay(false);
         }
 
         /// <summary>メイン画面モード：4 施設の Lv に合わせて各施設の表示段階だけを切り替える。</summary>
@@ -1095,7 +1119,7 @@ namespace SoccerLife.Characters
             // Android（非 Reversed-Z 深度バッファ）でカメラを引いたときのスタジアムの Z ファイティングを防ぐ
             _cam.nearClipPlane = Mathf.Max(0.3f * _unit, SiteDistance * _unit * 0.2f);
             _cam.farClipPlane = (SiteDistance + 200f * SiteExpand) * _unit;
-            _cam.backgroundColor = _island != null ? Sea : Sky;
+            _cam.backgroundColor = _island != null ? Color.Lerp(DaySea, EveningSea, _eveningBlend) : Sky;
             var rot = Quaternion.LookRotation(dir) * Quaternion.Euler(SiteTilt, 0f, 0f);
             _cam.transform.rotation = rot;
             _cam.transform.position = target + Vector3.up * (0.5f * _unit) - rot * Vector3.forward * (SiteDistance * _unit);
@@ -1207,17 +1231,100 @@ namespace SoccerLife.Characters
         {
             if (_light == null) return;
             bool dio = _renderStyle == 0;
-            _light.intensity = _renderStyle == 2 ? 0.85f : dio ? 1.05f : 1f;
-            _light.color = dio ? new Color(1f, 0.96f, 0.88f) : Color.white;
+            float t = _eveningBlend;
+            _light.intensity = _renderStyle == 2 ? 0.85f : dio ? Mathf.Lerp(DaySunIntensity, EveningSunIntensity, t) : 1f;
+            _light.color = dio ? Color.Lerp(DaySunColor, EveningSunColor, t) : Color.Lerp(Color.white, EveningSunColor, t);
             _light.shadows = dio ? LightShadows.Soft : LightShadows.None;
             _light.shadowStrength = 1f;
             _light.shadowBias = 0.08f;
             _light.shadowNormalBias = 0.5f;
+            if (_site != null)
+            {
+                float sunDown = dio ? Mathf.Lerp(DaySunDown, EveningSunDown, t) : DaySunDown;
+                _light.transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, 35f, 0f) * (_back + Vector3.down * sunDown).normalized);
+            }
             // 画面に写る範囲の奥の建物に足りる上限に抑え、遠距離でのシャドウ解像度低下とアクネを防ぐ
             QualitySettings.shadowDistance = Mathf.Min((SiteDistance + 75f * SiteExpand) * _unit, 265f * _unit);
             QualitySettings.shadowCascades = 1;
             QualitySettings.shadowResolution = ShadowResolution.Medium;
-            RenderSettings.ambientLight = dio ? new Color(0.50f, 0.56f, 0.66f, 1f) : new Color(0.42f, 0.44f, 0.50f, 1f);
+            RenderSettings.ambientLight = dio ? Color.Lerp(DayAmbient, EveningAmbient, t) : new Color(0.42f, 0.44f, 0.50f, 1f);
+            if (_cam != null && _site != null)
+                _cam.backgroundColor = _island != null ? Color.Lerp(DaySea, EveningSea, t) : Sky;
+            if (dio) ApplyTimeOfDayToMaterials();
+        }
+
+        bool ResolveEveningTarget()
+        {
+            if (Debug.isDebugBuild && _timeOfDayOverride == 1) return false;
+            if (Debug.isDebugBuild && _timeOfDayOverride == 2) return true;
+            if (!_mainMode) return false;
+            if (_cachedRunner == null) _cachedRunner = FindAnyObjectByType<GameRunner>();
+            if (_cachedRunner != null && _cachedRunner.Session != null)
+                return _cachedRunner.Session.PlayerFixtureOnCurrentDate() != null;
+            return false;
+        }
+
+        void ApplyTimeOfDayToMaterials(bool force = false)
+        {
+            float t = _eveningBlend;
+            if (!force && Mathf.Abs(t - _appliedEveningBlend) < 0.0001f) return;
+            _appliedEveningBlend = t;
+            Color shade = Color.Lerp(DayShadeColor, EveningShadeColor, t);
+            foreach (var kv in _dioMats)
+            {
+                if (kv.Key == null || kv.Value == null) continue;
+                ApplyTimeOfDayToDioMaterial(kv.Key, kv.Value, t, shade);
+            }
+        }
+
+        static void ApplyTimeOfDayToDioMaterial(Material orig, Material dioMat, float t, Color shade)
+        {
+            if (BaseMaterialName(orig.name) == "isl_lamp")
+            {
+                dioMat.color = Color.Lerp(SourceColor(orig), EveningLampColor, t);
+                dioMat.SetColor("_ShadeColor", Color.Lerp(shade, EveningLampColor, t));
+            }
+            else
+            {
+                dioMat.SetColor("_ShadeColor", shade);
+            }
+        }
+
+        void SyncTimeOfDay(bool instant)
+        {
+            float target = ResolveEveningTarget() ? 1f : 0f;
+            _eveningTarget = target;
+            if (instant)
+            {
+                _eveningBlend = target;
+                _appliedEveningBlend = -1f;
+                ApplyLighting();
+            }
+        }
+
+        void UpdateTimeOfDayTransition()
+        {
+            if (!_mainMode || _site == null || _mainRenderSuspended) return;
+            if (Mathf.Abs(_eveningBlend - _eveningTarget) <= 0.0001f)
+            {
+                if (_eveningBlend != _eveningTarget)
+                {
+                    _eveningBlend = _eveningTarget;
+                    ApplyLighting();
+                }
+                return;
+            }
+            float step = EveningBlendDuration <= 0f ? 1f : UnityEngine.Time.unscaledDeltaTime / EveningBlendDuration;
+            _eveningBlend = Mathf.MoveTowards(_eveningBlend, _eveningTarget, step);
+            ApplyLighting();
+        }
+
+        string CycleTimeOfDay()
+        {
+            if (!Debug.isDebugBuild) return "";
+            _timeOfDayOverride = (_timeOfDayOverride + 1) % TimeOfDayOverrideLabels.Length;
+            SyncTimeOfDay(true);
+            return TimeOfDayOverrideLabels[_timeOfDayOverride];
         }
 
         static Color SourceColor(Material m)
@@ -1261,6 +1368,7 @@ namespace SoccerLife.Characters
                                 d.mainTextureOffset = m.mainTextureOffset;
                             }
                             d.color = SourceColor(m);
+                            ApplyTimeOfDayToDioMaterial(m, d, _eveningBlend, Color.Lerp(DayShadeColor, EveningShadeColor, _eveningBlend));
                             _dioMats[m] = d;
                         }
                         dm[i] = d;
@@ -3787,6 +3895,7 @@ namespace SoccerLife.Characters
             if (shouldRender)
             {
                 if (_mainMode && _mainRenderSuspended) ResumeMain3DRender();
+                UpdateTimeOfDayTransition();
                 EnsureTexture();
                 _cam.Render();
             }
