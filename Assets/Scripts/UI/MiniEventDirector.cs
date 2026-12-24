@@ -239,7 +239,7 @@ namespace SoccerClub.UI
             }
 
             // フルオートでは、関係イベントのアイコンをタップしたものとして始める。
-            if (AutoPlayPending && canShow && !Active && !_gathering)
+            if (AutoPlayPending && !SuppressNewEvents && canShow && !Active && !_gathering)
             {
                 if (ExtraPracticeWaiting(session)) PlayExtraPractice(session, crowd);
                 else if (DailyTalkWaiting(session)) PlayDailyTalk(session, crowd);
@@ -311,7 +311,7 @@ namespace SoccerClub.UI
             }
 
             // 操作中や、待ち時間の途中でも、友達イベントの組が画面にいれば割り込ませる。
-            if (canShow && (_operating || _idle < IdleSeconds))
+            if (!SuppressNewEvents && canShow && (_operating || _idle < IdleSeconds))
             {
                 _friendCheck -= deltaTime;
                 if (_friendCheck <= 0f)
@@ -329,7 +329,7 @@ namespace SoccerClub.UI
                 }
             }
 
-            if (_operating) return;
+            if (_operating || SuppressNewEvents) return;
             _idle += deltaTime;
             if (_idle < IdleSeconds) return;
             if (_retry > 0f)
@@ -354,7 +354,7 @@ namespace SoccerClub.UI
         void QueueNext(GameSession session, IMainCrowd crowd)
         {
             // 操作中は普通の話を控えに並べない。
-            if (_operating || _next.Armed || _nextAttempted || !_play.Armed) return;
+            if (_operating || SuppressNewEvents || _next.Armed || _nextAttempted || !_play.Armed) return;
             _nextAttempted = true;
             TryFill(session, crowd, _next);
         }
@@ -375,9 +375,9 @@ namespace SoccerClub.UI
                 CopyCue(_next, _play);
                 _next.Clear();
             }
-            else if (_operating)
+            else if (_operating || SuppressNewEvents)
             {
-                // 割り込んだ友達イベントが終わった。操作中なので次の話は始めない。
+                // 割り込んだ友達イベントが終わった。操作中または抑止中なので次の話は始めない。
                 _retry = 0f;
                 return;
             }
@@ -702,6 +702,11 @@ namespace SoccerClub.UI
         public bool AutoPlayPending { get; set; }
 
         /// <summary>
+        /// 試合の日など、関係イベント・居残り練習・日常の会話を新しく始めたくないとき true。
+        /// </summary>
+        public bool SuppressNewEvents { get; set; }
+
+        /// <summary>
         /// 頭上に吹き出しアイコンを出しているキャラ（GameRunner が渡す）。版 1.62 から、ふつうの会話には選ばない
         /// （会話の吹き出しでアイコンが隠れ、提案が消えたように見えていたため）。
         /// </summary>
@@ -710,7 +715,7 @@ namespace SoccerClub.UI
         /// <summary>関係イベントのアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
         public bool PlayPendingRelation(GameSession session, IMainCrowd crowd)
         {
-            if (session == null || crowd == null) return false;
+            if (SuppressNewEvents || session == null || crowd == null) return false;
             var pending = session.PendingRelation;
             if (pending == null) return false;
             if (Active && _talkFriend) return false;
@@ -755,13 +760,13 @@ namespace SoccerClub.UI
         /// </summary>
         public bool ExtraPracticeOffered(GameSession session)
         {
-            return session != null && ExtraPracticeWaiting(session);
+            return !SuppressNewEvents && session != null && ExtraPracticeWaiting(session);
         }
 
         /// <summary>居残り練習のアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
         public bool PlayExtraPractice(GameSession session, IMainCrowd crowd)
         {
-            if (session == null || crowd == null || !ExtraPracticeWaiting(session)) return false;
+            if (SuppressNewEvents || session == null || crowd == null || !ExtraPracticeWaiting(session)) return false;
             if (Active && _talkFriend) return false;
             ReleaseCues(crowd);
             End();
@@ -840,13 +845,13 @@ namespace SoccerClub.UI
         /// </summary>
         public bool DailyTalkOffered(GameSession session)
         {
-            return session != null && DailyTalkWaiting(session);
+            return !SuppressNewEvents && session != null && DailyTalkWaiting(session);
         }
 
         /// <summary>日常イベントのアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
         public bool PlayDailyTalk(GameSession session, IMainCrowd crowd)
         {
-            if (session == null || crowd == null || !DailyTalkWaiting(session)) return false;
+            if (SuppressNewEvents || session == null || crowd == null || !DailyTalkWaiting(session)) return false;
             if (Active && _talkFriend) return false;
             ReleaseCues(crowd);
             End();

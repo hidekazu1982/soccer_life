@@ -278,6 +278,9 @@ namespace SoccerLife.Characters
             public float MaxStateSeconds;
             public float ExitElapsed;
             public string ExitReason;
+            public bool ExitToStadium;
+            public bool ExitReachedEdge;
+            public float ExitSpreadX;
         }
 
         bool _mainMode;
@@ -495,6 +498,10 @@ namespace SoccerLife.Characters
         static readonly float[] WalkBottomY = { -9f, -9f, -53f, -53f };
         const float WalkMinY = -53f, WalkMaxY = 42f;
         const float DoorSpread = 8f;             // クラブハウスの扉の前で、横に広がって出入りする幅（片側）
+        const float StadiumDoorIslandX = 50f;    // スタジアム正面入口の島座標 X
+        const float StadiumDoorIslandY = 24f;    // スタジアム正面入口の島座標 Y
+        const float StadiumDoorSpreadMinX = 47f; // スタジアム入口前の奥ふちで横に散らす範囲（島座標）
+        const float StadiumDoorSpreadMaxX = 53f;
         const float IslandWidth = 310.232f;      // site_island.fbx の横幅（build_island.py が出す値）
         const float TrainingTerraceHeight = 7f;  // トレーニング室は一段上
         const float PracticeTerraceHeight = -9f; // 練習場は一段下
@@ -2915,6 +2922,18 @@ namespace SoccerLife.Characters
             return isSquad ? RoadLeftEntranceBlender() : ClubhouseEntranceBlender();
         }
 
+        Vector2 StadiumEntranceBlender()
+        {
+            return new Vector2(WalkX(StadiumDoorIslandX), WalkY(StadiumDoorIslandY));
+        }
+
+        /// <summary>帰り始めたときに決めた行き先（ホーム試合前の選手はスタジアム正面、その他は通常の入口）を返す。</summary>
+        Vector2 ExitGateBlenderFor(MainActor actor)
+        {
+            if (actor != null && actor.Squad && actor.ExitToStadium) return StadiumEntranceBlender();
+            return EntranceBlenderFor(actor != null && actor.Squad);
+        }
+
         /// <summary>入口から敷地内の目標へ（建物を避けて道経由で）進むための次の経由点。</summary>
         Vector3 NextEnterWaypoint(MainActor actor, Vector3 pos, Vector3 finalTarget)
         {
@@ -2932,7 +2951,21 @@ namespace SoccerLife.Characters
         /// <summary>敷地内から入口へ（建物を避けて道経由で）帰るための次の経由点。</summary>
         Vector3 NextExitWaypoint(MainActor actor, Vector3 pos)
         {
-            var gate = EntranceBlenderFor(actor.Squad);
+            var gate = ExitGateBlenderFor(actor);
+            if (actor.Squad && actor.ExitToStadium)
+            {
+                // まず歩ける所の奥のふち（WalkTop）の x 47〜53（人ごとに散らした位置）へ行き、そこからスタジアム入口へ入る
+                if (!actor.ExitReachedEdge)
+                {
+                    var cur = PosToBlender(pos);
+                    float edgeX = WalkX(actor.ExitSpreadX);
+                    float edgeY = WalkTop(edgeX);
+                    if (Mathf.Abs(cur.x - edgeX) > 1.2f || cur.y < edgeY - 1.0f)
+                        return SitePoint(edgeX, edgeY);
+                    actor.ExitReachedEdge = true;
+                }
+                return SitePoint(gate.x, gate.y);
+            }
             if (!actor.Squad)
             {
                 // 扉の前の広いふち（幅 16）のどこかまで行ってから、扉へ向かう
@@ -2948,6 +2981,11 @@ namespace SoccerLife.Characters
         float ExitPathDistance(bool isSquad, Vector3 startPos)
         {
             return WalkDistanceLimit(PosToBlender(startPos), EntranceBlenderFor(isSquad));
+        }
+
+        float ExitPathDistance(MainActor actor, Vector3 startPos)
+        {
+            return WalkDistanceLimit(PosToBlender(startPos), ExitGateBlenderFor(actor));
         }
 
         /// <summary>歩く道のりの見積もり（時間切れの判定用）。曲がり道でも足りるよう、横と奥行きの和にする。</summary>
@@ -3007,10 +3045,16 @@ namespace SoccerLife.Characters
             return null;
         }
 
-        /// <summary>扉の奥へ向かう単位ベクトル（クラブハウス＝建物の奥、道の左端＝敷地の外）。</summary>
+        /// <summary>扉の奥へ向かう単位ベクトル（クラブハウス・スタジアム＝建物の奥、道の左端＝敷地の外）。</summary>
         Vector3 DoorInwardDir(bool isSquad)
         {
             return isSquad ? -Vector3.Cross(Vector3.up, _back).normalized : _back.normalized;
+        }
+
+        Vector3 ExitDoorInwardDir(MainActor actor)
+        {
+            if (actor != null && actor.Squad && actor.ExitToStadium) return _back.normalized;
+            return DoorInwardDir(actor != null && actor.Squad);
         }
 
         bool IsWorldOnScreen(Vector3 worldPos)
@@ -3159,20 +3203,25 @@ namespace SoccerLife.Characters
             actor.YieldTimer = 0f;
             actor.StuckTimer = 0f;
             actor.GhostTimer = 0f;
-            float pathDist = ExitPathDistance(actor.Squad, actor.Go.transform.position);
+            // 帰り始めた瞬間にその人の行き先（橋かスタジアム）を決めて覚え、途中で変えない
+            actor.ExitToStadium = actor.Squad && Main3DHook.SquadExitToStadium;
+            actor.ExitReachedEdge = false;
+            float spreadFrac = (StableHash(actor.Id) % 1000u) / 999f;
+            actor.ExitSpreadX = Mathf.Lerp(StadiumDoorSpreadMinX, StadiumDoorSpreadMaxX, spreadFrac);
+            float pathDist = ExitPathDistance(actor, actor.Go.transform.position);
             actor.State = ActorState.Exiting;
             actor.StateTimer = 0f;
             actor.MaxStateSeconds = CalcTransitMaxSeconds(pathDist, transitSpeed);
-            actor.ExitReason = reason;
-            RecordCrowdEvent("exit", actor.Id, actor.Name, actor.Squad, reason, actor.Go.transform.position,
+            actor.ExitReason = actor.ExitToStadium ? (reason + "(スタジアム)") : reason;
+            RecordCrowdEvent("exit", actor.Id, actor.Name, actor.Squad, actor.ExitReason, actor.Go.transform.position,
                 pathDist / Mathf.Max(0.001f, _unit), 0f, actor.MaxStateSeconds);
         }
 
         void BeginMainActorExitDoor(MainActor actor)
         {
-            var gate = EntranceBlenderFor(actor.Squad);
+            var gate = ExitGateBlenderFor(actor);
             var gateWorld = SitePoint(gate.x, gate.y);
-            Vector3 inward = DoorInwardDir(actor.Squad);
+            Vector3 inward = ExitDoorInwardDir(actor);
             actor.ExitElapsed = actor.StateTimer;
             actor.State = ActorState.ExitingDoor;
             actor.StateTimer = 0f;
@@ -3644,7 +3693,7 @@ namespace SoccerLife.Characters
                     a.Go.transform.position = Vector3.Lerp(a.AnimStartPos, a.AnimEndPos, t);
                     a.AnimScale = Mathf.Lerp(1f, DoorMinScale, t);
                     ApplyActorScale(a);
-                    Vector3 inward = DoorInwardDir(a.Squad);
+                    Vector3 inward = ExitDoorInwardDir(a);
                     if (inward.sqrMagnitude > 1e-6f)
                         a.Go.transform.rotation = Quaternion.RotateTowards(a.Go.transform.rotation, Quaternion.LookRotation(inward, Vector3.up), AvoidTurnSpeed * dt);
                     if (t >= 1f)
@@ -3656,11 +3705,11 @@ namespace SoccerLife.Characters
                     continue;
                 }
 
-                var gate = EntranceBlenderFor(a.Squad);
+                var gate = ExitGateBlenderFor(a);
                 var gateWorld = SitePoint(gate.x, gate.y);
                 var wp = NextExitWaypoint(a, a.Go.transform.position);
-                // 扉へ入る最後の数歩だけ、歩ける所の外へ出る
-                bool toDoor = !a.Squad && (wp - gateWorld).sqrMagnitude < 0.01f * _unit * _unit;
+                // 扉（クラブハウスまたはスタジアム正面）へ入る最後の数歩だけ、歩ける所の外へ出る
+                bool toDoor = (!a.Squad || a.ExitToStadium) && (wp - gateWorld).sqrMagnitude < 0.01f * _unit * _unit;
                 MoveMainActorToward(a, wp, exitStep, dt, !toDoor && InWalkArea(PosToBlender(a.Go.transform.position), 0.6f));
                 Vector3 toGate = gateWorld - a.Go.transform.position; toGate.y = 0f;
                 float maxExit = a.MaxStateSeconds > 0f ? a.MaxStateSeconds : MainExitMaxLimitSeconds;

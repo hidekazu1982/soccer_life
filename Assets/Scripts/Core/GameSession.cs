@@ -547,7 +547,7 @@ namespace SoccerClub.Core
         }
 
         /// <summary>練習しない選手と、日曜に休むスタッフ・フロント。</summary>
-        public void CopyGroundAbsentees(Club club, HashSet<string> dest)
+        public void CopyGroundAbsentees(Club club, HashSet<string> dest, bool showMatchDaySquad = false)
         {
             if (dest == null) return;
             dest.Clear();
@@ -558,7 +558,10 @@ namespace SoccerClub.Core
             {
                 var player = squad[i];
                 if (player == null || string.IsNullOrEmpty(player.Id)) continue;
-                if (!trains || player.Condition <= Player.ForcedRestCondition || RestsAfterMatch(player))
+                bool absent = showMatchDaySquad
+                    ? player.Condition <= Player.ForcedRestCondition
+                    : (!trains || player.Condition <= Player.ForcedRestCondition || RestsAfterMatch(player));
+                if (absent)
                     dest.Add(player.Id);
             }
 

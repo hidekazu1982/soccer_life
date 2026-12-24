@@ -102,5 +102,8 @@ namespace SoccerClub.UI
 
         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
         public static bool BlocksWorldTap;
+
+        /// <summary>ホームの試合前に選手が帰り始めるとき true（3D 側でスタジアム正面入口へ向かわせる）。</summary>
+        public static bool SquadExitToStadium;
     }
 }

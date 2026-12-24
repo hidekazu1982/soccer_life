@@ -347,6 +347,7 @@ namespace SoccerClub.Core
             Session.StateChanged += OnSessionChanged;
             _playerFixtureCached = false;
             _matchDayWait = -1f;
+            Main3DHook.SquadExitToStadium = false;
             _squadDepartureDate = DateTime.MinValue;
             _crowd = CreateMainCrowd();
             _crowd.Load();
@@ -400,6 +401,7 @@ namespace SoccerClub.Core
             _choosingNewClub = false;
             _crowd = null;
             Main3DHook.UseMain3D = false;
+            Main3DHook.SquadExitToStadium = false;
             Main3DHook.CloseMain3D?.Invoke();
             _squadDepartureDate = DateTime.MinValue;
             _dayElapsed = -1f;
@@ -429,6 +431,7 @@ namespace SoccerClub.Core
             }
 
             Main3DHook.UseMain3D = false;
+            Main3DHook.SquadExitToStadium = false;
             Main3DHook.CloseMain3D?.Invoke();
             return new GroundCrowd();
         }
@@ -458,7 +461,13 @@ namespace SoccerClub.Core
                 hideNonSquad = matchYesterday;
             }
 
-            Session.CopyGroundAbsentees(Session.PlayerClub, _groundAbsentees);
+            var todayFixture = PlayerFixtureToday();
+            bool preMatch = todayFixture != null && todayFixture.Result == null;
+            bool matchHalfPassed = _matchDayWait >= 0f && _matchDayWait >= PaceSeconds() * 0.5f;
+            bool showMatchDaySquad = preMatch && !matchHalfPassed;
+            Main3DHook.SquadExitToStadium = preMatch && matchHalfPassed && todayFixture.Home == Session.PlayerClub;
+
+            Session.CopyGroundAbsentees(Session.PlayerClub, _groundAbsentees, showMatchDaySquad);
             // 恋人・夫婦の組は1秒ごとに取り直す（関係イベントや移籍で変わる）。
             _companionRefresh -= deltaTime;
             if (_companionRefresh <= 0f)
@@ -3175,6 +3184,8 @@ namespace SoccerClub.Core
             && Session.CurrentStory == null
             && !Session.GameOver;
 
+        readonly HashSet<string> _pickupReserved = new HashSet<string>();
+
         void TickPickups(float deltaTime, bool castShown)
         {
             if (!_pickupHooked)
@@ -3184,7 +3195,22 @@ namespace SoccerClub.Core
                 _pickups.Spawned += NotePickupForFocus;
             }
 
-            _pickups.Tick(deltaTime, castShown && PickupsVisible, _fullAuto, Session, _crowd, _bubbleHolders);
+            var reserved = _bubbleHolders;
+            if (PlayerFixtureToday() != null && Session != null && Session.PlayerClub != null && Session.PlayerClub.Squad != null)
+            {
+                // 試合の日は選手に拾えるアイコンを新しく出さない（スタッフ・フロントは従来どおり）。
+                _pickupReserved.Clear();
+                foreach (var id in _bubbleHolders) _pickupReserved.Add(id);
+                var squad = Session.PlayerClub.Squad;
+                for (int i = 0; i < squad.Count; i++)
+                {
+                    var p = squad[i];
+                    if (p != null && !string.IsNullOrEmpty(p.Id)) _pickupReserved.Add(p.Id);
+                }
+                reserved = _pickupReserved;
+            }
+
+            _pickups.Tick(deltaTime, castShown && PickupsVisible, _fullAuto, Session, _crowd, reserved);
         }
 
         void DrawPickups()
@@ -3273,8 +3299,9 @@ namespace SoccerClub.Core
                 }
             }
 
+            bool isMatchDay = PlayerFixtureToday() != null;
             var relation = Session.PendingRelation;
-            if (!opened && castShown && relation != null)
+            if (!opened && castShown && !isMatchDay && relation != null)
             {
                 // 版 1.62 から、相手（B）が画面にいなくても話しかけるほうの頭上にアイコンを出し続ける（期限まで消さない）。
                 if (DrawHeadBubble(relation.A, RelationBubbleKind(relation.Next), now, index++))
@@ -3287,7 +3314,7 @@ namespace SoccerClub.Core
 
             // 居残り練習。その日のうちだけ出す。タップしなくても能力と親密度は日の締めで伸びる。
             var practice = Session.TodayExtraPractice;
-            if (!opened && castShown && practice != null && _miniEvents.ExtraPracticeOffered(Session))
+            if (!opened && castShown && !isMatchDay && practice != null && _miniEvents.ExtraPracticeOffered(Session))
             {
                 if (DrawHeadBubble(practice.PlayerIdA, HeadBubbleKind.ExtraPractice, now, index++))
                 {
@@ -3299,7 +3326,7 @@ namespace SoccerClub.Core
 
             // 版 1.89：日常の親密度イベント。その日のうちだけ出す。タップしなくても親密度は日の締めで上がる。
             var daily = Session.TodayDailyTalk;
-            if (!opened && castShown && daily != null && _miniEvents.DailyTalkOffered(Session))
+            if (!opened && castShown && !isMatchDay && daily != null && _miniEvents.DailyTalkOffered(Session))
             {
                 if (DrawHeadBubble(daily.PlayerIdA, HeadBubbleKind.DailyTalk, now, index++))
                 {
@@ -3624,6 +3651,7 @@ namespace SoccerClub.Core
             // 友達イベントは、メイン画面が見えているときだけ（操作中でも）割り込ませる。
             bool canShow = !CoveringScreen && !_dialogs.IsOpen;
             _miniEvents.AutoPlayPending = _fullAuto;
+            _miniEvents.SuppressNewEvents = PlayerFixtureToday() != null;
             _miniEvents.Reserved = _bubbleHolders;
             _miniEvents.Tick(Session, _crowd, castPresent, deltaTime, canShow);
             TickPickups(deltaTime, castPresent && canShow);
@@ -4042,6 +4070,7 @@ namespace SoccerClub.Core
         void AdvanceOneDay()
         {
             _matchDayWait = -1f;
+            Main3DHook.SquadExitToStadium = false;
             var fixtures = Session.AdvanceDay();
             var club = Session.PlayerClub;
             if (fixtures.Count == 0)
