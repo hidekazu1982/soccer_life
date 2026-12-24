@@ -76,13 +76,7 @@ namespace SoccerClub.Core
         const float DayGaugeHeight = 87f * DayChromeScale;
         const float DayGaugeFillOrigin = 51f * DayChromeScale;
         const float DayGaugeFillSpan = 498f * DayChromeScale;
-        // day_off。Figma main2 上の 572,0 / 776×574。文字は看板画像とは別レイヤー。
-        const float DayOffX = 572f;
-        const float DayOffWidth = 776f;
-        const float DayOffHeight = 574f;
-        const float DayOffSlideSeconds = 0.6f;
-        static readonly Rect DayOffTitleRect = new Rect(832f, 269f, 256f, 155f);
-        static readonly Rect DayOffSubtitleRect = new Rect(821f, 424f, 278f, 77f);
+        static readonly Rect SeasonNoticeRect = new Rect(360f, 136f, 1200f, 52f);
         static readonly Rect DayButtonDesign = new Rect(ReferenceWidth - 36f - DayButtonWidth, ReferenceHeight - 20f - DayButtonHeight, DayButtonWidth, DayButtonHeight);
         static Rect DayButtonRect => PinBottom(DayButtonDesign);
         // main2 の日送り。1557,865 / 1557,918 / 1422,988。試合画面とリザルトは DayButtonRect のまま。
@@ -214,8 +208,6 @@ namespace SoccerClub.Core
         GUIStyle _dayButtonStyle;
         GUIStyle _gameDayTitleStyle;
         GUIStyle _gameDaySubtitleStyle;
-        GUIStyle _dayOffTitleStyle;
-        GUIStyle _dayOffSubtitleStyle;
         GUIStyle _volumeLabelStyle;
         Texture2D _infoFrame;
         Texture2D _circleTex;
@@ -231,8 +223,6 @@ namespace SoccerClub.Core
         Texture2D _dayGaugeFrame;
         Texture2D _dayGaugeTrack;
         Texture2D _dayGaugeFill;
-        Texture2D _dayOff;
-        float _dayOffShown;
         float _viewZoom = 1f;
         Vector2 _viewOrigin;
         readonly MiniEventDirector _miniEvents = new MiniEventDirector();
@@ -274,7 +264,6 @@ namespace SoccerClub.Core
                 _dayGaugeFrame = Resources.Load<Texture2D>("MainScreen/gage_frame_nextday");
                 _dayGaugeTrack = Resources.Load<Texture2D>("MainScreen/gage_framebg_nextday");
                 _dayGaugeFill = Resources.Load<Texture2D>("MainScreen/gage_bar_nextday");
-                _dayOff = Resources.Load<Texture2D>("MainScreen/day_off");
                 if (GameSaveStore.TryRead(out var restored))
                 {
                     AttachSession(restored);
@@ -494,14 +483,6 @@ namespace SoccerClub.Core
             _bgm.Tick(match, UnityEngine.Time.deltaTime);
         }
 
-        void UpdateDayOff()
-        {
-            bool off = Session != null && Session.ShowsHolidayBoard(Session.Time.CurrentDate);
-            float target = off ? 1f : 0f;
-            float step = DayOffSlideSeconds <= 0f ? 1f : UnityEngine.Time.deltaTime / DayOffSlideSeconds;
-            _dayOffShown = Mathf.MoveTowards(_dayOffShown, target, step);
-        }
-
         void Update()
         {
             UpdateBgm();
@@ -509,7 +490,6 @@ namespace SoccerClub.Core
             if (UpdateTitle()) return;
             // 版 2.10：はじめからのクラブ選択中は、裏の（前のセーブの）メイン画面を止めておく。
             if (_choosingNewClub) return;
-            UpdateDayOff();
             UpdateViewCamera(UnityEngine.Time.deltaTime);
             // support_event を開いている間は、日送り（オートも含む）と成長を止めて待つ。
             if (_supportOpen)
@@ -1172,7 +1152,6 @@ namespace SoccerClub.Core
                 if (!_dialogs.IsOpen && (_crowd == null || _crowd.SelectedId == null))
                     _growthLog.Draw(GrowthLogOrigin, _font);
                 DrawEmblem(club);
-                DrawDayOff();
                 if (!hideCast)
                     DrawCharacterMessage(club);
                 DrawSupportCallout();
@@ -1587,9 +1566,21 @@ namespace SoccerClub.Core
         void DrawInfoPlates(Club club)
         {
             DrawDatePlate();
+            DrawHolidayTagIfNeeded();
             DrawRatingPlate(club);
             DrawFundsPlate(club);
             DrawSalaryPlate(club);
+        }
+
+        void DrawHolidayTagIfNeeded()
+        {
+            if (Session == null || !Session.ShowsHolidayBoard(Session.Time.CurrentDate)) return;
+            if (_dialogs.IsOpen || (_crowd != null && _crowd.SelectedId != null)) return;
+            var tagRect = HolidayTagRect(DatePlateRect);
+            if (!string.IsNullOrEmpty(Session.SeasonNotice) && tagRect.Overlaps(SeasonNoticeRect)) return;
+            var growthOrigin = GrowthLogOrigin;
+            if (tagRect.Overlaps(new Rect(growthOrigin.x, growthOrigin.y, 405f, 368f))) return;
+            DrawHolidayTag(tagRect);
         }
 
         void DrawDatePlate()
@@ -1652,7 +1643,7 @@ namespace SoccerClub.Core
         void DrawSeasonNotice()
         {
             if (Session == null || string.IsNullOrEmpty(Session.SeasonNotice) || _noticeStyle == null) return;
-            var rect = new Rect(360f, 136f, 1200f, 52f);
+            var rect = SeasonNoticeRect;
             GUI.color = new Color(0.05f, 0.16f, 0.10f, 0.94f);
             GUI.DrawTexture(rect, Texture2D.whiteTexture);
             GUI.color = Color.white;
@@ -1750,24 +1741,6 @@ namespace SoccerClub.Core
             if (_dayGaugeFrame != null)
                 GUI.DrawTexture(rect, _dayGaugeFrame, ScaleMode.StretchToFill, true);
             GUI.color = Color.white;
-        }
-
-        void DrawDayOff()
-        {
-            if (_dayOff == null || _dayOffShown <= 0.001f) return;
-            float offset = Mathf.Lerp(-DayOffHeight, 0f, Mathf.SmoothStep(0f, 1f, _dayOffShown));
-            GUI.BeginGroup(new Rect(0f, 0f, ReferenceWidth, ReferenceHeight));
-            GUI.DrawTexture(new Rect(DayOffX, offset, DayOffWidth, DayOffHeight), _dayOff, ScaleMode.StretchToFill, true);
-            if (_dayOffTitleStyle != null)
-                GUI.Label(MoveY(DayOffTitleRect, offset), "休日", _dayOffTitleStyle);
-            if (_dayOffSubtitleStyle != null)
-                GUI.Label(MoveY(DayOffSubtitleRect, offset), "DAY OFF", _dayOffSubtitleStyle);
-            GUI.EndGroup();
-        }
-
-        static Rect MoveY(Rect rect, float offset)
-        {
-            return new Rect(rect.x, rect.y + offset, rect.width, rect.height);
         }
 
         static bool HitsInfoPlate(Vector2 mouse)
@@ -4154,29 +4127,6 @@ namespace SoccerClub.Core
                 wordWrap = false,
                 normal = { textColor = GameDayTextColor }
             };
-            var dayOffPad = new RectOffset(0, 0, 0, 0);
-            _dayOffTitleStyle = new GUIStyle(GUIStyle.none)
-            {
-                fontSize = 128,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter,
-                padding = dayOffPad,
-                margin = dayOffPad,
-                clipping = TextClipping.Overflow,
-                wordWrap = false,
-                normal = { textColor = Color.black }
-            };
-            _dayOffSubtitleStyle = new GUIStyle(GUIStyle.none)
-            {
-                fontSize = 64,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter,
-                padding = dayOffPad,
-                margin = dayOffPad,
-                clipping = TextClipping.Overflow,
-                wordWrap = false,
-                normal = { textColor = Color.black }
-            };
             _volumeLabelStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 22,
@@ -4200,8 +4150,6 @@ namespace SoccerClub.Core
                 _dayButtonStyle.font = _font;
                 _gameDayTitleStyle.font = _font;
                 _gameDaySubtitleStyle.font = _font;
-                _dayOffTitleStyle.font = _font;
-                _dayOffSubtitleStyle.font = _font;
                 _volumeLabelStyle.font = _font;
             }
         }

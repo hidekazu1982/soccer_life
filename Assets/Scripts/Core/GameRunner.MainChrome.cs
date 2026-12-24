@@ -27,9 +27,16 @@ namespace SoccerClub.Core
         static readonly Color ChromeYellow = new Color(0.961f, 0.773f, 0.259f, 1f);
         static readonly Color ChromeShadow = new Color(0.18f, 0.11f, 0.04f, 0.35f);
         static readonly Color ChromeLabel = new Color(1f, 0.973f, 0.906f, 1f);
+        static readonly Color HolidayTagFill = new Color(0.88f, 0.36f, 0.33f, 1f);
+        const float HolidayTagWidth = 104f;
+        const float HolidayTagHeight = 34f;
+        const float HolidayTagGap = 8f;
+        const float HolidayTagRadius = 17f;
+        const float HolidayTagBorder = 3f;
 
         GUIStyle _cardLabelStyle;
         GUIStyle _cardValueStyle;
+        GUIStyle _holidayTagStyle;
         GUIStyle _pillTitleStyle;
         GUIStyle _pillSubStyle;
         GUIStyle _chromeHit;
@@ -60,6 +67,7 @@ namespace SoccerClub.Core
                 normal = { textColor = ChromeLabel }
             };
             _cardValueStyle = new GUIStyle(_cardLabelStyle) { fontSize = 30, normal = { textColor = ChromeDark } };
+            _holidayTagStyle = new GUIStyle(_cardLabelStyle) { fontSize = 21, normal = { textColor = ChromeLabel } };
             _pillTitleStyle = new GUIStyle(_cardLabelStyle) { fontSize = 34, normal = { textColor = ChromeDark } };
             _pillSubStyle = new GUIStyle(_cardLabelStyle) { fontSize = 20, normal = { textColor = ChromeBrown } };
             _chromeHit = new GUIStyle(GUIStyle.none);
@@ -76,6 +84,20 @@ namespace SoccerClub.Core
             GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, ChromeDark, 4f, CardRadius);
             FitChromeLabel(new Rect(rect.x + 12f, rect.y + 2f, rect.width - 24f, CardBand - 2f), label, _cardLabelStyle, 22);
             FitChromeLabel(new Rect(rect.x + 12f, rect.y + CardBand, rect.width - 24f, rect.height - CardBand - 6f), value, _cardValueStyle, 30);
+        }
+
+        static Rect HolidayTagRect(Rect dateRect)
+        {
+            return new Rect(dateRect.center.x - HolidayTagWidth * 0.5f, dateRect.yMax + HolidayTagGap, HolidayTagWidth, HolidayTagHeight);
+        }
+
+        /// <summary>休日の日に日付カードの真下中央へ出す小さな赤い「休日」印（タップは反応させない）。</summary>
+        void DrawHolidayTag(Rect rect)
+        {
+            EnsureChromeStyles();
+            ChromeRound(rect, HolidayTagFill, HolidayTagRadius);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, ChromeDark, HolidayTagBorder, HolidayTagRadius);
+            GUI.Label(rect, "休日", _holidayTagStyle);
         }
 
         /// <summary>
