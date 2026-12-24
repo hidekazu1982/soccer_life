@@ -25,6 +25,9 @@ namespace SoccerLife.Theater
         const string SetsCsvPath = "Theater/TheaterSets";
         const string ResourcePrefix = "Theater/";
 
+        const float GroundWidth = 22f;
+        const float GroundDepth = 16f;
+
         // Blender 試作の太陽と同じ向き
         static readonly Vector3 SunTravelDir = new Vector3(-0.627f, -0.643f, -0.439f).normalized;
         static readonly Color GrassColor = new Color(163f / 255f, 200f / 255f, 120f / 255f, 1f);
@@ -42,6 +45,10 @@ namespace SoccerLife.Theater
             public string FullName;
             public Vector3 Position;
             public float Yaw;
+            // ベンチやイスの席：座る前と立った後に足を置く、席の手前の場所（seat_front の行があるときだけ）
+            public bool HasFront;
+            public Vector3 Front;
+            public float FrontYaw;
         }
 
         struct BackgroundDef
@@ -64,6 +71,9 @@ namespace SoccerLife.Theater
         readonly List<PropDef> _props = new List<PropDef>();
         readonly Dictionary<string, SpotDef> _spots = new Dictionary<string, SpotDef>();
         readonly Dictionary<string, List<SeatDef>> _seatGroups = new Dictionary<string, List<SeatDef>>();
+        string _groundAsset = "";
+        float _groundTile = 4f;
+        bool _indoor;
         readonly Dictionary<string, Vector3> _wings = new Dictionary<string, Vector3>();
         readonly List<Material> _ownedMaterials = new List<Material>();
         readonly List<Transform> _actorShadows = new List<Transform>();
@@ -180,11 +190,40 @@ namespace SoccerLife.Theater
                         }
                         list.Add(new SeatDef { GroupName = group, FullName = name, Position = pos, Yaw = yaw });
                         break;
+                    case "seat_front":
+                        ApplySeatFront(name, pos, yaw);
+                        break;
+                    case "ground":
+                        _groundAsset = res;
+                        _groundTile = scale > 0.1f ? scale : 4f;
+                        break;
+                    case "indoor":
+                        _indoor = true;
+                        break;
                     case "wing":
                         _wings[name] = pos;
                         break;
                 }
             }
+        }
+
+        // seat_front の行は、同じ名前の seat の行より下に書く
+        void ApplySeatFront(string fullName, Vector3 pos, float yaw)
+        {
+            foreach (var list in _seatGroups.Values)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i].FullName != fullName) continue;
+                    var seat = list[i];
+                    seat.HasFront = true;
+                    seat.Front = new Vector3(pos.x, 0f, pos.z);
+                    seat.FrontYaw = yaw;
+                    list[i] = seat;
+                    return;
+                }
+            }
+            Debug.LogWarning("[Theater] seat_front に合う席がありません: " + fullName);
         }
 
         static float ParseFloat(string s, float fallback)
@@ -313,12 +352,24 @@ namespace SoccerLife.Theater
             _groundMat.SetFloat("_Wrap", 0.65f);
             _groundMat.SetFloat("_ShadowStrength", 0f);
             _ownedMaterials.Add(_groundMat);
+            // 地面の絵（ground の行があるとき）。無ければ今までどおり 1 色の草
+            if (!string.IsNullOrEmpty(_groundAsset))
+            {
+                var groundTex = Resources.Load<Texture2D>(ResourcePrefix + _groundAsset);
+                if (groundTex != null)
+                {
+                    _groundMat.mainTexture = groundTex;
+                    _groundMat.mainTextureScale = new Vector2(GroundWidth / _groundTile, GroundDepth / _groundTile);
+                    _groundMat.SetColor("_Color", Color.white);
+                }
+                else Debug.LogWarning("[Theater] 地面の絵が見つかりません: " + ResourcePrefix + _groundAsset);
+            }
 
             var groundGo = CreateQuadObject("TheaterGround");
             groundGo.transform.SetParent(_stageRoot.transform, false);
             groundGo.transform.localPosition = new Vector3(0f, 0f, 1.5f);
             groundGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            groundGo.transform.localScale = new Vector3(22f, 16f, 1f);
+            groundGo.transform.localScale = new Vector3(GroundWidth, GroundDepth, 1f);
             var gMr = groundGo.GetComponent<Renderer>();
             gMr.sharedMaterial = _groundMat;
             gMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -388,6 +439,17 @@ namespace SoccerLife.Theater
                     CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, 0.006f, p.Position.z), 0.78f, 0.60f);
                 else if (p.Asset == "prop_bento")
                     CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, p.Position.y + 0.004f, p.Position.z), 0.72f, 0.52f);
+                else if (p.Asset != "prop_sheet")
+                {
+                    // そのほかの物は、見た目の大きさから丸影の大きさを決める
+                    var rends = go.GetComponentsInChildren<Renderer>(true);
+                    if (rends.Length > 0)
+                    {
+                        Bounds b = rends[0].bounds;
+                        for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
+                        CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, 0.006f, p.Position.z), b.size.x * 1.15f, b.size.z * 1.25f);
+                    }
+                }
             }
         }
 
@@ -499,6 +561,14 @@ namespace SoccerLife.Theater
                 shadowTint = new Color(0.10f, 0.14f, 0.22f, 0.48f);
             }
 
+            // 屋内（indoor の行がある舞台）の夜は、部屋の明かりがついている色にする
+            if (_indoor && tod == TheaterTimeOfDay.Night)
+            {
+                lightColor = new Color(1.00f, 0.95f, 0.86f, 1f);
+                shadeColor = new Color(0.72f, 0.66f, 0.66f, 1f);
+                shadowTint = new Color(0.14f, 0.10f, 0.10f, 0.45f);
+            }
+
             if (_light != null) _light.color = lightColor;
             if (_cam != null) _cam.backgroundColor = camClear;
             if (_groundMat != null) _groundMat.SetColor("_ShadeColor", shadeColor);
@@ -530,6 +600,11 @@ namespace SoccerLife.Theater
             {
                 bodyHairTint = new Color(1.00f, 0.86f, 0.74f, 1f);
                 faceTint = new Color(1.00f, 0.93f, 0.88f, 1f);
+            }
+            else if (_timeOfDay == TheaterTimeOfDay.Night && _indoor)
+            {
+                bodyHairTint = new Color(1.00f, 0.95f, 0.87f, 1f);
+                faceTint = new Color(1.00f, 0.97f, 0.93f, 1f);
             }
             else if (_timeOfDay == TheaterTimeOfDay.Night)
             {

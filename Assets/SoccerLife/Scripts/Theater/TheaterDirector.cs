@@ -91,6 +91,15 @@ namespace SoccerLife.Theater
             public string ReservedSeatGroup = "";
             public int ReservedSeatIndex = -1;
             public float ReservedSeatY = -0.11f;
+            // ベンチやイス（手前の場所がある席）に腰かける・立つときの小さなジャンプ
+            public bool HighSeat;
+            public Vector3 SeatPos;
+            public float SeatYaw;
+            public Vector3 SeatFront;
+            public bool Hopping;
+            public float HopTime;
+            public Vector3 HopFrom;
+            public Vector3 HopTo;
             public string MarkType = "";
             public float MarkTimeLeft;
             public float MarkDuration = 1.5f;
@@ -100,6 +109,8 @@ namespace SoccerLife.Theater
         const float WalkSpeed = 1.0f;
         const float TurnSpeedDeg = 420f;
         const float SeatHeightLerpSpeed = 0.44f; // 0.11m / 0.25s
+        const float HopDuration = 0.35f;
+        const float HopHeight = 0.10f;
         const float MarkDisplayDuration = 1.5f;
         const float MarkOffsetUp = 0.60f;
         const float MarkOffsetSide = 0.40f;
@@ -342,8 +353,20 @@ namespace SoccerLife.Theater
                     }
                 }
 
-                // 座り・立ちの Y 高さ補間
-                if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.0005f)
+                // 座り・立ちの Y 高さ補間（ベンチやイスは手前の場所と席の間を小さく跳んで移る）
+                if (a.Hopping)
+                {
+                    a.HopTime += dt;
+                    float u = Mathf.Clamp01(a.HopTime / HopDuration);
+                    float e = u * u * (3f - 2f * u);
+                    a.Pos = Vector3.Lerp(a.HopFrom, a.HopTo, e) + Vector3.up * (HopHeight * 4f * u * (1f - u));
+                    if (u >= 1f)
+                    {
+                        a.Pos = a.HopTo;
+                        a.Hopping = false;
+                    }
+                }
+                else if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.0005f)
                 {
                     a.Pos.y = Mathf.MoveTowards(a.Pos.y, a.TargetY, SeatHeightLerpSpeed * dt);
                 }
@@ -369,7 +392,7 @@ namespace SoccerLife.Theater
             {
                 var a = _actorList[i];
                 if (!a.Visible) continue;
-                if (a.Moving || a.Turning) return true;
+                if (a.Moving || a.Turning || a.Hopping) return true;
                 if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.002f) return true;
                 if (a.Character.IsGesturePlaying || a.Character.IsPostureTransitioning) return true;
             }
@@ -477,9 +500,28 @@ namespace SoccerLife.Theater
             }
         }
 
+        void StartHop(ActorSlot actor, Vector3 to)
+        {
+            actor.HopFrom = actor.Pos;
+            actor.HopTo = to;
+            actor.HopTime = 0f;
+            actor.Hopping = true;
+            actor.TargetY = to.y;
+        }
+
+        /// <summary>ベンチやイスに座ったまま歩き出す台本でも、席の中を通らないように手前へ戻す。</summary>
+        static void LeaveHighSeat(ActorSlot actor)
+        {
+            if (actor.HighSeat && actor.Seated) actor.Pos = actor.SeatFront;
+            actor.Hopping = false;
+        }
+
         void ExecuteEnter(ActorSlot actor, TheaterStepDef s)
         {
             ParsePlaceAndDirection(s.Value, out string place, out string dirHint);
+            // 席を選ぶとき、これから入ってくる側に近い席になるよう、先に出入り口の位置にしておく（向きが無ければ左）
+            if (!actor.Visible && _set.TryGetWing(dirHint.Contains("右") ? "右" : "左", out Vector3 enterFrom))
+                actor.Pos = new Vector3(enterFrom.x, 0f, enterFrom.z);
             if (!TryResolveDestination(actor, place, out Vector3 destPos, out float destYaw, out bool isSeat, out float seatY))
             {
                 Warn(s, "未知の登場場所 '" + s.Value + "'");
@@ -522,6 +564,7 @@ namespace SoccerLife.Theater
             if (!_set.TryGetWing(side, out Vector3 wingPos))
                 wingPos = new Vector3(side == "左" ? 3.2f : -3.2f, 0f, actor.Pos.z);
 
+            LeaveHighSeat(actor);
             ClearSeatReservation(actor);
             actor.Seated = false;
             actor.TargetY = 0f;
@@ -535,6 +578,7 @@ namespace SoccerLife.Theater
 
         void ExecuteMove(ActorSlot actor, TheaterStepDef s)
         {
+            LeaveHighSeat(actor);
             if (!TryResolveDestination(actor, s.Value.Trim(), out Vector3 destPos, out float destYaw, out bool isSeat, out float seatY))
             {
                 Warn(s, "未知の移動先 '" + s.Value + "'");
@@ -592,10 +636,17 @@ namespace SoccerLife.Theater
             if (g == "座る")
             {
                 actor.Seated = true;
-                actor.TargetY = actor.ReservedSeatIndex >= 0 ? actor.ReservedSeatY : -0.11f;
+                if (actor.ReservedSeatIndex >= 0 && actor.HighSeat)
+                {
+                    StartHop(actor, actor.SeatPos);
+                    actor.Turning = true;
+                    actor.TurnTargetYaw = actor.SeatYaw;
+                }
+                else actor.TargetY = actor.ReservedSeatIndex >= 0 ? actor.ReservedSeatY : -0.11f;
             }
             else if (g == "立つ")
             {
+                if (actor.Seated && actor.HighSeat) StartHop(actor, actor.SeatFront);
                 actor.Seated = false;
                 actor.TargetY = 0f;
             }
@@ -712,8 +763,12 @@ namespace SoccerLife.Theater
                     actor.ReservedSeatIndex = chosen;
                 }
                 var seat = seats[chosen];
-                pos = seat.Position;
-                yaw = seat.Yaw;
+                actor.HighSeat = seat.HasFront;
+                actor.SeatPos = seat.Position;
+                actor.SeatYaw = seat.Yaw;
+                actor.SeatFront = seat.Front;
+                pos = seat.HasFront ? seat.Front : seat.Position;
+                yaw = seat.HasFront ? seat.FrontYaw : seat.Yaw;
                 isSeat = true;
                 seatY = seat.Position.y;
                 return true;
@@ -744,6 +799,7 @@ namespace SoccerLife.Theater
         {
             actor.ReservedSeatGroup = "";
             actor.ReservedSeatIndex = -1;
+            actor.HighSeat = false;
         }
 
         ActorSlot GetOtherActor(ActorSlot self)
