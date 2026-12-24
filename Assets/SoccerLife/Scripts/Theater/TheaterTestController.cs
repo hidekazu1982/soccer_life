@@ -188,7 +188,9 @@ namespace SoccerLife.Theater
             _activeScript = script;
             if (!keepCastAndTime || _activeActors == null || _activeActors.Length == 0)
             {
-                _timeOfDay = TheaterTimeOfDay.Day;
+                _timeOfDay = script != null && script.Trigger == "クリスマスイブ"
+                    ? TheaterTimeOfDay.Night
+                    : TheaterTimeOfDay.Day;
                 PickDebugActors(out _activeActors, out _activeEmblem);
             }
 
