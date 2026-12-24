@@ -36,6 +36,7 @@ namespace SoccerLife.Theater
         public Gender Gender;
         public string Title;
         public Color HairColor;
+        public string HairStyle; // AdvCharacter.FemaleHairStyles／MaleHairStyles の番号。空なら性別から選ぶ
     }
 
     public enum SpeechWindowSide
@@ -168,7 +169,7 @@ namespace SoccerLife.Theater
                     Color hair = info.HairColor.a > 0.001f
                         ? info.HairColor
                         : AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length];
-                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex);
+                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle);
                 }
             }
             else
@@ -182,9 +183,35 @@ namespace SoccerLife.Theater
             Tick(0f);
         }
 
-        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex)
+        /// <summary>
+        /// 名前から髪型を決める（同じ選手はいつも同じ髪型）。相手役ともう同じ髪型なら次の髪型にする。
+        /// string.GetHashCode は起動ごとに変わることがあるので使わない。
+        /// </summary>
+        string PickHairStyle(string displayName, Gender gender)
         {
-            var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root);
+            var pool = gender == Gender.Male ? AdvCharacter.MaleHairStyles : AdvCharacter.FemaleHairStyles;
+            uint hash = 2166136261u;
+            string key = displayName ?? "";
+            unchecked
+            {
+                for (int i = 0; i < key.Length; i++) hash = (hash ^ key[i]) * 16777619u;
+            }
+            int start = (int)(hash % (uint)pool.Length);
+            for (int k = 0; k < pool.Length; k++)
+            {
+                string style = pool[(start + k) % pool.Length];
+                bool used = false;
+                for (int i = 0; i < _actorList.Count; i++)
+                    if (_actorList[i].Character != null && _actorList[i].Character.HairStyle == style) used = true;
+                if (!used) return style;
+            }
+            return pool[start];
+        }
+
+        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex, string hairStyle = null)
+        {
+            if (string.IsNullOrEmpty(hairStyle)) hairStyle = PickHairStyle(displayName, gender);
+            var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, hairStyle);
             ch.SetHairColor(hairColor);
             ch.ApplyClubColor(clubEmblemIndex);
             ch.SetVisible(false);

@@ -122,8 +122,8 @@ namespace SoccerLife.Theater
         }
 
         /// <summary>
-        /// デバッグ再生用の 2 人を選ぶ。今の役者モデルは女性だけなので自クラブの女性選手を優先し、
-        /// 足りなければ男性選手も使う（名前札は選んだ選手の性別色になる）。
+        /// デバッグ再生用の 2 人を選ぶ。自クラブの選手を男女の区別なくランダムに選ぶ
+        /// （髪型は選手の名前と性別で決まる。名前札は選んだ選手の性別色になる）。
         /// </summary>
         static void PickDebugActors(out TheaterActorInfo[] actors, out int emblem)
         {
@@ -149,20 +149,16 @@ namespace SoccerLife.Theater
                 return;
             }
 
-            var females = new List<Player>();
-            var males = new List<Player>();
+            var players = new List<Player>();
             for (int i = 0; i < squad.Count; i++)
             {
                 var p = squad[i];
                 if (p == null) continue;
-                if (p.Gender == Gender.Female) females.Add(p);
-                else males.Add(p);
+                players.Add(p);
             }
 
             var chosen = new List<Player>(2);
-            PickRandomFromPool(females, chosen, 2);
-            if (chosen.Count < 2)
-                PickRandomFromPool(males, chosen, 2 - chosen.Count);
+            PickRandomFromPool(players, chosen, 2);
 
             if (chosen.Count == 0)
             {

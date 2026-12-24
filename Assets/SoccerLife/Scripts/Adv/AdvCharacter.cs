@@ -33,9 +33,14 @@ namespace SoccerLife.Adv
             public string Talk;
         }
 
-        const string ModelPath = "Adv/adv_w05";
+        const string DefaultHairStyle = "w05";
+        const string ModelPathPrefix = "Adv/adv_";
         const string BodyTexPath = "Adv/adv_body";
-        const string HairTexPath = "Adv/adv_hair_w05";
+        const string HairTexPathPrefix = "Adv/adv_hair_";
+
+        /// <summary>劇のキャラの髪型。adv_〈番号〉.fbx と adv_hair_〈番号〉.png の組。</summary>
+        public static readonly string[] FemaleHairStyles = { "w05", "w01", "w08" };
+        public static readonly string[] MaleHairStyles = { "m03", "m05" };
         const string ExpressionsCsvPath = "Adv/AdvExpressions";
 
         const float BlinkMinInterval = 2.5f;
@@ -141,23 +146,33 @@ namespace SoccerLife.Adv
                 ? _bones[2].position
                 : (_root != null ? _root.transform.position + Vector3.up * 0.72f : Vector3.zero);
 
-        public AdvCharacter(int layer, Transform parent = null)
+        readonly string _hairStyle = DefaultHairStyle;
+        public string HairStyle => _hairStyle;
+
+        public AdvCharacter(int layer, Transform parent = null, string hairStyle = null)
         {
+            if (!string.IsNullOrEmpty(hairStyle)) _hairStyle = hairStyle;
             LoadExpressionsCsv();
             _composer = new AdvFaceComposer();
 
             _root = new GameObject("AdvCharacterRoot");
             if (parent != null) _root.transform.SetParent(parent, false);
 
-            var prefab = Resources.Load<GameObject>(ModelPath);
+            var prefab = Resources.Load<GameObject>(ModelPathPrefix + _hairStyle);
+            if (prefab == null && _hairStyle != DefaultHairStyle)
+            {
+                Debug.LogWarning("[Adv] 髪型 " + _hairStyle + " のモデルが無いので " + DefaultHairStyle + " を使います");
+                _hairStyle = DefaultHairStyle;
+                prefab = Resources.Load<GameObject>(ModelPathPrefix + _hairStyle);
+            }
             if (prefab == null)
             {
-                Debug.LogError("[Adv] Resources/" + ModelPath + " がありません");
+                Debug.LogError("[Adv] Resources/" + ModelPathPrefix + _hairStyle + " がありません");
                 return;
             }
 
             _model = UnityEngine.Object.Instantiate(prefab, _root.transform, false);
-            _model.name = "adv_w05";
+            _model.name = "adv_" + _hairStyle;
             _model.transform.localPosition = Vector3.zero;
             _model.transform.localRotation = Quaternion.identity;
             _baseModelPos = _model.transform.localPosition;
@@ -230,9 +245,9 @@ namespace SoccerLife.Adv
             if (browShader == null) Debug.LogError("[Adv] Shader SoccerLife/AdvBrow がありません");
 
             var bodyTex = Resources.Load<Texture2D>(BodyTexPath);
-            var hairTex = Resources.Load<Texture2D>(HairTexPath);
+            var hairTex = Resources.Load<Texture2D>(HairTexPathPrefix + _hairStyle);
             if (bodyTex == null) Debug.LogError("[Adv] Resources/" + BodyTexPath + " がありません");
-            if (hairTex == null) Debug.LogError("[Adv] Resources/" + HairTexPath + " がありません");
+            if (hairTex == null) Debug.LogError("[Adv] Resources/" + HairTexPathPrefix + _hairStyle + " がありません");
 
             if (toonShader != null)
             {
@@ -309,7 +324,7 @@ namespace SoccerLife.Adv
             if (src == null) return;
             if (!src.isReadable)
             {
-                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_w05.fbx の Read/Write を有効にしてください）");
+                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_〈髪型〉.fbx の Read/Write を有効にしてください）");
                 return;
             }
 
