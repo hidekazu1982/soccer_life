@@ -1197,6 +1197,19 @@ namespace SoccerLife.Characters
             RenderSettings.ambientLight = dio ? new Color(0.50f, 0.56f, 0.66f, 1f) : new Color(0.42f, 0.44f, 0.50f, 1f);
         }
 
+        static Color SourceColor(Material m)
+        {
+            if (m == null || !m.HasProperty("_Color")) return Color.white;
+            Color c = m.color;
+            if (!string.IsNullOrEmpty(m.name) && m.name.StartsWith("isl_"))
+            {
+                Color g = c.gamma;
+                g.a = c.a;
+                return g;
+            }
+            return c;
+        }
+
         void ApplyToon(GameObject root, bool on, bool diorama = false)
         {
             if (root == null) return;
@@ -1224,7 +1237,7 @@ namespace SoccerLife.Characters
                                 d.mainTextureScale = m.mainTextureScale;
                                 d.mainTextureOffset = m.mainTextureOffset;
                             }
-                            d.color = m.HasProperty("_Color") ? m.color : Color.white;
+                            d.color = SourceColor(m);
                             _dioMats[m] = d;
                         }
                         dm[i] = d;
@@ -1249,7 +1262,7 @@ namespace SoccerLife.Characters
                             t.mainTextureScale = m.mainTextureScale;
                             t.mainTextureOffset = m.mainTextureOffset;
                         }
-                        t.color = m.HasProperty("_Color") ? m.color : Color.white;
+                        t.color = SourceColor(m);
                         bool face = m.name.StartsWith("char2_face") || r.name.StartsWith("face_mask");
                         t.SetFloat("_Threshold", face ? -0.6f : 0.05f);   // 顔はほとんど影にしない
                         bool flat = m.name.StartsWith("grass") || m.name.StartsWith("turf") || m.name.StartsWith("line")
