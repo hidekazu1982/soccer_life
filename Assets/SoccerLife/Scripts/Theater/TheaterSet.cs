@@ -89,6 +89,9 @@ namespace SoccerLife.Theater
         Material _backdropMat;
         Material _groundMat;
         Material _shadowMat;
+        Material _lanternMat;
+        Material _lanternGlowMat;
+        GameObject _lanternGlowGo;
         readonly List<Material> _propMats = new List<Material>();
         TheaterTimeOfDay _timeOfDay = TheaterTimeOfDay.Day;
         bool _disposed;
@@ -360,7 +363,15 @@ namespace SoccerLife.Theater
                 mat.SetFloat("_Wrap", 0.55f);
                 mat.SetFloat("_ShadowStrength", 0f);
                 _ownedMaterials.Add(mat);
-                _propMats.Add(mat);
+                if (p.Asset == "prop_lantern")
+                {
+                    _lanternMat = mat;
+                    CreateLanternGlow(p.Position, p.Scale);
+                }
+                else
+                {
+                    _propMats.Add(mat);
+                }
 
                 foreach (var r in go.GetComponentsInChildren<Renderer>(true))
                 {
@@ -378,6 +389,30 @@ namespace SoccerLife.Theater
                 else if (p.Asset == "prop_bento")
                     CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, p.Position.y + 0.004f, p.Position.z), 0.72f, 0.52f);
             }
+        }
+
+        void CreateLanternGlow(Vector3 lanternPos, float lanternScale)
+        {
+            var shShader = Shader.Find("SoccerLife/TheaterBlobShadow");
+            if (shShader == null) return;
+            _lanternGlowMat = new Material(shShader) { name = "theater_lantern_glow_mat", renderQueue = 2050 };
+            _lanternGlowMat.SetColor("_Color", new Color(1.00f, 0.78f, 0.38f, 0.42f));
+            _lanternGlowMat.SetFloat("_Softness", 0.88f);
+            _ownedMaterials.Add(_lanternGlowMat);
+
+            _lanternGlowGo = CreateQuadObject("Glow_ちょうちん");
+            _lanternGlowGo.transform.SetParent(_stageRoot.transform, false);
+            // 提灯本体の中心（柱の左側にぶら下がる球体中心）に丸い暖色グローを 1 枚置く
+            _lanternGlowGo.transform.localPosition = new Vector3(lanternPos.x + 0.09f * lanternScale, lanternPos.y + 0.92f * lanternScale, lanternPos.z + 0.05f);
+            _lanternGlowGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            float glowSize = 2.20f * lanternScale;
+            _lanternGlowGo.transform.localScale = new Vector3(glowSize, glowSize, 1f);
+            var mr = _lanternGlowGo.GetComponent<Renderer>();
+            mr.sharedMaterial = _lanternGlowMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            SetLayerRecursive(_lanternGlowGo.transform, TheaterLayer);
+            _lanternGlowGo.SetActive(false);
         }
 
         Transform CreateShadowQuad(string name, Vector3 localPos, float sx, float sz)
@@ -403,17 +438,26 @@ namespace SoccerLife.Theater
             return _actorShadows.Count - 1;
         }
 
-        public void UpdateActorShadow(int shadowIndex, Vector3 actorLocalPos, bool visible, bool seated)
+        // キャラのローカル原点（root）に対する実際の足底中心・座り時重心の前方オフセット（歩いても揺れない定数）
+        const float ShadowForwardOffsetStand = 0.03f;
+        const float ShadowForwardOffsetSit = 0.04f;
+
+        public void UpdateActorShadow(int shadowIndex, Vector3 actorLocalPos, bool visible, bool seated,
+            float yawDeg = 0f, bool onSheet = false)
         {
             if (shadowIndex < 0 || shadowIndex >= _actorShadows.Count) return;
             var t = _actorShadows[shadowIndex];
             if (t == null) return;
             t.gameObject.SetActive(visible);
             if (!visible) return;
-            float y = seated ? 0.010f : 0.008f;
+            float y = (seated || onSheet) ? 0.010f : 0.008f;
             float sx = seated ? 0.68f : 0.54f;
             float sz = seated ? 0.56f : 0.42f;
-            t.localPosition = new Vector3(actorLocalPos.x, y, actorLocalPos.z);
+            float rad = yawDeg * Mathf.Deg2Rad;
+            float fwdOffset = seated ? ShadowForwardOffsetSit : ShadowForwardOffsetStand;
+            float ox = Mathf.Sin(rad) * fwdOffset;
+            float oz = Mathf.Cos(rad) * fwdOffset;
+            t.localPosition = new Vector3(actorLocalPos.x + ox, y, actorLocalPos.z + oz);
             t.localScale = new Vector3(sx, sz, 1f);
         }
 
@@ -438,21 +482,21 @@ namespace SoccerLife.Theater
                 lightColor = new Color(1.00f, 0.82f, 0.68f, 1f);
                 shadeColor = new Color(0.68f, 0.54f, 0.58f, 1f);
                 camClear = new Color(0.86f, 0.58f, 0.36f, 1f);
-                shadowTint = new Color(0.18f, 0.10f, 0.14f, 0.36f);
+                shadowTint = new Color(0.18f, 0.10f, 0.14f, 0.50f);
             }
             else if (tod == TheaterTimeOfDay.Night)
             {
                 lightColor = new Color(0.62f, 0.68f, 0.95f, 1f);
                 shadeColor = new Color(0.40f, 0.46f, 0.72f, 1f);
                 camClear = new Color(0.12f, 0.16f, 0.28f, 1f);
-                shadowTint = new Color(0.05f, 0.07f, 0.16f, 0.42f);
+                shadowTint = new Color(0.05f, 0.07f, 0.16f, 0.55f);
             }
             else
             {
                 lightColor = Color.white;
                 shadeColor = new Color(0.66f, 0.72f, 0.88f, 1f);
                 camClear = new Color(0.58f, 0.78f, 0.94f, 1f);
-                shadowTint = new Color(0.10f, 0.14f, 0.22f, 0.34f);
+                shadowTint = new Color(0.10f, 0.14f, 0.22f, 0.48f);
             }
 
             if (_light != null) _light.color = lightColor;
@@ -460,6 +504,22 @@ namespace SoccerLife.Theater
             if (_groundMat != null) _groundMat.SetColor("_ShadeColor", shadeColor);
             foreach (var pm in _propMats)
                 if (pm != null) pm.SetColor("_ShadeColor", shadeColor);
+            if (_lanternMat != null)
+            {
+                if (tod == TheaterTimeOfDay.Night)
+                {
+                    _lanternMat.SetColor("_Color", new Color(1.48f, 1.18f, 0.80f, 1f));
+                    _lanternMat.SetColor("_ShadeColor", new Color(1.18f, 0.76f, 0.42f, 1f));
+                    _lanternMat.SetFloat("_Wrap", 1.0f);
+                }
+                else
+                {
+                    _lanternMat.SetColor("_Color", Color.white);
+                    _lanternMat.SetColor("_ShadeColor", shadeColor);
+                    _lanternMat.SetFloat("_Wrap", 0.55f);
+                }
+            }
+            if (_lanternGlowGo != null) _lanternGlowGo.SetActive(tod == TheaterTimeOfDay.Night);
             if (_shadowMat != null) _shadowMat.SetColor("_Color", shadowTint);
         }
 
@@ -616,6 +676,9 @@ namespace SoccerLife.Theater
             _backdropMat = null;
             _groundMat = null;
             _shadowMat = null;
+            _lanternMat = null;
+            _lanternGlowMat = null;
+            _lanternGlowGo = null;
         }
     }
 }

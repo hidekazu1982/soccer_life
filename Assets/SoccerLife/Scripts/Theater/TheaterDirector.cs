@@ -354,8 +354,8 @@ namespace SoccerLife.Theater
                     a.Character.SetYaw(a.Yaw);
                     a.Character.Tick(dt);
                 }
-                bool shadowOnSheet = a.Seated || a.ReservedSeatIndex >= 0;
-                _set.UpdateActorShadow(a.ShadowIndex, a.Pos, a.Visible, shadowOnSheet);
+                bool onSheet = a.Seated || a.ReservedSeatIndex >= 0;
+                _set.UpdateActorShadow(a.ShadowIndex, a.Pos, a.Visible, a.Seated, a.Yaw, onSheet);
             }
 
             if (_mode == PlayMode.Action && !IsAnyActionRunning())

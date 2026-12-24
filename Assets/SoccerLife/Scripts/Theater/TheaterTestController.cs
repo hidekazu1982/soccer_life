@@ -82,6 +82,13 @@ namespace SoccerLife.Theater
             DisposeDirector();
         }
 
+        void ReturnToPicker()
+        {
+            DisposeDirector();
+            _scripts = TheaterDirector.LoadScripts();
+            _pickerOpen = true;
+        }
+
         void DisposeDirector()
         {
             if (_director != null)
@@ -213,7 +220,7 @@ namespace SoccerLife.Theater
             float speed = _fastForward ? 3f : 1f;
             _director.Tick(Time.unscaledDeltaTime * speed);
             if (_director != null && _director.IsFinished)
-                CloseAll();
+                ReturnToPicker();
         }
 
         void EnsureStyles()
@@ -380,7 +387,7 @@ namespace SoccerLife.Theater
                     {
                         _director.OnTap();
                         if (_director != null && _director.IsFinished)
-                            CloseAll();
+                            ReturnToPicker();
                     }
                 }
                 ev.Use();
