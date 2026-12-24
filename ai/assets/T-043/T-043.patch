@@ -1,0 +1,297 @@
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+index 8890c25..09d205d 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+@@ -91,6 +91,15 @@ namespace SoccerLife.Theater
+             public string ReservedSeatGroup = "";
+             public int ReservedSeatIndex = -1;
+             public float ReservedSeatY = -0.11f;
++            // ベンチやイス（手前の場所がある席）に腰かける・立つときの小さなジャンプ
++            public bool HighSeat;
++            public Vector3 SeatPos;
++            public float SeatYaw;
++            public Vector3 SeatFront;
++            public bool Hopping;
++            public float HopTime;
++            public Vector3 HopFrom;
++            public Vector3 HopTo;
+             public string MarkType = "";
+             public float MarkTimeLeft;
+             public float MarkDuration = 1.5f;
+@@ -100,6 +109,8 @@ namespace SoccerLife.Theater
+         const float WalkSpeed = 1.0f;
+         const float TurnSpeedDeg = 420f;
+         const float SeatHeightLerpSpeed = 0.44f; // 0.11m / 0.25s
++        const float HopDuration = 0.35f;
++        const float HopHeight = 0.10f;
+         const float MarkDisplayDuration = 1.5f;
+         const float MarkOffsetUp = 0.60f;
+         const float MarkOffsetSide = 0.40f;
+@@ -342,8 +353,20 @@ namespace SoccerLife.Theater
+                     }
+                 }
+ 
+-                // 座り・立ちの Y 高さ補間
+-                if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.0005f)
++                // 座り・立ちの Y 高さ補間（ベンチやイスは手前の場所と席の間を小さく跳んで移る）
++                if (a.Hopping)
++                {
++                    a.HopTime += dt;
++                    float u = Mathf.Clamp01(a.HopTime / HopDuration);
++                    float e = u * u * (3f - 2f * u);
++                    a.Pos = Vector3.Lerp(a.HopFrom, a.HopTo, e) + Vector3.up * (HopHeight * 4f * u * (1f - u));
++                    if (u >= 1f)
++                    {
++                        a.Pos = a.HopTo;
++                        a.Hopping = false;
++                    }
++                }
++                else if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.0005f)
+                 {
+                     a.Pos.y = Mathf.MoveTowards(a.Pos.y, a.TargetY, SeatHeightLerpSpeed * dt);
+                 }
+@@ -369,7 +392,7 @@ namespace SoccerLife.Theater
+             {
+                 var a = _actorList[i];
+                 if (!a.Visible) continue;
+-                if (a.Moving || a.Turning) return true;
++                if (a.Moving || a.Turning || a.Hopping) return true;
+                 if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.002f) return true;
+                 if (a.Character.IsGesturePlaying || a.Character.IsPostureTransitioning) return true;
+             }
+@@ -477,9 +500,28 @@ namespace SoccerLife.Theater
+             }
+         }
+ 
++        void StartHop(ActorSlot actor, Vector3 to)
++        {
++            actor.HopFrom = actor.Pos;
++            actor.HopTo = to;
++            actor.HopTime = 0f;
++            actor.Hopping = true;
++            actor.TargetY = to.y;
++        }
++
++        /// <summary>ベンチやイスに座ったまま歩き出す台本でも、席の中を通らないように手前へ戻す。</summary>
++        static void LeaveHighSeat(ActorSlot actor)
++        {
++            if (actor.HighSeat && actor.Seated) actor.Pos = actor.SeatFront;
++            actor.Hopping = false;
++        }
++
+         void ExecuteEnter(ActorSlot actor, TheaterStepDef s)
+         {
+             ParsePlaceAndDirection(s.Value, out string place, out string dirHint);
++            // 席を選ぶとき、これから入ってくる側に近い席になるよう、先に出入り口の位置にしておく（向きが無ければ左）
++            if (!actor.Visible && _set.TryGetWing(dirHint.Contains("右") ? "右" : "左", out Vector3 enterFrom))
++                actor.Pos = new Vector3(enterFrom.x, 0f, enterFrom.z);
+             if (!TryResolveDestination(actor, place, out Vector3 destPos, out float destYaw, out bool isSeat, out float seatY))
+             {
+                 Warn(s, "未知の登場場所 '" + s.Value + "'");
+@@ -522,6 +564,7 @@ namespace SoccerLife.Theater
+             if (!_set.TryGetWing(side, out Vector3 wingPos))
+                 wingPos = new Vector3(side == "左" ? 3.2f : -3.2f, 0f, actor.Pos.z);
+ 
++            LeaveHighSeat(actor);
+             ClearSeatReservation(actor);
+             actor.Seated = false;
+             actor.TargetY = 0f;
+@@ -535,6 +578,7 @@ namespace SoccerLife.Theater
+ 
+         void ExecuteMove(ActorSlot actor, TheaterStepDef s)
+         {
++            LeaveHighSeat(actor);
+             if (!TryResolveDestination(actor, s.Value.Trim(), out Vector3 destPos, out float destYaw, out bool isSeat, out float seatY))
+             {
+                 Warn(s, "未知の移動先 '" + s.Value + "'");
+@@ -592,10 +636,17 @@ namespace SoccerLife.Theater
+             if (g == "座る")
+             {
+                 actor.Seated = true;
+-                actor.TargetY = actor.ReservedSeatIndex >= 0 ? actor.ReservedSeatY : -0.11f;
++                if (actor.ReservedSeatIndex >= 0 && actor.HighSeat)
++                {
++                    StartHop(actor, actor.SeatPos);
++                    actor.Turning = true;
++                    actor.TurnTargetYaw = actor.SeatYaw;
++                }
++                else actor.TargetY = actor.ReservedSeatIndex >= 0 ? actor.ReservedSeatY : -0.11f;
+             }
+             else if (g == "立つ")
+             {
++                if (actor.Seated && actor.HighSeat) StartHop(actor, actor.SeatFront);
+                 actor.Seated = false;
+                 actor.TargetY = 0f;
+             }
+@@ -712,8 +763,12 @@ namespace SoccerLife.Theater
+                     actor.ReservedSeatIndex = chosen;
+                 }
+                 var seat = seats[chosen];
+-                pos = seat.Position;
+-                yaw = seat.Yaw;
++                actor.HighSeat = seat.HasFront;
++                actor.SeatPos = seat.Position;
++                actor.SeatYaw = seat.Yaw;
++                actor.SeatFront = seat.Front;
++                pos = seat.HasFront ? seat.Front : seat.Position;
++                yaw = seat.HasFront ? seat.FrontYaw : seat.Yaw;
+                 isSeat = true;
+                 seatY = seat.Position.y;
+                 return true;
+@@ -744,6 +799,7 @@ namespace SoccerLife.Theater
+         {
+             actor.ReservedSeatGroup = "";
+             actor.ReservedSeatIndex = -1;
++            actor.HighSeat = false;
+         }
+ 
+         ActorSlot GetOtherActor(ActorSlot self)
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs b/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
+index 18da290..9aadd22 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
+@@ -25,6 +25,9 @@ namespace SoccerLife.Theater
+         const string SetsCsvPath = "Theater/TheaterSets";
+         const string ResourcePrefix = "Theater/";
+ 
++        const float GroundWidth = 22f;
++        const float GroundDepth = 16f;
++
+         // Blender 試作の太陽と同じ向き
+         static readonly Vector3 SunTravelDir = new Vector3(-0.627f, -0.643f, -0.439f).normalized;
+         static readonly Color GrassColor = new Color(163f / 255f, 200f / 255f, 120f / 255f, 1f);
+@@ -42,6 +45,10 @@ namespace SoccerLife.Theater
+             public string FullName;
+             public Vector3 Position;
+             public float Yaw;
++            // ベンチやイスの席：座る前と立った後に足を置く、席の手前の場所（seat_front の行があるときだけ）
++            public bool HasFront;
++            public Vector3 Front;
++            public float FrontYaw;
+         }
+ 
+         struct BackgroundDef
+@@ -64,6 +71,9 @@ namespace SoccerLife.Theater
+         readonly List<PropDef> _props = new List<PropDef>();
+         readonly Dictionary<string, SpotDef> _spots = new Dictionary<string, SpotDef>();
+         readonly Dictionary<string, List<SeatDef>> _seatGroups = new Dictionary<string, List<SeatDef>>();
++        string _groundAsset = "";
++        float _groundTile = 4f;
++        bool _indoor;
+         readonly Dictionary<string, Vector3> _wings = new Dictionary<string, Vector3>();
+         readonly List<Material> _ownedMaterials = new List<Material>();
+         readonly List<Transform> _actorShadows = new List<Transform>();
+@@ -180,6 +190,16 @@ namespace SoccerLife.Theater
+                         }
+                         list.Add(new SeatDef { GroupName = group, FullName = name, Position = pos, Yaw = yaw });
+                         break;
++                    case "seat_front":
++                        ApplySeatFront(name, pos, yaw);
++                        break;
++                    case "ground":
++                        _groundAsset = res;
++                        _groundTile = scale > 0.1f ? scale : 4f;
++                        break;
++                    case "indoor":
++                        _indoor = true;
++                        break;
+                     case "wing":
+                         _wings[name] = pos;
+                         break;
+@@ -187,6 +207,25 @@ namespace SoccerLife.Theater
+             }
+         }
+ 
++        // seat_front の行は、同じ名前の seat の行より下に書く
++        void ApplySeatFront(string fullName, Vector3 pos, float yaw)
++        {
++            foreach (var list in _seatGroups.Values)
++            {
++                for (int i = 0; i < list.Count; i++)
++                {
++                    if (list[i].FullName != fullName) continue;
++                    var seat = list[i];
++                    seat.HasFront = true;
++                    seat.Front = new Vector3(pos.x, 0f, pos.z);
++                    seat.FrontYaw = yaw;
++                    list[i] = seat;
++                    return;
++                }
++            }
++            Debug.LogWarning("[Theater] seat_front に合う席がありません: " + fullName);
++        }
++
+         static float ParseFloat(string s, float fallback)
+         {
+             if (string.IsNullOrWhiteSpace(s)) return fallback;
+@@ -313,12 +352,24 @@ namespace SoccerLife.Theater
+             _groundMat.SetFloat("_Wrap", 0.65f);
+             _groundMat.SetFloat("_ShadowStrength", 0f);
+             _ownedMaterials.Add(_groundMat);
++            // 地面の絵（ground の行があるとき）。無ければ今までどおり 1 色の草
++            if (!string.IsNullOrEmpty(_groundAsset))
++            {
++                var groundTex = Resources.Load<Texture2D>(ResourcePrefix + _groundAsset);
++                if (groundTex != null)
++                {
++                    _groundMat.mainTexture = groundTex;
++                    _groundMat.mainTextureScale = new Vector2(GroundWidth / _groundTile, GroundDepth / _groundTile);
++                    _groundMat.SetColor("_Color", Color.white);
++                }
++                else Debug.LogWarning("[Theater] 地面の絵が見つかりません: " + ResourcePrefix + _groundAsset);
++            }
+ 
+             var groundGo = CreateQuadObject("TheaterGround");
+             groundGo.transform.SetParent(_stageRoot.transform, false);
+             groundGo.transform.localPosition = new Vector3(0f, 0f, 1.5f);
+             groundGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+-            groundGo.transform.localScale = new Vector3(22f, 16f, 1f);
++            groundGo.transform.localScale = new Vector3(GroundWidth, GroundDepth, 1f);
+             var gMr = groundGo.GetComponent<Renderer>();
+             gMr.sharedMaterial = _groundMat;
+             gMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+@@ -388,6 +439,17 @@ namespace SoccerLife.Theater
+                     CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, 0.006f, p.Position.z), 0.78f, 0.60f);
+                 else if (p.Asset == "prop_bento")
+                     CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, p.Position.y + 0.004f, p.Position.z), 0.72f, 0.52f);
++                else if (p.Asset != "prop_sheet")
++                {
++                    // そのほかの物は、見た目の大きさから丸影の大きさを決める
++                    var rends = go.GetComponentsInChildren<Renderer>(true);
++                    if (rends.Length > 0)
++                    {
++                        Bounds b = rends[0].bounds;
++                        for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
++                        CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, 0.006f, p.Position.z), b.size.x * 1.15f, b.size.z * 1.25f);
++                    }
++                }
+             }
+         }
+ 
+@@ -499,6 +561,14 @@ namespace SoccerLife.Theater
+                 shadowTint = new Color(0.10f, 0.14f, 0.22f, 0.48f);
+             }
+ 
++            // 屋内（indoor の行がある舞台）の夜は、部屋の明かりがついている色にする
++            if (_indoor && tod == TheaterTimeOfDay.Night)
++            {
++                lightColor = new Color(1.00f, 0.95f, 0.86f, 1f);
++                shadeColor = new Color(0.72f, 0.66f, 0.66f, 1f);
++                shadowTint = new Color(0.14f, 0.10f, 0.10f, 0.45f);
++            }
++
+             if (_light != null) _light.color = lightColor;
+             if (_cam != null) _cam.backgroundColor = camClear;
+             if (_groundMat != null) _groundMat.SetColor("_ShadeColor", shadeColor);
+@@ -531,6 +601,11 @@ namespace SoccerLife.Theater
+                 bodyHairTint = new Color(1.00f, 0.86f, 0.74f, 1f);
+                 faceTint = new Color(1.00f, 0.93f, 0.88f, 1f);
+             }
++            else if (_timeOfDay == TheaterTimeOfDay.Night && _indoor)
++            {
++                bodyHairTint = new Color(1.00f, 0.95f, 0.87f, 1f);
++                faceTint = new Color(1.00f, 0.97f, 0.93f, 1f);
++            }
+             else if (_timeOfDay == TheaterTimeOfDay.Night)
+             {
+                 bodyHairTint = new Color(0.70f, 0.75f, 0.96f, 1f);

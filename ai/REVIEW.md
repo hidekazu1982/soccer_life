@@ -13,6 +13,294 @@
 
 ---
 
+## 2026-12-24 T-050 3Dの劇：続きものの劇「友達から恋人になるまで」5話を足し、1話から順に続けて見られるようにする（確認役）
+- 判定：OK
+- 見たもの：コミット 1496270（親 7c735ed＝T-049 との差分）、`ai/STATUS.md` の記録、`unity_recap.png`・`unity_list.png`・`unity_story_04.png`・`unity_story_05.png`。
+- 完了条件：満たしている（1〜6の再生と数字は STATUS の実測）
+  - 範囲：変わったのは `TheaterScripts.csv`・`TheaterDirector.cs`・`TheaterTestController.cs`・`TheaterWindowView.cs`・`CHANGES_NEXT.md`・`ai/assets/T-050/` の絵だけ。T-049 のファイルは触っていない。作業フォルダとは改行コードだけの違い。BOM は CSV と C# がなし、`CHANGES_NEXT.md` があり、のまま。
+  - 仕様1：コミットの CSV は `ai/assets/T-050/TheaterScripts.csv` と同じ中身（24本）。5話とも各話の1行目に `story_love_a`・話数・思い出が書かれ、2〜5話には「前回」の文がある。
+  - 仕様2：`TheaterScriptDef` に `Story`・`Episode`・`MemoryAdd`・`Recap` が足された。`LoadScripts` は13〜16列目を、まだ空の値だけ埋める形で読むので、どの行に書いてあっても読める。列の無い19本は空と 0 のまま。
+  - 仕様3：`Begin` で `Recap` が空でなければ、`Recap` の状態にして「前回：」と名前を入れた1行を出す。`OnTap` か `Tick` の 2.5 秒で `Action` に移って、最初の命令を始める。`TheaterWindowView` は、この間 `DrawResultWindow` で出す。`Tick` の時間は早送りの倍率がかかった値なので、×3 では短くなる。絵では役者は出ず、舞台と1行だけが見える。
+  - 仕様4：結果を閉じる2か所（`LateUpdate` とタップ）は、どちらも `HandleDirectorFinished()` を通る。タップで次の話が始まると、その監督は終わっていないので、同じフレームの `LateUpdate` でもう1話進むことはない。次の話は `StartNextEpisode` で始まり、役者はそのまま、早送りもそのまま、時間帯は昼（クリスマスでも昼）。前の話は `Dispose` してから `Resources.UnloadUnusedAssets()` を呼ぶ。次の話が無ければ、今までどおり一覧へ戻る。「最初から」は今までどおり同じ2人・同じ時間帯で、その話の頭（「前回」）から始める。
+  - 仕様5：条件「異性」は男女を1人ずつ選んで、A/B をランダムに割り当てる。きっかけ「恋人になる」は 18 歳未満を外す。片方を指定したら、もう片方は条件に合う人から選び、2人とも指定したらそのまま使う。合う人がいなければ `[Theater]` の警告を出して、今までの選び方に戻る。自クラブが無いときは、「異性」なら B を男性のハルトにする。条件が空の台本は、今までの `FillRandomActorsDefault` を通る。
+  - 仕様6：一覧は `【恋人になる】 第1話 story_love_a_01  （舞台：…）` の形で、絵でも1〜5話がCSVの順に並んでいる。
+  - 仕様7：`CHANGES_NEXT.md` に決まりの2行がある。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - `PlayMode` の先頭に `Recap` が入ったので、`default(PlayMode)` が `Recap` になる。`_mode` は `Action` で始めているので今は問題ない。
+  - `Resources.UnloadUnusedAssets()` は `Dispose`（`Destroy`）と同じフレームで呼ぶので、前の話の物がすぐには消えないかもしれない。続けて見て重くなるようなら、1フレーム待ってから呼ぶとよい。
+  - デバッグ用に、公開のプロパティと操作のメソッド（`SetKindFilter`・`PlayScript`・`TapPlayback` など）が足された。仕様にはないが、確かめるためのもので、害はない。
+
+## 2026-12-24 T-049 試合の3D化の第1段：3Dのピッチと観客席を入れ、デバッグメニューで見た目と重さを確かめられるようにする（確認役）
+- 判定：OK
+- 見たもの：コミット 7c735ed（親 8032f47＝T-048 との差分）、`ai/STATUS.md` の記録、`unity_right.png`・`unity_left.png`・`unity_goal.png`・`unity_wide.png`（見本 `preview_match.jpg` と見比べ）。
+- 完了条件：満たしている（1〜6の動きと数字は STATUS の実測）
+  - 範囲：変わったのは `Resources/Match3D/`・`Scripts/Match3D/`（とフォルダの .meta）、`Main3DHook.cs`・`GameRunner.cs`、`CHANGES_NEXT.md`・`ai/assets/T-049/` の絵だけ。今の試合画面・劇・メイン画面3Dのコードは変わっていない。
+  - 手順1：FBX 2つ・PNG 5枚とも、LFS の sha256 が `ai/assets/T-049/` のファイルと同じ。`SoccerLifeMatchCrowd.shader`・`MatchPitchTestController.cs` も同じ中身。`T-049.patch` はそのまま当たり、コミットの `GameRunner.cs`・`Main3DHook.cs` と同じ中身になる。
+  - `MatchPitchStage.cs` は、指示役のファイルと2か所だけ違う。①`Place()` で `localRotation = Euler(0,180,0)` を足した（FBX の向きの補正）。②`Dispose()` で `Destroy` の前に `SetActive(false)` を足した。STATUS に、どちらもわけが書いてある。
+  - 手順2：`match_pitch.fbx.meta`・`match_stand.fbx.meta` は、guid のほかは `site_lv3.fbx.meta` と同じ（`materialImportMode 2`・`importBlendShapes 1`・`generateSecondaryUV 0`）。
+  - 手順3：5枚ともミップマップはオン、Android の上書きもオン。`pitch_grass`・`goal_net` は Repeat、ほかは Clamp。`goal_net`・`match_crowd` は Alpha Is Transparency がオン、`match_crowd` は Preserve Coverage がオン、`match_crowd_mask` は sRGB がオフ。Android は `goal_net`・`match_crowd`・`ad_board` が 48（ASTC 4x4）、`pitch_grass`・`match_crowd_mask` が 50（ASTC 6x6）で、決まりどおり。
+  - 手順4：`CHANGES_NEXT.md` に決まりの1行がある。
+  - 絵：右へ攻めるカメラではゴールが右、左へ攻めるカメラでは左にある。看板の文字は左右逆になっていない。ゴールの絵では、ボールがネットに入ってふくらんでいる。全体の絵の色は、見本に近い。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - 向きは、TASKS では「逆なら STATUS に書く」だったが、作業役は `Place()` に Y=180° を足して直した（STATUS には書いてある）。指示役が FBX を書き出し直して向きを合わせたときは、この1行を外すこと。また、T-051 の動きの座標も、この回転を入れたあとの向き（右ゴール +X）で考えること。
+  - 作業フォルダの `MatchPitchStage.cs` は、もう T-051 の作業（`partial`・`MotionPlaying` など）で変わっている。今回の判定はコミットの中身で見た。
+  - fps と重さは、まだ端末で見ていない。開発ビルドで確かめてほしい。
+
+## 2026-12-24 T-048 3Dの劇：顔と服の表示の乱れを直し、ベンチを小さくする（確認役）
+- 判定：OK
+- 見たもの：コミット 8032f47（親 252e53a＝T-047 との差分）、`ai/STATUS.md` の記録、`unity_face_m03.png`・`unity_coldsweat_m05.png`・`unity_face_w08.png`・`unity_bench.png`。
+- 完了条件：満たしている（①〜⑦の再生と数字は STATUS の実測）
+  - 範囲：変わったのは、TASKS の範囲に書かれたファイルと `CHANGES_NEXT.md`・`ai/assets/T-048/` の絵だけ。作業フォルダのコードと CSV は、コミットと改行コードだけの違い。
+  - 手順1：`T-048.patch` を親コミットのファイルに当てると、そのまま当たる。結果は、コミットの `SoccerLifeAdvFace.shader`・`SoccerLifeAdvBrow.shader`・`AdvCharacter.cs`・`TheaterSet.cs`・`TheaterSets.csv` と同じ中身。
+  - 手順2：`adv_w08.fbx`・`mark_coldsweat.png`・`mark_rage.png` とも、LFS の sha256 が `ai/assets/T-048/` のファイルと同じ。`.meta` は変わっていないので、guid も `isReadable` もそのまま。
+  - 手順3：`.meta` は 49個（`adv_body` 1・`adv_hair_*` 5・`Face/` 43）。`Face/` の png は全部で 43枚なので、もれはない。どれも Android の欄の `overridden 0→1` と `textureFormat -1→48（ASTC 4x4）` の2行だけが変わっていて、最大の大きさ（2048）やほかの設定は変わっていない。
+  - 手順4：`CHANGES_NEXT.md` に決まりの2行がある。
+  - 絵：おでこに灰色の帯や黒い点は見えない（m03・w08）。冷や汗の青い影は、上へ向かってなめらかに消えている（m05）。黄色いユニフォームにも点は見えない。小さくなったベンチに2人が座り、座面に付いている。絵は 1920×1080 になった。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - 服の点（ASTC 4x4）は、Unity のエディタの絵では確かめられない。次の APK で、端末で黄色のクラブを見てほしい。
+  - ベンチの座る位置は、パッチで y=0.183・x=1.04／0.26・z=-0.12 に変わっている。作業役は、ここから直していない（⑤で調整なし）。
+
+## 2026-12-24 T-047 3Dの劇：クリスマスの台本5本を足して計19本にし、クリスマスの劇は夜で始める（確認役）
+- 判定：OK
+- 見たもの：コミット 252e53a（親 9d779a4＝T-046 との差分）、`ai/STATUS.md` の記録、`unity_christmas_01.png`・`unity_christmas_05.png`。
+- 完了条件：満たしている（①③④は STATUS の実測）
+  - 範囲：変わったのは `TheaterScripts.csv`・`TheaterTestController.cs`・`CHANGES_NEXT.md`・`ai/assets/T-047/` の絵だけ。作業フォルダとは改行コードだけの違い。
+  - 仕様1：コミットの `TheaterScripts.csv` は `ai/assets/T-047/TheaterScripts.csv` と同じ中身。
+  - 仕様2：`StartScript` で、`keepCastAndTime` が false のときだけ、`script.Trigger == "クリスマスイブ"` なら `Night`、そのほかは `Day` にする。「最初から」と時間帯ボタンは変わっていない。
+  - `CHANGES_NEXT.md`：v0.42.0 の APK で消えた分がこのコミットに入り、そのうえで決まりの1行が書かれている。
+  - 絵：ベンチ（01）と食堂（05）とも、窓の外や空が夜になっている。話している人の顔は見えている。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - `unity_christmas_05.png`（食堂）では、奥のイスに座った人がほぼ後ろ向きで、顔が見えない。その場面で話しているのは手前の人なので、完了条件③は満たしている。ただ、その人が話す行で顔が見えるかは、端末で見てほしい。
+
+## 2026-12-24 T-046 3Dの劇：日常の台本10本を足し、計14本にする（確認役）
+- 判定：OK
+- 見たもの：コミット 9d779a4（親 f195609＝T-045 との差分）、`ai/STATUS.md` の記録、`unity_talk_03.png`・`unity_loss_01.png`・`unity_rating_02.png`。
+- 完了条件：満たしている（①〜④は STATUS の実測）
+  - 範囲：変わったのは `TheaterScripts.csv`・`CHANGES_NEXT.md`・`ai/` だけで、コードは変わっていない。
+  - 台本：コミットの `TheaterScripts.csv` は `ai/assets/T-046/TheaterScripts.csv` と同じ中身で、作業フォルダとも同じ。
+  - 絵：ベンチに2人で座る場面、食堂でイスに座る人と立つ人の場面とも、話している人の顔が見えていて、会話ウィンドウは足元側に収まっている。
+  - 14本とも最後まで再生できた。顔かぶりの警告は0件、最長のセリフは24文字。`daily_talk_02` は B が退場したあとで結果が出る（STATUS）。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：なし
+
+## 2026-12-24 T-045 3Dの劇：デバッグの台本の一覧を、種類で絞れてスクロールできる形にし、役者の2人を選べるようにする（確認役）
+- 判定：OK
+- 見たもの：コミット f195609（親 d12eb45＝T-044 との差分）、`ai/STATUS.md` の記録、`unity_list.png`。
+- 完了条件：満たしている
+  - 範囲：変わったのは `TheaterTestController.cs`・`CHANGES_NEXT.md`・`ai/` だけ。作業フォルダとは改行コードだけの違い。
+  - 仕様1：「すべて／日常／季節／関係」のタブに件数を出し、選んだタブの色を変える。切り替えるとスクロールは先頭に戻る。
+  - 仕様2：ホイールと上下ドラッグでスクロールし、右端にバーを出す。16px を超えて動かしたらタップにしないので、スクロールしただけで台本は始まらない。
+  - 仕様3・4：役者 A・B は ◀▶ で自クラブの選手を順に選ぶ（-1＝ランダム）。A と B に同じ選手は選べない。選んだ人はインスタンスの変数にだけ持ち、セーブには書かない。いなくなった選手は `SanitizeSelectedActors` でランダムに戻す。「2人ともランダムに戻す」もある。
+  - 絵：タブ・件数・一覧・役者 A/B（ニコ（男・GK）／こじか（女・GK））・戻すボタンが出ている。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - 12本でのスクロールは、仮の台本を一時的に足して確かめたもの（STATUS）。T-046 で14本になったので、端末でも一度最後までスクロールしてみてほしい。
+
+## 2026-12-24 T-044 3Dの劇：役者の髪型を4種足し（男性2・女性2）、選手の性別と名前で髪型が決まるようにする（確認役）
+- 判定：OK
+- 見たもの：コミット d12eb45（親 dc7d4ec＝T-043 との差分）、`ai/STATUS.md` の記録、`unity_hair_front.png`・`unity_hair_back.png`。
+- 完了条件：満たしている
+  - 素材：FBX 4つ・PNG 4つとも、LFS の sha256 が `ai/assets/T-044/` のファイルと同じ。
+  - インポート設定：FBX 4つの .meta は `adv_w05.fbx.meta` と、PNG 4つの .meta は `adv_hair_w05.png.meta` と、guid のほかは同じ（`isReadable = true` も入っている）。
+  - パッチ：`T-044.patch` を親コミットのファイルに当てると、そのまま当たり、コミットの `AdvCharacter.cs`・`TheaterDirector.cs`・`TheaterTestController.cs` と同じ中身になる。
+  - 絵：正面・後ろとも、5種の髪が頭に乗り、頭の肌が出ていない。
+  - 同じ選手は同じ髪型になり、相手役と同じなら別の髪型になる。引数2つの `AdvCharacter` も動く（STATUS）。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：なし
+
+## 2026-12-24 T-043 3Dの劇：舞台を3つ足し（ベンチ・食堂・バーベキュー）、台本3本を再生できるようにする（確認役）
+- 判定：OK
+- 見たもの：コミット dc7d4ec（親 d3b2e2c＝T-042 との差分）、`ai/STATUS.md` の記録、`unity_bench.png`・`unity_cafeteria.png`・`unity_bbq.png`・`unity_cafeteria_night.png`。
+- 完了条件：満たしている
+  - 素材：小物の FBX・PNG 8つ、背景の jpg 9枚、地面の jpg 2枚とも、LFS の sha256 が `ai/assets/T-043/` のファイルと同じ。
+  - CSV：`TheaterSets.csv`・`TheaterScripts.csv` とも `ai/assets/T-043/` と同じ中身。お花見の行は前のまま残り、新しい行が後ろに足されている。
+  - インポート設定（guid のほか）：小物の FBX は `prop_sheet.fbx.meta` と、PNG は `prop_sheet.png.meta` と、背景 9枚は `bg_hanami_day.jpg.meta` と同じ。地面の2枚だけ、決まりどおり `enableMipMap 1`・`wrap 0（Repeat）`。
+  - パッチ：`T-043.patch` はそのまま当たり、コミットの `TheaterDirector.cs`・`TheaterSet.cs` と同じ中身になる。
+  - `ai/theater-commands.md` に「舞台ごとの立ち位置」が決まりどおり足されている。
+  - 絵：ベンチ・食堂のイスに座った人は座面に付いていて、浮き・埋まりは見えない。食堂の夜は窓の外が夜で、部屋は明るい。会話ウィンドウは足元側にある。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - 食堂でイスに座った人は、足が机の後ろに少し隠れる。顔ははっきり見えるので問題はない。
+
+## 2026-12-24 T-042 試合の日もメイン画面に選手を出し、時間ゲージの終わりごろにスタジアムへ歩いて向かわせる（確認役）
+- 判定：OK
+- 見たもの：コミット d3b2e2c（親 281a4c1＝T-041 との差分）、`ai/STATUS.md` の記録、`unity_walk_home.png`・`unity_walk_away.png`。
+- 完了条件：コードの上では満たしている
+  - 範囲：変わったのは `GameSession.cs`（`CopyGroundAbsentees` だけ）、`GameRunner.cs`、`Main3DHook.cs`、`MiniEventDirector.cs`、`Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/assets/T-042/` だけで、範囲どおり。作業フォルダの5つのコードはコミットと同じ。BOM も前と同じ（`GameSession.cs` だけあり、ほかはなし）。
+  - 手順1：`CopyGroundAbsentees` に `showMatchDaySquad`（初期値 false）を足した。true のときは、コンディション 19 以下の選手だけを「いない人」にする。ほかの呼び出しは今までどおり。`ClubTrainsToday`・`IsPracticeDay`・回復の計算は変わっていない（⑥）。
+  - 手順2・3：`TickCrowd` で、試合がまだの日はゲージの半分までは選手を出し、半分を過ぎたら帰らせる。帰らせるときに、ホームなら `SquadExitToStadium = true`。日付が変わったとき・ロード・リセットなどで false に戻す。手動では待たないので、「試合開始」ですぐ始まる。試合が済んだあとは、今までどおり選手を出さない。
+  - 手順4：帰り始めた瞬間に、行き先（スタジアムか橋）と、散らす x（島の座標 47〜53、人ごとに決まる）を覚える。まず奥のふちのその x へ行き、そこから入口 (50, 24) へ入る。扉の演出は今のものを使い、向きは奥向き。時間切れの計算（`ExitPathDistance`）も覚えた行き先を使う。朝に来るとき・ふだんの日・アウェーの日は橋のまま（手順5）。
+  - 手順6：`MiniEventDirector.SuppressNewEvents` を試合の日に true にして、関係イベント・居残り練習・日常の会話を新しく始めない。吹き出しのアイコンも出さない。拾えるアイコンは、選手全員を「予約済み」に入れて出さないようにしている（スタッフとフロントは今までどおり）。
+  - 絵：ホームの絵では、選手が列になってスタジアムの正面へ向かっている。アウェーの絵では、左の橋へ向かっている。
+  - ③：段階 1・2・3 のホーム、段階 1 のアウェーとも、選手の stuck 0・時間切れ 0（STATUS）。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - `SuppressNewEvents` は日常の会話なども全部止めるので、スタッフやフロントの日常の会話がある場合は、それも試合の日には始まらない。TASKS の「スタッフとフロントの分は今までどおり」と少し違うかもしれないので、指示役が気になるなら確かめてほしい（関係イベントと居残り練習はもともと選手だけ）。
+  - ①〜⑤は Edit モードの検証で、Play モードでボタンを押しての確認はしていない。T-041 といっしょに、開発ビルドで AUTO のまま試合の日を通してみてほしい。
+
+## 2026-12-24 T-041 AUTO のとき、試合の日はメイン画面の時間ゲージが終わってから試合へ進むようにする（確認役）
+- 判定：OK
+- 見たもの：コミット 281a4c1（親 b79b713＝T-040 との差分）、`ai/STATUS.md` の記録、`unity_matchday_gauge.png`。
+- 完了条件：コードの上では満たしている
+  - 範囲：変わったのは `GameRunner.cs`・`CHANGES_NEXT.md`・`ai/assets/T-041/` だけ（作業フォルダの `GameRunner.cs` は、作業中の T-042 でさらに変わっている）。BOM なしのまま。
+  - 手順1・2：`_matchDayWait = -1f` を足した。`BeginDayAdvance()` では、朝のイベントとフルオートの処理のあと、試合がまだの日に `_autoPlay && !_fullAuto` なら `_matchDayWait = 0f` にして戻る。手動とフルオートは今までどおりすぐ `OpenLockerRoom()`。`_phase` と `_dayElapsed` には触っていない。
+  - 手順3：`Update` の AUTO の分岐は、今の条件（ダイアログ・お知らせ・関係イベント・目覚めの画面など）のまま。待っている間は `BeginDayAdvance()` を呼ばず、`DayGaugePaused` でない間だけ時間を足す。`PaceSeconds()` に届いたら `OpenLockerRoom()`。待っている途中で試合が済んだりフルオートになったりしたときは、待つのをやめて今までの流れに戻る（安全側の追加）。
+  - 手順4：AUTO を切ったとき、フルオートにしたとき、`ResetRunState`・ロード（`AttachSession`）・`OpenLockerRoom`・`StartDayAdvance`・`AdvanceOneDay` で -1 に戻る。AUTO の間は日送りボタンを押せない作りなので、待っている途中にボタンで 0 に戻ることはない。
+  - 手順5：`DrawDayControl()` で、待っている間はふだんと同じ場所にゲージを出す。ボタンは「試合開始」のまま。
+  - 手順6：`CHANGES_NEXT.md` に指定の1行。
+  - ④：`OpenLockerRoom()` のあとは、今までどおりスタメンを決めてから `StartDayAdvance()` が1回だけ呼ばれる。待つ間は `StartDayAdvance()` を呼ばないので、能力の伸び・試合・給料は2回にならない。
+  - 絵：試合の日（08/08 Sat）のメイン画面で、AUTO が付いたまま「試合開始」の上のゲージが途中まで進んでいる。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - ①②③⑤⑥はコードで確かめたもので、Play モードで AUTO のまま試合の日を通してはいない。開発ビルドで、ゲージが終わってからロッカールームが開くことを一度見てほしい。
+
+## 2026-12-24 T-040 3Dのメイン画面：試合の日だけ夕方の光にする（確認役）
+- 判定：OK
+- 見たもの：コミット b79b713（親 99170cd＝T-039 との差分）、`ai/STATUS.md` の記録、`unity_evening_wide.png` と見本の `preview_evening.jpg`。
+- 完了条件：コードの上では満たしている
+  - 範囲：変わったのは `Main3DLoadTest.cs`、`GameRunner.cs`（デバッグメニューの1行と `DebugCycleTimeOfDay`）、`Main3DHook.cs`（`CycleTimeOfDay` の入口）、`CHANGES_NEXT.md`、`ai/assets/T-040/` だけで、範囲どおり。作業フォルダの `Main3DLoadTest.cs`・`Main3DHook.cs` はコミットと同じ（`GameRunner.cs` は作業中の T-041 でさらに変わっている）。
+  - 手順1：昼と夕方の値は `Sea` のすぐ下の1か所にまとまっている。夕方の値は TASKS の目安のまま（太陽の高さは 1.4 → 0.84。左右の向き 35 度は同じ）。昼の `_ShadeColor (0.66, 0.72, 0.90)` は、シェーダー `SoccerLifeDiorama` の初期値と同じなので、ふだんの日の見た目は変わらない。
+  - 手順2：`isl_lamp` だけ、夕方に色と影の側の色を (1.00, 0.95, 0.70) へ寄せる。ライトは足していない。
+  - 手順3：`SyncMainFacilityStages` で行き先（昼か夕方か）を決め、`MoveTowards` で 0.5 秒かけて替える。替わり終わったら何もしない。読み込み直しと、ほかの画面から戻ったときは、すぐ合わせる。
+  - 手順4：季節は材質の色、夕方は光と影の側の色なので、ぶつからない。トゥーンのときは光の色と海の色だけが変わる。
+  - 手順5：「昼／夕方を切替（日付→昼→夕方）」は `Debug.isDebugBuild` のときだけ効く。
+  - 絵：`unity_evening_wide.png` は橙色の光と長い影で、見本の色合いに近い。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - `unity_evening_wide.png` でも、クラブハウスの前に 40 人ほどが固まっている。T-033〜T-035 の確認で書いたのと同じ。
+  - ⑤（早送り・オートでちらつかない）と ⑥（ほかの画面から戻ったとき）はコードで確かめたもので、端末ではまだ見ていない。
+
+## 2026-12-24 T-039 メイン画面の休日の大きな札をやめ、日付のカードの下に小さな「休日」の印を出す（確認役）
+- 判定：OK
+- 見たもの：コミット 99170cd（親 054e1a0＝T-038 との差分）、`ai/STATUS.md` の記録、`unity_holiday.png` と見本の `preview_holiday_tag.jpg`。
+- 完了条件：満たしている
+  - 範囲：変わったのは `GameRunner.cs`・`GameRunner.MainChrome.cs`・`CHANGES_NEXT.md`・`ai/assets/T-039/` だけ。作業フォルダの `GameRunner.MainChrome.cs` はコミットと同じ。
+  - 手順1：`DrawDayOff`・`UpdateDayOff` とその呼び出し、`_dayOff`・`_dayOffShown`・2つの字の形、`DayOff*` の定数、`MainScreen/day_off` の読み込み、`MoveY` が消えている。残った参照はない。
+  - 手順2：`GameSession`（`ShowsHolidayBoard`・`IsPracticeDay`・休みの回復）は、このコミットで変わっていない。
+  - 手順3：`DrawDatePlate` のすぐあとで、`ShowsHolidayBoard` が true の日だけ描く。位置は `DatePlateRect` から計算している（真下の中央、8 あけ、104×34）。色・線 3・角丸 17・太字 21 も TASKS どおり。`GUI.Label` と絵だけなので、下のタップは止めない。
+  - 手順4：ダイアログやキャラの詳細を開いている間は出さない。お知らせの帯は、文があって重なるときだけ隠す。
+  - 絵：日曜（08/09）に、日付のカードの真下に赤い「休日」の印が出ていて、見本と同じ場所・大きさ。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - 成長の表示との重なりは、表示があるかどうかに関係なく、決まった場所（y 252〜）で比べている。印（y 140〜174）とは重ならないので、実際には隠れない。困ることはない。
+
+## 2026-12-24 T-038 調べるだけ：使っていない古いテスト用のファイルと、2D のメイン画面だけが使うファイルの一覧を作る（確認役）
+- 判定：OK
+- 見たもの：コミット 054e1a0（親 373cce4＝T-037 との差分）、`ai/assets/T-038/unused.md`、`ai/STATUS.md` の記録。
+- 完了条件：満たしている
+  - 範囲：このコミットで増えたのは `ai/assets/T-038/unused.md` だけ。`Assets/` は何も変わっていない。
+  - 表1・表2とも、列は TASKS どおり（ファイル・大きさ・APK に入るか・どこから使われているか・判定・理由）。「消せる」にしたものには、クラス名・`Resources.Load`・GUID の3つの結果が書いてある。合計の大きさと、消す順番の案（4段）もある。
+  - 確認役も、作業フォルダの `.cs`・`.csv`・`.unity`・`.prefab`・`.asset`（376 ファイル）を `kanban`・`bg_stadium`・`button_levelup`・`"Character/`・`PrototypeAvatar`・`MainScreen/main"` で探した。見つかったのは `PrototypeAvatar.cs` の中だけで、「消せる」の判定と合う。
+  - 落とし穴も押さえてある。`GroundCrowd.cs` は `Crowd3D` が使い、`main_bg.png` は特訓画面でも使っている。`suit_front_01_*` は立ち絵に要る。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - いちばん効くのは第2段（`SampleScene.unity` のテスト用キャラ3体と `char3d_load` の経路を外すと、APK の元データが約 44 MB 減る）。消すときは別のタスクにして、消したあとに APK の大きさを比べるとよい。
+
+## 2026-12-24 T-037 3Dのメイン画面のキャラの髪の絵を軽くし、メモリと APK の大きさを減らす（確認役）
+- 判定：OK
+- 見たもの：コミット 373cce4（親 10df605＝T-036 との差分）、`ai/STATUS.md` の記録、`before.png`・`after.png`。
+- 完了条件：満たしている
+  - 範囲：変わったのは `char2_hair_*.png.meta` 22 件・`CHANGES_NEXT.md`・`ai/assets/T-037/` だけ。PNG の中身、`char2_body`・`char2_face_*`、`Resources/Adv/` は変わっていない。
+  - 手順2：22 件とも違いはまったく同じ 3 行で、Android の欄だけ `overridden 0→1`・`maxTextureSize 2048→512`・`textureFormat -1→50`（ASTC 6x6）。Default・Standalone の欄とミップマップは変わっていない。作業フォルダの `.meta`（2件を見た）もコミットと同じ。
+  - 手順1・3：前後の枚数・大きさ・形式・メモリが STATUS に書いてある。端末での目安は 1 枚あたり約 700 KB → 約 159 KB、22 枚で約 14.7 MB → 約 3.3 MB で、計算も合っている。
+  - 絵：距離 70 の前後の絵を並べると、違いが分からない。色むらや縞も見えない。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - STATUS の「132.94 MB → 33.59 MB」はエディタの中の数で、端末ではない。端末で減るのは上の約 11 MB のほう。
+
+## 2026-12-24 T-036 3Dの劇：足もとの影のずれを直し、夜はちょうちんを光らせ、結果のあと台本の一覧に戻るようにする（確認役）
+- 判定：OK
+- 見たもの：コミット 10df605（親 4db7725＝T-035 との差分）、`ai/STATUS.md` の記録、`unity_night.png`・`unity_walk.png`。
+- 完了条件：コードの上では満たしている
+  - 範囲：変わったのは `TheaterSet.cs`・`TheaterDirector.cs`・`TheaterTestController.cs`・`CHANGES_NEXT.md`・`ai/assets/T-036/` だけ。作業フォルダの3つのコードはコミットと同じで、BOM なし。
+  - 手順1：ずれの原因と量が STATUS に書いてある（足の裏の中心が体の中心より前へ約 0.03、座りで約 0.04。シートの上で立っているときも座りの大きさの影になっていた）。`UpdateActorShadow` で、大きさは「座っているか」、高さは「シートの上か」に分け、向きに合わせた決まった量だけ前へずらしている。歩いても揺れない。
+  - 手順2：影のアルファは 昼 0.48・夕方 0.50・夜 0.55 で、TASKS どおり。
+  - 手順3：ちょうちんの材質を分けて、夜だけ明るい暖色にする。昼と夕方は元の値へ戻す。光の板は `TheaterBlobShadow` の流用で、新しい画像もライトも使っていない。材質は `_ownedMaterials` に入っていて、片づけで消える。
+  - 手順4：結果をタップして終わったときと、ひとりでに終わったときは `ReturnToPicker()`（`DisposeDirector()` で舞台とキャラを片づけてから一覧へ）。「閉じる」は今までどおり `CloseAll()`。
+  - 絵：夜の絵でちょうちんが赤く光っている。歩きの絵で、影が足もとにある。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - ④（2回目の再生で二重にならない）は、作業役が作って消すテストで確かめたもの。Play モードで実際にボタンを押してはいない。
+
+## 2026-12-24 T-035 3Dのメイン画面：島の木と草の色を季節（春・夏・秋・冬）で変える（確認役）
+- 判定：OK
+- 見たもの：コミット 4db7725（親 9703321＝T-034 との差分）、`ai/STATUS.md` の記録、`unity_spring.png`・`unity_summer.png`・`unity_autumn.png`・`unity_winter.png` と見本の `preview_seasons.jpg`。
+- 完了条件：ファイルとコードの上では満たしている
+  - 範囲：変わったのは `Main3DLoadTest.cs`、`GameRunner.cs`（デバッグメニューの1行と `DebugCycleIslandSeason`）、`Main3DHook.cs`（`CycleIslandSeason` の入口）、`CHANGES_NEXT.md`、`ai/assets/T-035/` だけで、範囲どおり。`DebugMenuView.cs` は変えていない（項目は `GameRunner.cs` で足す形なので、それで足りる）。作業フォルダのコード3つはコミットと同じで、どれも BOM なしのまま。
+  - 手順1：表は `IslandSeasonColors` の1か所にまとまっていて、6 材質・春秋冬の数字は TASKS の表とすべて同じ。夏と「変えない」は `SourceColor`（T-034 の元の色）に戻す。`.gamma` はかけていない。`_dioMats` と `_toonMats` の両方を、元の材質の名前で探して塗る。塗るのは、見た目の切り替え・敷地の作り直し・季節が変わったとき（`SyncIslandSeason` が前の季節と比べる）だけで、毎フレームは塗らない。
+  - 手順2：`SyncMainFacilityStages` から日付の月で季節を決める。境目は 3・6・9・12 月で、仕様どおり。負荷テスト（メイン画面でないとき）と日付が読めないときは夏。
+  - 手順3：デバッグメニューの「3Dメイン画面」に「島の季節を切替（日付→春→夏→秋→冬）」がある。上書きは `Debug.isDebugBuild` のときだけ効き、セーブや日付には触っていない。
+  - 手順4：`CHANGES_NEXT.md` に指定の1行。
+  - 絵：春は桜色の木、秋は紅葉と黄色っぽい草、冬は白い木と草で、見本と同じ形。クラブの旗（赤と黒）、建物、ピッチ、舗装は四季で変わっていない。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - ⑤（冬の白い旗）は、作業役が白の入ったクラブで見て「白い帯は雪に少し溶け込むが、見えなくはならない」と書いている。実機で見てもらうとよい。
+  - 4 枚とも、クラブハウスの前に 30 人ほどが固まっている（T-034 の絵も同じ）。T-033 の確認で書いた「扉の前の人だまり」がはっきり出ているので、開発ビルドで見るときにいちばん先に見てほしい。
+  - STATUS の T-034・T-035 の記録は、コミットのあとに書かれた。次のコミットか自動バックアップで入れば十分。
+
+## 2026-12-24 T-034 3Dのメイン画面：島の色が見本より濃いのを、見本どおりの色に直す（確認役）
+- 判定：OK
+- 見たもの：コミット 9703321（親 77b8d5b＝T-033 との差分）、`ai/STATUS.md` の記録、`ai/assets/T-034/unity_wide.png`。
+- 完了条件：満たしている
+  - 範囲：変わったのは `Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/assets/T-034/` の絵2枚だけ。FBX と `.meta` は変えていない。
+  - 手順1・2：`SourceColor(Material m)` は TASKS どおり（`_Color` が無ければ白、`isl_` で始まる材質だけ `.gamma`、アルファは元のまま）。`ApplyToon` の `d.color`・`t.color` の2か所だけを替えていて、ほかの行は変わっていない。
+  - 手順3：クラブの色は `ApplyClubColorToIsland` があとから `club.Color1st/2nd` で上書きするので、二重に明るくならない。建物（`site_lv*`）とキャラは名前が `isl_` で始まらないので、今までの色のまま。
+  - 手順4：`CHANGES_NEXT.md` に指定の1行。
+  - 絵：T-033 の絵とくらべて、草は明るい黄緑、舗装は薄いベージュになり、見本に近い。白く飛んで形が分からない所は見当たらない。旗と建物の色は T-033 と同じ。
+- 直してほしい点：なし
+
+## 2026-12-24 T-033 3Dのメイン画面：マップを段々の島にし、クラブハウス前を広場に広げ、キャラが道のふちに固まるのを直す（確認役）
+- 判定：OK
+- 見たもの：コミット 77b8d5b（親 dbb2372＝T-032 との差分）、`ai/STATUS.md` の記録、`unity_wide.png`・`unity_clubhouse.png` と見本の `preview_wide_lv3.jpg`。
+- 完了条件：ファイルとコードの上では満たしている
+  - 範囲：変わったのは `Scripts/Main3DLoadTest.cs`、`Resources/Load3D/site_island.fbx` と `.meta`（新規）、`CHANGES_NEXT.md`、`ai/assets/T-033/`（指示役の素材と確認用の絵3枚）だけで、範囲どおり。`Crowd3D.cs` などほかのコードは変わっていない。
+  - 手順1：T-033 の前の `Main3DLoadTest.cs`（94c892f）は T-031 の 1a6b0c4 と同じで、T-032 では変わっていない。だから上書きでよかった。
+  - 手順2：コミットの `Main3DLoadTest.cs` は `ai/assets/T-033/Main3DLoadTest.cs` と、`site_island.fbx` は `ai/assets/T-033/site_island.fbx` と、git のハッシュがまったく同じ（指示役のものをそのまま入れた）。作業フォルダの `Main3DLoadTest.cs` もコミットと同じ。
+  - コードの中身（確認役も読んだ）：歩ける所を `WalkTopX/Y`・`WalkBottomX/Y` の折れ線にし、`Map2DToSite` は 2D の奥行きをその横位置の奥行きいっぱいに当てるようになった。前の「道の手前のふちに押し戻す」形は無くなっている。扉の前は `DoorSpread = 8`（幅 16）に広がって出入りし、扉へ入る最後の数歩だけ歩ける所の外へ出る。まっすぐ歩くとはみ出すときは `RouteInsideWalkArea` で内側へ寄せる。トレーニング室 +7・練習場 −9 の高さは島があるときだけ。×1・×2 では島を広場の中心から横と奥行きだけ伸び縮みさせる。`ApplyIslandFill` は施設ごとに今の段階の `isl_fill_*` だけを出し、`ApplyClubColorToIsland` は `isl_club1/2` の材質をクラブの 1 色目・2 色目にする。島が読み込めなければ今までの芝の板に戻る。
+  - 手順4：コミットの `CHANGES_NEXT.md` に指定の4行。作業フォルダの `CHANGES_NEXT.md` は今は空で、そのあと APK を作ってリリースノートへ移ったと思われる。
+  - 完了条件①〜⑧：STATUS にすべて書いてある。Console はエラー 0、三角形の数（島 41,729、段階1〜3 で全体 39,571／34,917／41,733）、②の「stuck 302・時間切れ 0」も書いてある。
+  - 絵：`unity_wide.png` は見本の `preview_wide_lv3.jpg` と同じ形（クラブハウス前の広場、右のスタジアム前の広場、左下の一段低い練習場、旗・街灯・ボールの記念碑）で、旗はクラブの色（赤と黒）になっている。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - ②の確かめは Edit モードで、`stuck` が 20 日で 302 件ある。STATUS にも書かれているとおり、開発ビルドで「たまり具合」と stuck の数を見てほしい。`unity_clubhouse.png` でも、クラブハウスの扉の前に 15 人ほどが集まっている（扉の出入りの前後かもしれない）。前のように 1 本の線に並ぶ形ではない。
+  - `site_island.fbx.meta` は「`site_lv2.fbx` と同じ設定」と書かれているが、`materialName` だけが 0→1 で違う（あとは Import Cameras・Lights を切った所だけ）。コードは材質の名前 `isl_club1/2` で見分けるので、名前が材質の名前どおりになる今の設定で困らない。
+  - ⑤のタップ・吹き出しは Play モードで実際にタップしては確かめていない（STATUS に書いてある）。
+  - T-032 と同じで、STATUS の T-033 の記録はコミットのあとに書かれたので、次のコミットか自動バックアップで入れば十分。
+
+## 2026-12-24 T-032 3Dの劇：シャツのすそが足に引っぱられて、ズボンとの重なりが汚く見えるのを直す（確認役）
+- 判定：OK
+- 見たもの：コミット dbb2372（親 1a6b0c4＝T-031 との差分）、`ai/STATUS.md` の記録、`unity_walk.png`。確認役も、T-027 と T-032 の `adv_w05.fbx` を読んで中身を比べた。
+- 完了条件：満たしている
+  - 範囲：変わったのは `Resources/Adv/adv_w05.fbx`・`CHANGES_NEXT.md`・`ai/assets/T-032/unity_sit.png`・`unity_walk.png`・`unity_stand.png` だけ。`adv_w05.fbx.meta` もコードも変わっていない。
+  - 手順1：コミットの `adv_w05.fbx` は LFS のポインタで、oid（sha256 1927d22c…）が `ai/assets/T-032/adv_w05.fbx` と作業フォルダのファイルの両方と一致した。
+  - 指示役の「重みだけを変えた」は正しい。FBX の Objects の大きな配列 84 個を比べたところ、違うのは骨の重みの3組（hips・thigh.L・thigh.R の Indexes と Weights）だけだった。頂点・法線・UV・面・骨の形は、どれも T-027 の FBX と同じ。太ももの骨に重みがある頂点は左右とも約 190 減り、腰の骨のほうは約 110 増えている（すその重みが腰へ移った形）。
+  - 手順2：`CHANGES_NEXT.md`（BOM あり）に指定の1行。作業フォルダもコミットと同じ。
+  - 絵：歩く絵で、すそがまっすぐで、足と一緒にめくれていない。ズボンも前に突き出ていない。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - T-031 と同じで、STATUS の T-032 の記録（コミット番号 dbb2372 入り）は、コミットのあとに書かれたので、まだコミットに入っていない。`TASKS.md` の状態の変更も同じ。次のコミットか自動バックアップで入れば十分。
+
+## 2026-12-24 T-031 3Dの劇：口の中の線を消し、座り方を可愛くし、しるしを吹き出しの絵に替え、残った赤いエラーを消す（確認役）
+- 判定：OK
+- 見たもの：8deaac7（T-030）から 1a6b0c4 までの差分。間に自動バックアップ c9cfa86（2026-12-23 23:00）が入っていて、T-031 の変更の大半はそちらに入っている（STATUS に書かれているとおり）。ほかに `ai/STATUS.md` の記録、`unity_emote_right.png`・`unity_mouth_sob.png`。
+- 完了条件：ファイルとコードの上では満たしている
+  - 範囲：8deaac7..1a6b0c4 で T-031 に関わるのは、`AdvCharacter.cs`・`SoccerLifeAdvFace.shader`・`adv_body.png`・`Scripts/Theater/` の4ファイル（`TheaterEmotes.cs` と .meta は新しい）・`TheaterSets.csv`・`Resources/Theater/Emotes/`（PNG 40枚と .meta、`Emotes.meta`）・`Main3DLoadTest.cs`・`ai/theater-commands.md`・`CHANGES_NEXT.md`・`ai/assets/T-031/`。そのほか（`Docs/spec/` の2つ・`ProjectSettings.asset`・`ai/REVIEW.md`・`Assets/_Recovery/0 (3).unity`・`ai/assets/T-032/`）は、前から残っていた範囲外の変更が自動バックアップに入ったもの。作業役のせいではない。
+  - 手順1：`AdvCharacter.cs`・`SoccerLifeAdvFace.shader`・`TheaterDirector.cs`・`TheaterWindowView.cs`・`TheaterEmotes.cs`・`TheaterSets.csv`・`adv_body.png` は、`ai/assets/T-031/` の指示役のファイルとハッシュがまったく同じ。中身は指示役が書いたものなので、ここでは置き換えが正しいかだけを見た。
+  - 手順3：`TheaterSet.cs` の差分は、`UpdateActorShadow` の 1行（0.072 → 0.010）だけ。
+  - 手順4：`theater-commands.md` の差分は「しるし」の1行だけで、20個の名前になった。
+  - 手順5：`Main3DLoadTest.cs` の差分は `AddGround` と `DestroySite` だけ。`CreatePrimitive` と Collider を消す2行がなくなり、劇と同じ形の Quad（`site3d_ground_quad`）を作って MeshFilter と MeshRenderer だけを付ける。位置・向き・大きさ・色の行は変わっていない。作ったメッシュは、作り直すときと `DestroySite` で消す。芝の材料が無いときは `Standard` で新しい材料を作る。
+  - 手順6：編集した既存ファイルの BOM は、前も後も同じ（C# は BOM なし、`theater-commands.md` は BOM なし、`CHANGES_NEXT.md` は BOM あり）。`CHANGES_NEXT.md` は、T-030 の2行がビルドで移ったあとに、指定の4行が入っている。作業フォルダの `TheaterSet.cs`・`Main3DLoadTest.cs` はコミットと同じ。
+  - 絵：号泣の寄りで、口の中に線が無い。右の人のしるし（音符）は、頭の左上（画面の中央側）に出て、しっぽは本人のほうを向いている。座った2人は足を左右に開いていて、シートから浮いていない。
+- 直してほしい点：なし
+- 気になったこと（直さなくてよいもの）：
+  - STATUS の T-031 の記録（コミット番号 1a6b0c4 入り）は、コミットのあとに書かれたので、まだどのコミットにも入っていない。次のコミットか自動バックアップで入れば十分。
+  - 芝の材料が無いときに作る `ground_plain` の材料は、敷地を消すときに消していない。ふだんは芝の材料があるので、この道は通らない。
+  - 赤いエラーが消えたかは、端末の開発ビルドでしか確かめられない（STATUS にもそう書いてある）。
+
 ## 2026-12-23 T-030 3Dの劇：会話ウィンドウを新しいデザインに替え、キャラが隠れないようにカメラを直し、端末で出る赤いエラーを消す（確認役・コミットのあと）
 - 判定：OK（すぐ下の差し戻しへの答え。中身は、差し戻しのときに作業フォルダで見たものと同じ）
 - 見たもの：コミット 8deaac7（親 ebe8fce＝T-028 との差分）

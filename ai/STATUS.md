@@ -14,6 +14,519 @@
 
 ---
 
+## 2026-12-24 T-051 試合の3D化の第2段：サッカーの動き14種と場面5つを入れ、デバッグメニューのピッチで再生できるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Match3D/soccer_motion.bytes`（と `.meta`）、`Assets/SoccerLife/Scripts/Match3D/SoccerMotionData.cs`・`SoccerPoseMath.cs`・`SoccerPoseRig.cs`・`MatchPitchStage.Motion.cs`（と各 `.meta`）、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs`・`MatchPitchTestController.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Resources/Adv/AdvExpressions.csv`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-051/unity_goal.png`・`unity_celebrate.png`・`unity_slide.png`・`unity_dodge.png`・`unity_header.png`
+- したこと：
+  - **手順 1（新規ファイル配置・パッチ適用）**：
+    - `ai/assets/T-051/` から `soccer_motion.bytes` を `Assets/SoccerLife/Resources/Match3D/` へ、`SoccerMotionData.cs`・`SoccerPoseMath.cs`・`SoccerPoseRig.cs`・`MatchPitchStage.Motion.cs` を `Assets/SoccerLife/Scripts/Match3D/` へ配置（全 5 ファイル SHA256 一致確認、Unity リフレッシュで `.meta` 生成）。
+    - `ai/assets/T-051/T-051.patch` をクリーンに適用（`MatchPitchStage.cs`・`MatchPitchTestController.cs`・`AdvCharacter.cs`・`AdvExpressions.csv`〔表情 6 行 `focus`・`shout`・`call`・`dive`・`closed`・`relief` を追加し計 19 種〕）。既存ファイルの BOM・改行コードを維持（`MatchPitchStage.cs`・`MatchPitchTestController.cs`・`AdvExpressions.csv` は BOM なし・LF、`AdvCharacter.cs` は BOM なし・CRLF）。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **待ち時間・エディタ fps（選手 14 人の「パスからゴール」PlayMode 実測）**：
+    - `MatchPitchStage` 初期化：`0.846` 秒
+    - `PlayScene(0)`（14 人生成＋初回描画）を開いたときの待ち時間：**`0.851` 秒**
+    - エディタでの `TickAndRender`（1920×1080 MSAA 4x・30 フレーム計測）：平均 **約 `451` fps**（1 フレーム平均約 `2.2` ms、最遅約 `3` ms）
+  - **完了条件 1〜7 の確認状況（Unity 6000.3.26f1・PlayMode 実機検証、指示役の注意に従い 1 回 1〜2 場面に分割し都度 `Dispose()` ＋ `Resources.UnloadUnusedAssets()` を実施）**：
+    1. 場面 5 つすべて再生でき、見本の動画・絵と同じ動き・向き・カメラ（左右・前後逆転や手足首のねじれなし）：OK（`パスからゴール`〔14 人・7.17s〕・`ドリブルを奪う`〔7 人・4.27s〕・`パスを切る`〔7 人・4.17s〕・`かわして抜く`〔7 人・3.87s〕・`ヘディング`〔9 人・5.57s〕の 5 場面すべてを確認し、`unity_goal.png`・`unity_celebrate.png`・`unity_slide.png`・`unity_dodge.png`・`unity_header.png` および `intercept` の撮影画像を見本 `preview_motion.jpg` と目視照合済み）。
+    2. 選手の表情が場面の中で変わる：OK（`パスからゴール` で `call -> focus -> shout -> normal -> sparkle -> smile`・`focus -> dive -> tear`、`ドリブルを奪う` で `focus -> surprise -> tear`・`focus -> shout -> sparkle -> smile` 等を確認。`[Match3D]` の表情不足警告 0 件、画像でも真剣・叫び・驚き・必死・キラキラ・笑顔の変化を目視確認）。
+    3. 接地・スライディング＆横っ飛びの突き抜けなし・両手を上げた喜び時のシャツ脇：OK（`BakeMesh` 実測で接地良好、スライディング時も `minY = 0.005`〔Scene 1〕・`-0.010`〔Scene 2〕・`0.013`〔Scene 3〕で地面突き抜けなし。横っ飛びは `goal_net.png`・`header_net.png`・単体 `gk_dive_l` 撮影画像で地面突き抜けなしを目視確認。両手を上げて喜ぶ場面 `unity_celebrate.png` および単体 `celebrate` でシャツの脇が三角にとがらないことを目視確認）。
+    4. ゴールの演出・芝の切れ端・ボールの回転：OK（`パスからゴール` で右ゴール奥側 `bulge_far` が最大約 `74` に膨らみ観客 `_Cheer` 上昇、`ヘディング` で右ゴール手前側 `bulge_near = 74.1`〔`bulge_far = 0.0`〕に膨らみ観客 `_Cheer = 0.85` 上昇を目視確認。スライディング 3 場面で `puff` 最大 20〜22 個〔芝の切れ端 `m3d_puff_grass` 最大 16〜17 個〕が飛ぶことを目視確認。ボールの黒い五角形パッチ 12 個が表示され、転がりに合わせて 1626°〜2755° 回転することを確認）。
+    5. 「動き：1つずつ」全 14 種と「速さ：ゆっくり」：OK（`run`・`dribble`・`pass`・`shoot`・`header`・`hurdle`・`slide`・`lunge`・`stumble`・`gk_ready`・`gk_dive_l`・`celebrate`・`idle`・`slump` の 14 種すべてエラーなく順に再生。`MotionSpeed = 0.4f` で通常 `1.0f` と同じ実時間経過後の進行が遅くなることを確認）。
+    6. 「動きを止める」復帰・既存操作・開け閉め 5 回：OK（`SetView` で `MotionPlaying = False`・立っている選手 6 人へ復帰し、カメラ左攻め・左ゴール演出〔`leftGoalNet = 51.2`〕・観客の入り `0.30`・選手の非表示／再表示〔`0 / 6`〕が従来どおり動作。開け閉め 5 回くり返しでエラー 0 件）。
+    7. 劇 2 本と「劇のキャラを表示」の回帰確認：OK（`relation_friend_01`〔昼・15/15 完了〕・`season_christmas_01`〔夜・17/17 完了〕・`AdvStage` / `AdvCharacter`〔全 19 表情切替・全身・うなずく・口パク〕を実行・撮影して目視確認し、キャラの体が崩れないことを確認）。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`warningCount: 0`、`[Match3D]`・`[Adv]` のエラーおよび警告も 0 件）
+- CHANGES_NEXT.md：`- デバッグメニューの試合（3D）に、サッカーの動き14種と場面5つの再生を追加`
+- コミット：`2cc66a0`（`T-051 試合の3D化の第2段：サッカーの動き14種と場面5つを入れ、デバッグメニューのピッチで再生できるようにする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-050 3Dの劇：続きものの劇「友達から恋人になるまで」5話を足し、1話から順に続けて見られるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-050/unity_recap.png`・`unity_story_04.png`・`unity_story_05.png`・`unity_list.png`
+- したこと：
+  - **仕様 1（台本置換）**：`ai/assets/T-050/TheaterScripts.csv`（既存 19 本＋新規 5 本 `story_love_a_01`〜`05`＝計 24 本、UTF-8・BOM なし）で `Assets/SoccerLife/Resources/Theater/TheaterScripts.csv` を置き換え。T-047 以降の Assets 側台本への独自修正が無いことを先頭 290 行の比較で確認済み。
+  - **仕様 2（読み込み）**：`TheaterScriptDef` に `Story`・`Episode`・`MemoryAdd`・`Recap` を追加し、`TheaterDirector.LoadScripts()` で 13〜16 列目を読むように対応。列が無い行・空欄は空文字と 0 のまま、値が何行目に書いてあっても読めるように実装。
+  - **仕様 3（「前回」の 1 行）**：`TheaterDirector.PlayMode` に `Recap` を追加し、`Recap` が空でない話では最初の命令を始める前に「前回：〇〇」（`{A}`・`{B}` 展開済み）を `TheaterWindowView.DrawResultWindow` で表示。この間は役者を出さず舞台のみ表示し、タップまたは 2.5 秒待機（早送り ×3 なら約 0.83 秒に短縮）で `Action` に移って 1 つ目の命令を開始。
+  - **仕様 4（続けて見る）**：`TheaterTestController` で結果終了処理（`LateUpdate` と `DrawPlayback` のタップ）を共通関数 `HandleDirectorFinished()` に統合（1 回のタップで 2 話進まない）。同じ `Story` の次話（`Episode + 1`）があれば一覧に戻らず `StartNextEpisode` で前の話の `Dispose()` ＋ `Resources.UnloadUnusedAssets()` を行ったあと、同じ 2 人・同じ早送り状態・時間帯は昼からすぐ開始。最終話後および既存 19 本は従来どおり一覧に戻る。「最初から」はその話の最初（「前回」の 1 行）に戻り、「閉じる」で劇を終える。また PlayMode 実機検証向けに `TheaterTestController` の公開状態プロパティ／操作メソッド（`SetKindFilter`・`TapPlayback`・`PlayScript` 等）と `TheaterDirector.GetActorHairStyle` を整備。
+  - **仕様 5（役者の選び方）**：`TheaterTestController.PickActorsFromSquad` で、条件が「異性」なら男女 1 人ずつ、きっかけが「恋人になる」なら 18 歳以上（`Player.Age >= 18`）からランダム選出。片方指定時は相手の異性（および 18 歳以上）から選び、2 人とも指定時は同性でもそのまま再生。条件に合う選手がいなければ従来選出へ戻し `[Theater]` 警告を 1 行出力。自クラブ無し時は「異性」台本のみ B を男性「ハルト」に変更。条件が空かつきっかけも「恋人になる」でない台本の選び方は従来どおり。
+  - **仕様 6（一覧表示）**：続きものは行ラベルに話数を追加（例：`【恋人になる】 第1話 story_love_a_01  （舞台：ベンチ / 17行）`）。並びは CSV 順のまま。
+  - **仕様 7（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 2 行を追記（CSV・C# 3 ファイルは BOM なし維持）。
+  - **完了条件 1〜6 の確認状況（Unity 6000.3.26f1・PlayMode 実機検証、指示役の注意に従い 1 回 1〜2 本に分割して都度 `CloseTheater`＋`Resources.UnloadUnusedAssets()` を実施）**：
+    1. 5 話とも最後まで再生完了・顔かぶりなし・枠はみ出しなし：OK（`story_love_a_01`〔17/17・`minHeadDx=324.4px`・最長 17 字〕、`02`〔16/16・`596.6px`・23 字〕、`03`〔17/17・`324.3px`・20 字〕、`04`〔17/17・`596.2px`・21 字、`unity_story_04.png` 目視確認〕、`05`〔18/18・`324.4px`・24 字、`unity_story_05.png` 目視確認〕）。
+    2. 連続再生・同じ 2 人・早送り維持・昼開始・最終話後の一覧戻り：OK（1→2 話で `sameCast=True`〔ばなな Female `w05`・さつまいも Male `m03`〕・`ff=True`・`tod=Day`〔1 話で夜に変えても 2 話は昼開始〕・`picker=False`、4→5 話で `sameCast=True`〔くま Male `m03`・ぱんだ Female `w01`〕・`tod=Day`、5 話結果タップ後に `picker=True`・`activeDir=False` を実測確認）。
+    3. 2〜5 話の「前回：〇〇」表示と進行（タップ／待機）、1 話と既存 19 本での非表示：OK（2 話開始時に `mode=Recap`・`visibleActors=0`・`unity_recap.png` 目視確認、タップで `Action` 遷移、待機テストで通常 `2.0s=Recap → 2.6s=Action`・早送り ×3 で `0.8s=Recap → 0.9s=Action`、3〜4 話で `{B}` 展開確認。1 話および既存 19 本は `Recap` なし）。
+    4. 役者ランダム選出 10 回検証（再生なし、16〜17 歳含む 25 人クラブ）：OK（10/10 回すべて男女 1 人ずつ・2 人とも 18 歳以上。片方指定・2 人同性指定・自クラブ無しのミオ＆ハルトも確認）。
+    5. 既存台本 2 本の回帰確認：OK（`relation_friend_01` は昼開始・Recap なし・15/15 完了後に一覧戻り、`season_christmas_02` は夜開始・Recap なし・20/20 完了後に一覧戻り）。
+    6. 途中の「閉じる」「最初から」：OK（2 話の「最初から」で同じ 2 人のまま 2 話の「前回」へ復帰、3 話途中の「閉じる」で `IsTheaterOpen=False`・`activeDir=False` となりメイン画面へ戻ることを確認）。一覧の話数表示は `unity_list.png` で目視確認済み。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Theater]` 警告も 0 件）
+- CHANGES_NEXT.md：
+  - `- 3Dの劇に、友達から恋人になるまでの続きものの劇を5本追加`
+  - `- 3Dの劇で、続きものの劇を1話から順に続けて見られる機能を追加`
+- コミット：`1496270`（`T-050 3Dの劇：続きものの劇「友達から恋人になるまで」5話を足し、1話から順に続けて見られるようにする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-049 試合の3D化の第1段：3Dのピッチと観客席を入れ、デバッグメニューで見た目と重さを確かめられるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Match3D/`（`match_pitch.fbx`・`match_stand.fbx`・`pitch_grass.png`・`goal_net.png`・`match_crowd.png`・`match_crowd_mask.png`・`ad_board.png`・`SoccerLifeMatchCrowd.shader` と各 `.meta`、フォルダ `.meta`）、`Assets/SoccerLife/Scripts/Match3D/`（`MatchPitchStage.cs`・`MatchPitchTestController.cs` と各 `.meta`、フォルダ `.meta`）、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-049/unity_right.png`・`unity_left.png`・`unity_goal.png`・`unity_wide.png`
+- したこと：
+  - **手順 1（ファイル配置・パッチ適用）**：`ai/assets/T-049/` から指定のモデル・テクスチャ・シェーダーを `Assets/SoccerLife/Resources/Match3D/` へ、C# 2 ファイルを `Assets/SoccerLife/Scripts/Match3D/` へ配置し、`T-049.patch` をクリーンに適用（`Main3DHook.cs`・`GameRunner.cs`）。
+  - **手順 2（FBX 読み込み設定）**：`match_pitch.fbx`・`match_stand.fbx` の `ModelImporter` を `Load3D/site_lv3.fbx` と同設定に統一（`materialImportMode = 2`〔材質読み込みオン〕、`importBlendShapes = 1`〔オン〕、`generateSecondaryUV = 0`〔Generate Lightmap UVs オフ、UV2 9,024 頂点を保持〕、新規 GUID）。
+  - **手順 3（画像読み込み設定）**：5 枚すべて `mipmapEnabled = true`、Android Override 有効化。
+    - `pitch_grass.png`：Wrap=`Repeat`、sRGB=オン、Android=`ASTC_6x6`
+    - `goal_net.png`：Wrap=`Repeat`、`Alpha Is Transparency`=オン、sRGB=オン、Android=`ASTC_4x4`
+    - `match_crowd.png`：Wrap=`Clamp`、`Alpha Is Transparency`=オン、`Mip Maps Preserve Coverage`=オン、sRGB=オン、Android=`ASTC_4x4`
+    - `match_crowd_mask.png`：Wrap=`Clamp`、sRGB=オフ、Android=`ASTC_6x6`
+    - `ad_board.png`：Wrap=`Clamp`、sRGB=オン、Android=`ASTC_4x4`
+  - **手順 4（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **FBX の向きとコード上の補正（`MatchPitchStage.cs`）**：
+    - `match_pitch.fbx`・`match_stand.fbx` を Unity にインポートしたところ、全メッシュ子ノードに `localEulerAngles = (0, 180, 0)` が付き、`goal_right_frame` が `X = -21.63`・`goal_left_frame` が `X = +21.63`・観客席が `Z = -6.30`（手前側）に向いていたため、FBX は作り直さず `MatchPitchStage.Place()` で `go.transform.localRotation = Quaternion.Euler(0f, 180f, 0f)` を入れて設計どおり（右ゴール `+X`・左ゴール `-X`・奥スタンド `+Z`・アウェーブロック左奥）に補正。
+    - また `MatchPitchStage.Dispose()` で `Object.Destroy(_root)` の直前に `_root.SetActive(false)` を入れ、同一フレーム内での切替・再オープン時に破棄待ちの旧ステージが同じ Layer 29・同一座標へ重なり映らないようにした。光の強さ・カメラ・影の濃さ等の数値は変更なし。
+  - **完了条件 1〜6 の確認状況（Unity 6000.3.26f1・PlayMode 実機検証、青系クラブ `emblem=7`〔ハリネズミ・ディナモ、`#0056A8`〕で撮影）**：
+    1. ピッチ・ゴール・観客席・看板が画面いっぱいに出て、右へ攻めるカメラ（`unity_right.png`）でゴールが右、左へ攻めるカメラ（`unity_left.png`）でゴールが左に見える。看板の文字（`GO FOR GOAL!`・`MATCH DAY LIVE`・`SL SPORTS`・`SOCCER LIFE`）も左右正常：OK。
+    2. 色が見本（`preview_match.jpg`・`preview_wide.jpg`・`preview_net.jpg`）に近く濃すぎ・白飛びなし。面の裏返り・欠けなし。ラインのチラつきなし：OK。
+    3. ゴールの演出：右ゴール（`unity_goal.png`・`t=0.50s` で `netRMax=69.5`・ボール `(22.26, 0.95, -1.35)`、さらに `t=0.75s` で `_Cheer=0.85` により観客の多くが腕を上げて跳ねる姿を目視確認）・左ゴール（`t=0.50s` で `netLMax=69.5, netR=0.0`・ボール `(-22.26, 0.95, -1.35)`）とも正常に動作し、終了後（4.5 秒超）は `netMax=0.0`・`_Cheer=0.00`・ボール初期位置へ完全リセット：OK。
+    4. 観客の入り 95% → 60% → 30% → 0%：段階的に空席が増え、0% では観客が消えて青い座席が見えることを撮影画像で目視確認：OK。
+    5. 観客の服と座席が自クラブ色（青）、左奥の角のブロックが相手色（黄、`unity_left.png`・`unity_wide.png` で目視確認）。選手 6 人すべて芝の上に接地（全 6 体 `minY=0.000`）し、浮き・埋まりなし：OK。
+    6. `Main3DHook.ToggleMatchPitch()` による開け閉めを 5 回くり返してエラー 0 件、`RenderSettings`（`ambientMode`・`ambientLight`）および `QualitySettings`（`shadowDistance`・`shadowCascades`）が完全復元されることを確認。今の試合画面（`MatchScreenView`）・メイン画面 3D・劇のコードは未変更：OK。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Match3D]` エラーも 0 件）
+- CHANGES_NEXT.md：`- デバッグメニューに、試合の3D化に使うピッチと観客席の確認画面を追加`
+- コミット：`7c735ed`（`T-049 試合の3D化の第1段：3Dのピッチと観客席を入れ、デバッグメニューで見た目と重さを確かめられるようにする`）
+- 気になったこと：
+  - `match_pitch.fbx`・`match_stand.fbx` の子ノードが Unity インポート時に Y=180° 回転して入るため（Blender の FBX エクスポート座標軸由来）、今回は `MatchPitchStage.Place()` で `localRotation = Quaternion.Euler(0f, 180f, 0f)` を掛けて吸収しています。今後 FBX を書き出し直して Y=0° に揃えた場合は、その 1 行を外してください。
+
+---
+
+## 2026-12-24 T-048 3Dの劇：顔と服の表示の乱れを直し、ベンチを小さくする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader`、`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvBrow.shader`、`Assets/SoccerLife/Resources/Adv/adv_w08.fbx`、`Assets/SoccerLife/Resources/Adv/Face/mark_coldsweat.png`、`Assets/SoccerLife/Resources/Adv/Face/mark_rage.png`、`Assets/SoccerLife/Resources/Adv/adv_body.png.meta`、`Assets/SoccerLife/Resources/Adv/adv_hair_*.png.meta`（5 件）、`Assets/SoccerLife/Resources/Adv/Face/*.png.meta`（43 件）、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Resources/Theater/TheaterSets.csv`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-048/unity_face_m03.png`・`unity_coldsweat_m05.png`・`unity_face_w08.png`・`unity_bench.png`
+- したこと：
+  - **手順 1（パッチ適用）**：`ai/assets/T-048/T-048.patch` をクリーンに適用（`SoccerLifeAdvFace.shader`・`SoccerLifeAdvBrow.shader` を `Blend One OneMinusSrcAlpha` に変更、`AdvCharacter.cs` の顔/眉描画を更新、`TheaterSet.cs` を `1920x1080 AA=4` および `scale_y`・`scale_z` 対応に更新、`TheaterSets.csv` に 10/11 列を追加しベンチを `scale=(0.88, 0.58, 0.78)` に変更）。5 ファイルとも BOM なし維持。
+  - **手順 2（モデル・画像差し替え）**：`adv_w08.fbx`・`Face/mark_coldsweat.png`・`Face/mark_rage.png` を同じ名前で置き換え（既存 `.meta` の GUID を維持、`adv_w08.fbx` の `isReadable = true` も維持）。
+  - **手順 3（Android ASTC 4x4 設定）**：`Resources/Adv/` の `adv_body.png`（1 枚）・`adv_hair_*.png`（5 枚）・`Resources/Adv/Face/*.png`（43 枚）の全 49 枚について、Android プラットフォームのみ Override を有効にし形式を `ASTC_4x4`（`textureFormat: 48`）へ設定して再インポート（`maxTextureSize` や他の設定に変更がないことを `.meta` 差分で確認）。
+  - **手順 4（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 2 行を追記。
+  - **完了条件 ①〜⑦ の確認状況（Unity 6000.3.26f1・明るい黄色のクラブ `emblem=10`〔ハシビロコウ・レアル、`RGB=(255,208,20)`〕・`TheaterSet` RT `1920x1080 AA=4` で検証）**：
+    - ①5 種の髪型とも、おでこに灰色の帯と黒い点が出ない（正面・左右 32° 斜め）：OK（`m03`・`m05`・`w01`・`w08`・`w05` を正面・左・右で撮影・目視確認。`unity_face_m03.png`・`unity_face_w08.png` ともにおでこの灰色の帯や黒い点なし）。
+    - ②「冷や汗」と「激怒」で影の上の端がなめらかに消える（`m05`）：OK（`unity_coldsweat_m05.png` および `rage` の撮影画像を目視確認し、おでこ上端に向かってなめらかにフェードアウトすることを確認）。
+    - ③黄色など明るい色のクラブで、服に点が出ない（Android の設定）：OK（全 49 枚の Android Override `ASTC_4x4` を `.meta` で確認、明るい黄色ユニフォームで撮影画像を目視確認し点やにじみなし・輪郭も滑らか）。
+    - ④13 の表情とまばたき・口パク、首元の見え方が今までどおり：OK（全 13 表情 `normal`〜`rage` とまばたき・口パクを実行確認、`[Adv]` 警告 0 件・エラー 0 件、首元の崩れなし）。
+    - ⑤ベンチに座ったとき、お尻が座面に付いて浮き・埋まりがない：OK（`unity_bench.png` で 2 人とも座面に自然に接地しており浮き・埋まりなし。`TheaterSets.csv` の `seat` の `y=0.183` は調整不要）。
+    - ⑥ベンチを使う台本全 10 本を再生して顔かぶり警告 0（指示役の注意に従い 2〜3 本ずつの 4 バッチに分け、1 本ごとに `Dispose`・破棄・`Resources.UnloadUnusedAssets()` を実施）：OK（`relation_friend_01`〔15/15・`minHeadDx=581px`、step 8 も目視確認〕、`daily_talk_02`〔13/13・`828px`〕、`daily_talk_03`〔17/17・`326px`〕、`daily_assist_01`〔12/12・`828px`〕、`daily_assist_02`〔13/13・`848px`〕、`daily_rating_01`〔12/12・`828px`〕、`daily_loss_01`〔16/16・`326px`〕、`season_christmas_01`〔17/17・`326px`〕、`season_christmas_03`〔20/20・`326px`〕、`season_christmas_04`〔20/20・`326px`〕の計 10 本すべて最後まで再生完了、顔かぶり警告 0 件・`[Theater]` 警告 0 件・エラー 0 件）。
+    - ⑦お花見・食堂・バーベキューの物の大きさが変わらない：OK（お花見 `Prop_桜の木=(1.70,1.70,1.70)`・`Prop_ちょうちん=(0.80,0.80,0.80)`・`Prop_シート=(1.50,1.50,1.50)`・`Prop_お弁当=(0.62,0.62,0.62)`、食堂 `Prop_机=(1.20,1.20,1.20)`、バーベキュー `Prop_グリル=(1.15,1.15,1.15)`・`Prop_机=(1.00,1.00,1.00)` で変更なし）。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Adv]`・`[Theater]` 警告も 0 件）
+- CHANGES_NEXT.md：
+  - `- 3Dの劇のキャラの、おでこの灰色の帯・黒い点・服の細かい点・輪郭のギザギザを修正`
+  - `- 3Dの劇のベンチの大きさを、キャラに合わせて小さく調整`
+- コミット：`8032f47`（`T-048 3Dの劇：顔と服の表示の乱れを直し、ベンチを小さくする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-047 3Dの劇：クリスマスの台本5本を足して計19本にし、クリスマスの劇は夜で始める（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-047/unity_christmas_01.png`・`unity_christmas_05.png`
+- したこと：
+  - **仕様 1（台本 5 本追加）**：`ai/assets/T-047/TheaterScripts.csv`（既存 14 本＋クリスマス台本 5 本＝計 19 本）で `Assets/SoccerLife/Resources/Theater/TheaterScripts.csv` を置き換え（BOM なし維持。T-046 後に Assets 側台本の独自修正なし）。
+  - **仕様 2（クリスマスの劇を夜で開始）**：`TheaterTestController.StartScript` で `!keepCastAndTime` 時の初期 `_timeOfDay` を `script != null && script.Trigger == "クリスマスイブ" ? TheaterTimeOfDay.Night : TheaterTimeOfDay.Day` に変更。「最初から」（`keepCastAndTime: true`）と時間帯ボタンの挙動は変更なし（BOM なし維持）。
+  - **変更履歴**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を記載。
+  - **完了条件 ①〜④ の確認状況（指示役の注意に従い 2〜3 本ずつの 2 バッチに分け、1 本ごとに `Dispose`・掃除して Unity 6000.3.26f1 で実機検証）**：
+    - ①クリスマスの 5 本すべて最後まで再生完了：`season_christmas_01`（ベンチ・17/17）・`season_christmas_02`（食堂・20/20）・`season_christmas_03`（ベンチ・20/20）・`season_christmas_04`（ベンチ・20/20）・`season_christmas_05`（食堂・20/20）の 5 本すべて `finished=True`、Console エラー 0 件・`[Theater]` 警告 0 件。
+    - ②5 本とも夜で始まり、ほかの 14 本は昼で始まる：全 19 本の `Trigger` を集計し、`クリスマスイブ` 5 本が `Night`、その他 14 本が `Day` となることをコードと実行で確認（`unity_christmas_01.png`・`unity_christmas_05.png` で夜の見た目も確認）。
+    - ③話している人の顔がもう 1 人や机・ベンチで隠れない：5 本すべての全セリフステップで顔かぶり警告 0 件。さらに全 5 本のスクリーンショットを目視確認し、ベンチ・食堂とも 2 人の顔がはっきり見えていることを確認。
+    - ④会話ウィンドウからセリフがはみ出さない：クリスマス 5 本の最長セリフは `season_christmas_01` step 4 の 21 文字（`あれ、ミオ。こんな時間にベンチで何してるの`）で、会話ウィンドウ内に余裕をもって収まることを確認。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Theater]` 警告も 0 件）
+- CHANGES_NEXT.md：`- 3Dの劇にクリスマスの劇を5本追加`
+- コミット：`252e53a`（`T-047 3Dの劇：クリスマスの台本5本を足して計19本にし、クリスマスの劇は夜で始める`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-046 3Dの劇：日常の台本10本を足し、計14本にする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-046/unity_talk_03.png`・`unity_loss_01.png`・`unity_rating_02.png`
+- したこと：
+  - `ai/assets/T-046/TheaterScripts.csv`（既存 4 本＋新規日常台本 10 本＝計 14 本、`daily_cheer_01` の A/B 入替・文言修正反映済み）で `Assets/SoccerLife/Resources/Theater/TheaterScripts.csv` を置き換え（BOM なし維持。T-043 後に Assets 側台本への独自修正は無かったためそのまま置き換え）。コードは一切変更なし。
+  - `CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **完了条件 ①〜④ の確認状況（Unity 6000.3.26f1 で全 14 本通し再生＋撮影検証）**：
+    - Console のエラー 0 件・`[Theater]` の警告 0 件（`TheaterWarnings=0 Errors=0`）。
+    - ①14 本とも最後まで再生できる：OK（`season_hanami_01`〔17/17〕・`daily_cheer_01`〔13/13〕・`season_bbq_01`〔12/12〕・`relation_friend_01`〔15/15〕・`daily_talk_01`〔13/13〕・`daily_talk_02`〔13/13〕・`daily_talk_03`〔17/17〕・`daily_talk_04`〔12/12〕・`daily_assist_01`〔12/12〕・`daily_assist_02`〔13/13〕・`daily_rating_01`〔12/12〕・`daily_rating_02`〔13/13〕・`daily_loss_01`〔16/16〕・`daily_loss_02`〔14/14〕の計 14 本すべて `finished=True`）。
+    - ②話している人の顔がもう 1 人や机・ベンチで隠れない：OK（全 14 本の全セリフステップで顔かぶり警告 0 件、`unity_talk_03.png`・`unity_loss_01.png`・`unity_rating_02.png` および追加撮影分でも顔がはっきり見えることを目視確認）。
+    - ③会話ウィンドウからセリフがはみ出さない：OK（全 14 本の最長セリフは `daily_cheer_01` step 4 の 24 文字で、会話ウィンドウ内に余裕をもって収まることを確認）。
+    - ④`daily_talk_02` で B が右へ退場したあと結果が出る：OK（step 12 退場後に B が非表示〔残存キャラ 1 体〕となってから `Mode=Result` へ進み、`ハルトは休み方を少し見直した。` が出ることを実測確認）。
+- Unity Console のエラー：0 件（`[Theater]` 警告も 0 件）
+- CHANGES_NEXT.md：`- 3Dの劇に日常の劇を10本追加`
+- コミット：`9d779a4`（`T-046 3Dの劇：日常の台本10本を足し、計14本にする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-045 3Dの劇：デバッグの台本の一覧を、種類で絞れてスクロールできる形にし、役者の2人を選べるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-045/unity_list.png`
+- したこと：
+  - **仕様 1（種類で絞り込み）**：一覧の上部に「すべて／日常／季節／関係」（CSV の `kind`：`""`／`daily`／`season`／`relation`）と件数を並べ、選択中のボタン色を変更（`TabSelectedColor`）。切替時にスクロール位置を先頭へリセット。
+  - **仕様 2（スクロール＆ドラッグ誤爆防止）**：`DebugMenuView`（T-024）と同じ方式で、マウスホイール＋指の上下ドラッグで一覧をスクロールし、右端にスクロールバーを表示。ドラッグ移動量が `DragThreshold`（16px）を超えた場合はタップ扱いせず、スクロールしただけで台本が始まらないようにした。
+  - **仕様 3・4（役者 A・B の選択・保持・不在時リセット）**：一覧の下に「役者A」「役者B」の左右切替（`◀` / `▶`）と「2人ともランダムに戻す」ボタンを追加。初期値は両方ランダム、選択中は名前・性別（男/女）・ポジションを表示。A と B に同じ選手は選べないよう相手枠の選手 ID を自動スキップ。選んだ選手 ID は `TheaterTestController` のメモリ上にのみ保持（セーブに書かず、劇から一覧へ戻っても維持）、自クラブの `Squad` からいなくなっていたら自動でランダムへ戻す。開発ビルド限定。
+  - **変更履歴**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記（`TheaterTestController.cs` は BOM なし維持）。
+  - **完了条件 ①〜④ の確認状況（Unity 6000.3.26f1 実機検証＋撮影確認）**：
+    - ①種類で絞れる：OK（「すべて (12)」→「日常 (5)」の切替で選択色変更と日常 5 本のみの表示を確認）。
+    - ②仮 12 本へ増やして最後までスクロール表示：OK（仮 8 本を一時追加し計 12 本で最下端 `temp_test_08` までスクロール表示、80px ドラッグしても台本が開始しないことを確認。確認後に仮台本を削除し実 4 本へ復元済み）。
+    - ③選んだ 2 人が名前の札と髪型に出る：OK（A=`ニコ（男・GK）`・B=`こじか（女・GK）` を選択して `unity_list.png` で表示確認。A と B の重複自動スキップ、劇から戻ったあとの選択保持、選手不在時の自動ランダム戻しも確認）。
+    - ④ランダムに戻せる：OK（「2人ともランダムに戻す」クリックで両方ランダムへ戻ることを確認）。
+- Unity Console のエラー：0 件
+- CHANGES_NEXT.md：`- デバッグメニューの劇の一覧を種類で絞り、役者を選べるように変更`
+- コミット：`f195609`（`T-045 3Dの劇：デバッグの台本の一覧を、種類で絞れてスクロールできる形にし、役者の2人を選べるようにする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-044 3Dの劇：役者の髪型を4種足し（男性2・女性2）、選手の性別と名前で髪型が決まるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/`（`adv_m03`・`adv_m05`・`adv_w01`・`adv_w08` の FBX/PNG と各 `.meta`）、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-044/unity_hair_front.png`・`unity_hair_side.png`・`unity_hair_back.png`
+- したこと：
+  - **手順 1（素材導入とインポート設定）**：
+    - `ai/assets/T-044/` から FBX 4 種・PNG 4 種を `Assets/SoccerLife/Resources/Adv/` へ配置（`fit.py`・`preview_hair.jpg`・`T-044.patch` は Assets に入れない）。
+    - FBX 4 種は `adv_w05.fbx` と同設定（`materialImportMode = None`・**`isReadable = true`**・`importAnimation = false`・`importCameras = false`・`importLights = false`・`animationType = Generic`）、PNG 4 種は `adv_hair_w05.png` と同設定（`enableMipMap = 1`・`wrapMode = Clamp`・`maxTextureSize = 2048`・`alphaIsTransparency = false`）に統一し `.meta` を確認。
+  - **手順 2（パッチ適用）**：`git apply ai/assets/T-044/T-044.patch` をクリーンに適用（`AdvCharacter` に `hairStyle` 引数・`FemaleHairStyles`・`MaleHairStyles` 追加、`TheaterActorInfo` に `HairStyle` 追加、`TheaterDirector.PickHairStyle` で性別と名前の FNV-1a ハッシュから決定＋相手役との被り回避、`TheaterTestController.PickDebugActors` で男女の区別なく選択）。3 ファイルとも BOM なし維持。
+  - **手順 3（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **完了条件 ①〜⑤ の確認状況（Unity 6000.3.26f1 実機検証＋3方向撮影）**：
+    - ①5 種とも髪が頭に乗り頭の肌が髪から出ない（正面・斜め・後ろ）：OK（`unity_hair_front.png`・`unity_hair_side.png`・`unity_hair_back.png` に左から `m03`・`m05`・`w01`・`w08`・`w05` を並べて目視確認）。
+    - ②前髪の輪郭線がちぎれない：OK（全 4 新 FBX で `isReadable = true` を確認、実行ログ `[Adv]` 警告 0 件、3 方向画像で滑らかな輪郭線を目視確認）。
+    - ③うなずく・歩く・座るで髪が頭と一緒に動く：OK（5 種すべてで `PlayGesture("うなずく")`・`PostureMode.Walk`・`PostureMode.Sit` 実行時に `adv_hair` メッシュが頭ボーンに完全追従することを実測確認：`nodMove = 0.065〜0.109m`・`walkMove = 0.016〜0.029m`・座り頭差 0.000m）。
+    - ④同じ選手はいつも同じ髪型＆被り回避：OK（`佐藤タロウ(男)`・`鈴木ハナコ(女)` を 2 回生成して `[adv_m05, adv_w08]` 完全一致、同名 2 人で `[adv_m05, adv_m03]` へ自動回避を確認）。
+    - ⑤「劇のキャラを表示」（`AdvTestController`）互換：OK（引数 2 個の `new AdvCharacter(layer, parent)` でデフォルト `HairStyle = w05` がエラーなく生成・動作することを確認）。
+- Unity Console のエラー：0 件（`AdvWarnings = 0`, `Errors = 0`）
+- CHANGES_NEXT.md：`- 3Dの劇のキャラに髪型を4種（男性2・女性2）追加`
+- コミット：`d12eb45`（`T-044 3Dの劇：役者の髪型を4種足し（男性2・女性2）、選手の性別と名前で髪型が決まるようにする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-043 3Dの劇：舞台を3つ足し（ベンチ・食堂・バーベキュー）、台本3本を再生できるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/`（`prop_bench`・`prop_table`・`prop_grill`・`prop_ballbox` の FBX/PNG、`bg_bench_*`・`bg_cafeteria_*`・`bg_bbq_*` の計 9 枚、`floor_grass.jpg`・`floor_cafeteria.jpg` とそれぞれの `.meta`、`TheaterSets.csv`・`TheaterScripts.csv`）、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`ai/theater-commands.md`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-043/unity_bench.png`・`unity_cafeteria.png`・`unity_bbq.png`・`unity_cafeteria_night.png`
+- したこと：
+  - **手順 1（素材導入とインポート設定）**：
+    - `ai/assets/T-043/` から FBX 4 種・PNG 4 種・背景 JPG 9 枚・地面 JPG 2 枚・CSV 2 種を `Assets/SoccerLife/Resources/Theater/` へ配置（`make_props.py`・`preview_sets.jpg`・`T-043.patch` は Assets に入れない）。
+    - `TheaterSets.csv` のお花見の行（先頭 22 行）は既存 Assets の内容と完全一致を確認。CSV 2 種とも BOM なし維持。
+    - インポート設定を Unity で一括設定し `.meta` を確認：
+      - FBX 4 種（`prop_sheet.fbx` と一致）：`materialImportMode = None`、`importAnimation = false`、`importCameras = false`、`importLights = false`、`animationType = None`、`isReadable = false`
+      - PNG 4 種（`prop_sheet.png` と一致）：`enableMipMap = 1`、`wrapU/V = Repeat (0)`、`alphaIsTransparency = 0`、`DefaultTexturePlatform maxTextureSize = 1024`
+      - 背景 JPG 9 枚（`bg_hanami_day.jpg` と一致）：`enableMipMap = 0`、`wrapU/V = Clamp (1)`、`maxTextureSize = 2048`
+      - 地面 JPG 2 枚（`floor_grass.jpg`・`floor_cafeteria.jpg`）：**`wrapU/V = Repeat (0)`・`enableMipMap = 1`**、`maxTextureSize = 2048`
+  - **手順 2（パッチ適用）**：`git apply ai/assets/T-043/T-043.patch` をクリーンに適用（`TheaterSet.cs`：`ground`・`seat_front`・`indoor` 対応、自動サイズの丸影、屋内夜の照明色／`TheaterDirector.cs`：手前の立ち位置と 0.35 秒ホップ座り・立ち、座ったまま移動・退場時の手前戻し、登場側の席優先選択）。BOM なし維持。
+  - **手順 3（`ai/theater-commands.md`）**：「命令の一覧」の下に「舞台ごとの立ち位置」（共通 5 か所＋ベンチ・食堂・バーベキュー・お花見の物・席）を追記。
+  - **手順 4（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **完了条件 ①〜⑥ の確認状況（Unity 6000.3.26f1 で全 4 台本を通し再生＋IMGUI 込み撮影で検証）**：
+    - ①4 本とも最後まで再生完了：`season_hanami_01`（17/17）・`daily_cheer_01`（13/13）・`season_bbq_01`（12/12）・`relation_friend_01`（15/15）すべて `finished=True`、`[Theater]` 警告 0 件・エラー 0 件。
+    - ②座ったときお尻が座面に付き浮き・埋まりなし：`unity_bench.png`（ベンチ）・`unity_cafeteria.png`（食堂のイス）ともに座面へ自然に接地しているため、`TheaterSets.csv` の seat y 修正は不要。
+    - ③2 人と物が重なって顔が隠れない：全 3 新舞台＋お花見で確認 OK。
+    - ④昼・夕方・夜が切り替わり、食堂の夜は部屋が明るい：`unity_cafeteria_night.png`（窓の外は夜・室内は暖色で明るい）および夕方（ベンチ・バーベキュー）を確認 OK。
+    - ⑤会話ウィンドウが顔にかからない：`unity_bench.png`・`unity_cafeteria.png`・`unity_bbq.png`・`unity_cafeteria_night.png` すべて会話ウィンドウは足元側に収まり顔に干渉なし。
+    - ⑥お花見の見た目が変わらない：`season_hanami_01` を再生・撮影し、従来どおりの配置・見た目であることを確認 OK。
+- Unity Console のエラー：0 件（`[Theater]` の警告も 0 件。全 4 台本通し再生のログで `TheaterWarnings=0 Errors=0` を確認）
+- CHANGES_NEXT.md：`- 3Dの劇に舞台3つ（ベンチ・食堂・バーベキュー）と劇3本を追加`
+- コミット：`dc7d4ec`（`T-043 3Dの劇：舞台を3つ足し（ベンチ・食堂・バーベキュー）、台本3本を再生できるようにする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-042 試合の日もメイン画面に選手を出し、時間ゲージの終わりごろにスタジアムへ歩いて向かわせる（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameSession.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-042/unity_walk_home.png`、`ai/assets/T-042/unity_walk_away.png`
+- したこと：
+  - **手順 1（`GameSession.CopyGroundAbsentees`）**：`bool showMatchDaySquad = false` 引数を追加し、`true` のときは練習しない日でも `player.Condition <= Player.ForcedRestCondition`（19 以下）の選手のみを不在集合へ入れるようにした。`ClubTrainsToday`・`IsPracticeDay`・成長／回復計算は変更なし（元 BOM あり維持）。
+  - **手順 2・3（`GameRunner`・`Main3DHook`）**：
+    - `Main3DHook.cs` に `public static bool SquadExitToStadium;` を追加。
+    - `GameRunner.TickCrowd` で当日の自クラブ試合（`PlayerFixtureToday()`）が未消化（`Result == null`）かつゲージ半分未満（`_matchDayWait < PaceSeconds() * 0.5f`）の間は `showMatchDaySquad = true` とし、ゲージ半分以上（`_matchDayWait >= PaceSeconds() * 0.5f`）で `false` にして選手を一斉退場させる。ホーム（`todayFixture.Home == Session.PlayerClub`）で歩き出すときだけ `Main3DHook.SquadExitToStadium = true`。日付変更（`AdvanceOneDay`）・`AttachSession`・`ResetRunState`・2D 切替時に `false` へ戻す。手動で「試合開始」を押したときは待たずに即試合へ進み、試合消化後は `Result != null` のため従来どおり選手は出ない。
+  - **手順 4・5（3D 側スタジアム入口への退場）**：
+    - `Main3DLoadTest.cs` の `MainActor` に `ExitToStadium`・`ExitReachedEdge`・`ExitSpreadX` を追加し、`BeginMainActorExit` で帰り始めの瞬間にホーム試合前の行き先（スタジアムか左の橋）と `x = 47〜53` の分散位置（`StableHash(actor.Id)`）を確定して途中で変えないようにした。
+    - `NextExitWaypoint` でスタジアム行き選手はまず歩ける所の奥のふち（`WalkTop`、島座標 `x = 47〜53`）へ歩ける範囲内を通って到達してから（`ExitReachedEdge` で反転ループを防止）、スタジアム正面入口（`WalkX(50), WalkY(24)`）へ入り、`BeginMainActorExitDoor`／`ExitingDoor` で奥向き（`_back.normalized`）に縮んで消える。`ExitPathDistance` も確定済み行き先で算出。朝に来るときとふだんの日・アウェーの日に帰るときは従来どおり左の橋を使用。
+  - **手順 6（試合の日のイベント・選手ピックアップ抑止）**：
+    - `MiniEventDirector.cs` に `public bool SuppressNewEvents { get; set; }` を追加し、試合の日（`PlayerFixtureToday() != null`）は `GameRunner.UpdateViewCamera` から `true` を渡して、関係イベント・居残り練習・日常の会話の新規開始・吹き出し抽選・フルオート自動再生を抑止。
+    - `GameRunner.DrawSupportCallout` でも `!isMatchDay` で関係イベント／居残り練習／日常会話アイコンを非表示に。
+    - `GameRunner.TickPickups` では試合の日に `_pickupReserved`（`_bubbleHolders` ＋全選手 ID）を `reserved` として渡すことで、選手への新規拾えるアイコンを抑止しつつスタッフ・フロント分は従来どおり維持。
+  - **手順 7・8（2D・変更履歴）**：2D（`GroundCrowd`）は `CopyGroundAbsentees` の変更だけで「選手が出る／半分で帰り始める」に対応（帰る場所は既存 2D のまま）。`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **完了条件 ①〜⑦ の確認状況（Unity 6000.3.26f1 実機検証スクリプト＋撮影確認）**：
+    - ①ホームの試合の日に選手がゲージ半分からスタジアム正面へ歩いて縮んで消える：OK（`ai/assets/T-042/unity_walk_home.png` 目視確認。Lv1 で 24 人全員が 6.9 秒以内にスタジアム入口へ退場完了）。
+    - ②アウェーの日は左の橋へ向かう：OK（`ai/assets/T-042/unity_walk_away.png` 目視確認。Lv1 で 24 人全員が 6.2 秒以内に左の橋へ退場完了、`exitBridge=24 / exitStadium=0`）。
+    - ③建物・花壇・街灯を突き抜けず入口前で固まらない：OK（画像で花壇 2 と花壇 3 の間の入口へ入って消える様子を目視確認）。出入りの記録（`[Crowd3D]` ログ）：
+      - ホーム Lv1：選手 `stuck = 0`・`時間切れ = 0`（通常散歩中スタッフの既存 `stuck = 6`）
+      - ホーム Lv2：選手 `stuck = 0`・`時間切れ = 0`（スタッフ `stuck = 7`）
+      - ホーム Lv3：選手 `stuck = 0`・`時間切れ = 0`（スタッフ `stuck = 3`）
+      - アウェー Lv1：選手 `stuck = 0`・`時間切れ = 0`（スタッフ `stuck = 7`）
+    - ④翌日に選手が左の橋から戻ってくる：OK（24 人全員復帰を確認）。
+    - ⑤試合の日に関係イベント・居残り練習・日常会話・選手ピックアップが新しく始まらない：OK（`SuppressNewEvents=true` で `PlayPendingRelation=False`・`Active=False`・`ExtraOffered=False`・`DailyOffered=False` を実測確認、ピックアップ・サポート吹き出しもコード確認）。
+    - ⑥能力の伸び・コンディション回復が前と同じ：OK（`GameSession.cs` は `CopyGroundAbsentees` のみ変更、`ClubTrainsToday`=`False`・`IsPracticeDay`・成長／回復ロジック無変更をコード・実行で確認）。
+    - ⑦施設段階 1・2・3 すべてで①が同じ：OK（Lv1＝6.9 秒・Lv2＝6.5 秒・Lv3＝6.6 秒で 24 人全員スタジアム入口へ退場完了、残り 0・時間切れ 0）。
+- Unity Console のエラー：0 件（再コンパイル後のコンパイルエラー 0 件を確認。※Edit モード検証実行時は既存 `Main3DLoadTest` 内の `Destroy` 呼び出しによるエディタ専用ログのみ発生）
+- CHANGES_NEXT.md：`- 試合の日のメイン画面に選手が出て、試合前にスタジアムへ向かう演出を追加`
+- コミット：`d3b2e2c`（`T-042 試合の日もメイン画面に選手を出し、時間ゲージの終わりごろにスタジアムへ歩いて向かわせる`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-041 AUTO のとき、試合の日はメイン画面の時間ゲージが終わってから試合へ進むようにする（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-041/unity_matchday_gauge.png`
+- したこと：
+  - **手順 1（`_matchDayWait` 導入）**：`GameRunner.cs` に `float _matchDayWait = -1f;` を追加。待機中も `_phase == DayPhase.Idle`・`_dayElapsed < 0f` のまま日が始まっていない扱いを維持（BOM なし維持）。
+  - **手順 2（`BeginDayAdvance`）**：朝のイベント（`TryOpenMorningEvent`）判定のあと、未消化の自クラブ試合日（`today != null && today.Result == null`）で `_autoPlay && !_fullAuto` のとき、`OpenLockerRoom()` をすぐ呼ばず `_matchDayWait = 0f` にして戻る。手動（`!_autoPlay`）およびフルオート（`_fullAuto`）は従来どおり即 `OpenLockerRoom()`。
+  - **手順 3（`Update` の AUTO 分岐）**：`_matchDayWait >= 0f` の間は `BeginDayAdvance()` を再呼び出しせず（朝のイベントの重複チェック防止）、`!DayGaugePaused` の間だけ `Time.deltaTime` を加算。`PaceSeconds()` に到達したら `_matchDayWait = -1f` にして `OpenLockerRoom()` を呼ぶ。
+  - **手順 4（リセット経路）**：AUTO オフ時・フルオートオン時・`ResetRunState()`・`AttachSession()`（ロード時）・`OpenLockerRoom()`・`StartDayAdvance()`・`AdvanceOneDay()` の全経路で `_matchDayWait = -1f` へリセット。AUTO を切れば「試合開始」ですぐ開始でき、再度 AUTO にすると 0 から待ち直す。
+  - **手順 5（`DrawDayControl`）**：`_dayElapsed < 0f` でも `_matchDayWait >= 0f` なら `MainGaugeRect` に `Mathf.Clamp01(_matchDayWait / PaceSeconds())` を描画。ボタンは従来の「試合開始 / GAME DAY」のまま。
+  - **手順 6（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **完了条件 ①〜⑥ の確認状況**：
+    - ①AUTO 試合日にゲージが 0〜`PaceSeconds()` まで進んでから `OpenLockerRoom()` を開く：OK（コード経路確認＋`unity_matchday_gauge.png` で試合日メイン画面上のゲージ表示を確認）。
+    - ②メニュー・施設ダイアログ・キャラ詳細等を開くと `DayGaugePaused` により停止し、閉じると続きから再開：OK（コード確認）。
+    - ③途中で AUTO を切ると `_matchDayWait = -1f` で停止し、「試合開始」で即開始：OK（コード確認）。
+    - ④能力の伸び・試合計算・給料の二重実行なし：OK（`StartDayAdvance()` は `ConfirmLineup()` 経由で 1 日に 1 回のみ呼ばれ、`_matchDayWait` 完了時は `OpenLockerRoom()` のみ呼ぶことをコードで確認）。
+    - ⑤水曜・土曜・カップ戦すべて同じ判定（`PlayerFixtureToday()` はリーグ・カップ共通の当日自クラブカード）：OK。
+    - ⑥フルオートと手動は従来どおり（`!_autoPlay`・`_fullAuto` は `_matchDayWait` に入らず即 `OpenLockerRoom()`）：OK。
+- Unity Console のエラー：0 件（再コンパイル後、エラー 0 件を確認）
+- CHANGES_NEXT.md：`- オートのとき、試合の日も時間ゲージが終わってから試合へ進むように変更`
+- コミット：`281a4c1`（`T-041 AUTO のとき、試合の日はメイン画面の時間ゲージが終わってから試合へ進むようにする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-040 3Dのメイン画面：試合の日だけ夕方の光にする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-040/`（`preview_evening.jpg`・確認用画像 `unity_evening.png`・`unity_evening_wide.png`・`unity_day.png`）
+- したこと：
+  - **手順 1・2（昼／夕方の定義と街灯点灯）**：
+    - `Main3DLoadTest.cs` の 1 か所（`Sea` の直後）に昼（従来値のまま）と夕方の定数を集約。夕方は仕様目安値をそのまま使用（太陽色 `(1.00, 0.78, 0.58)`・強さ `1.05`・太陽高さ `1.4 * 0.6 = 0.84`〔左右向き `35°` 不変〕・環境光 `(0.52, 0.46, 0.60)`・`_ShadeColor (0.66, 0.56, 0.78)`・海 `(0.35, 0.45, 0.60)`）。
+    - 街灯 `isl_lamp` のみ夕方で `_Color`・`_ShadeColor` を `(1.00, 0.95, 0.70)` へ補間し、リアルタイムライト無しで明るく点灯して見えるようにした。
+  - **手順 3（0.5 秒のなめらか遷移＆停止後更新なし）**：`SyncTimeOfDay(bool instant)`・`UpdateTimeOfDayTransition()` を実装し、日付変化時の昼⇔夕方を `EveningBlendDuration = 0.5f`（`unscaledDeltaTime`）で補間。到達後は `_eveningBlend == _eveningTarget` で即 return し毎フレーム更新しない。初期ロードおよび別画面からの復帰（`ResumeMain3DRender`）時は `SyncTimeOfDay(true)` で即同期。
+  - **手順 4（季節との両立・トゥーン対応）**：季節（T-035）の 6 材質と競合せず両立。トゥーン表示時は仕様どおり太陽色（`_light.color`）と海の色（`_cam.backgroundColor`）のみ夕方へ変化。
+  - **手順 5（デバッグメニュー）**：`Main3DHook.CycleTimeOfDay` と `GameRunner.cs` の「3Dメイン画面」見出しに「昼／夕方を切替（日付→昼→夕方）」を追加（開発ビルド限定）。
+  - **手順 6（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記（C# 3 ファイルは BOM なし維持）。
+  - **完了条件 ①〜⑥ の確認状況と撮影方法**：
+    - **撮影方法**：Unity 6000.3.26f1 上でインメモリ `GameSession` を試合日（`2026-08-08`、`PlayerFixtureOnCurrentDate() != null`）に進めて `GameRunner` へ接続し、`Load3D_RT` を保存（`unity_evening.png`：距離 70・角度 25、`unity_evening_wide.png`：距離 170・角度 35、`unity_day.png`：`CycleTimeOfDay()` 昼・距離 70・角度 25。あわせて距離 100×25・140×25・冬×夕方・トゥーン×夕方を一時撮影して目視確認）。
+    - ①試合の日だけ夕方になり翌日昼へ戻る（試合後も同日の間は `PlayerFixtureOnCurrentDate()` が non-null のため夕方）：OK。
+    - ②キャラの顔が暗すぎない・赤すぎない：OK（`unity_evening.png` で自然な明るさ・色味を確認）。
+    - ③距離 70・100・140 × 角度 25 で影の縞・まだら無し：OK（全 3 距離でシャドウアクネなしを目視確認）。
+    - ④四季との両立（冬×夕方を撮影確認）：OK（雪の白さと夕焼け・紫影が自然に両立）。
+    - ⑤早送り・オートでの日送り時のちらつき防止：OK（0.5 秒の `MoveTowards` 補間＋到達後停止）。
+    - ⑥他画面開閉後の光残りなし：OK（`SuspendMain3DRender` で `RestoreOriginalRenderSettings()`＋ライト無効化、`ResumeMain3DRender` で `SyncTimeOfDay(true)` を実行）。
+- Unity Console のエラー：0 件（再コンパイル後、エラー 0 件を確認。Edit モード検証スクリプト起因の既存 `Destroy` 通知のみ）
+- CHANGES_NEXT.md：`- 3Dのメイン画面で、試合の日の景色を夕方にする見た目を追加`
+- コミット：`b79b713`（`T-040 3Dのメイン画面：試合の日だけ夕方の光にする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-039 メイン画面の休日の大きな札をやめ、日付のカードの下に小さな「休日」の印を出す（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/Core/GameRunner.MainChrome.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-039/`（`preview_holiday_tag.jpg`・確認用画像 `unity_holiday.png`）
+- したこと：
+  - **手順 1（大きな札の削除）**：`GameRunner.cs` から `DrawDayOff()`・`UpdateDayOff()`・呼び出し 2 箇所・`_dayOff`・`_dayOffShown`・`_dayOffTitleStyle`・`_dayOffSubtitleStyle`・`DayOffX`〜`DayOffSubtitleRect` 定数・`MainScreen/day_off` の読み込み・他で未参照だった `MoveY()` を削除（未使用変数警告なし、BOM なし維持）。
+  - **手順 2（休日判定・回復の維持）**：`GameSession.ShowsHolidayBoard`・`IsPracticeDay`・`DayOffConditionRecovery`・`PaceSeconds` は一切未変更であることをコードで確認。
+  - **手順 3・4（小さな「休日」の印と重なり回避）**：
+    - `GameRunner.MainChrome.cs` に `HolidayTagRect(Rect dateRect)`（`104×34`・カード下端から `+8`・中央揃え。`dateRect = (249, 28, 240, 104)` のとき `x=317, y=140`）と `DrawHolidayTag(Rect)`（地 `(0.88, 0.36, 0.33)`・線 `ChromeDark` 太さ 3・角丸 17・文字「休日」太字 21・`ChromeLabel`・動き無し・タップ非反応）を追加。
+    - `GameRunner.cs` の `DrawInfoPlates` 内で `DrawDatePlate()` の直後に `DrawHolidayTagIfNeeded()` を呼び出し、`Session.ShowsHolidayBoard(Session.Time.CurrentDate)` が true の日だけ描画。`_dialogs.IsOpen` または `_crowd.SelectedId != null`（キャラ詳細）、あるいは `SeasonNoticeRect(360, 136, 1200, 52)`・`GrowthLogOrigin` 領域と重なる間は非表示。
+  - **手順 5（不要になった画像）**：`Assets/Resources/MainScreen/day_off.png` は消さず残置（参照 0 件になった。T-038 の一覧にも記録済み）。
+  - **手順 6（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **完了条件 ①〜③ の確認状況**：
+    - ①日曜・閉幕期間（ウィンターブレイク／オフシーズン）で大きな札が出ず小さな印のみ出て、平日は出ない（2D・3D 共通の `DrawInfoPlates` で描画）：OK（Unity 6000.3.26f1 上で実際の `GameRunner.DrawInfoPlates` を日曜 `08/09 Sun` と平日 `08/10 Mon` で描画して目視確認、`unity_holiday.png` 保存）。
+    - ②休日の秒数（`PaceSeconds`）・練習休み（`IsPracticeDay`）・コンディション回復（`DayOffConditionRecovery`）不変：OK（コード未変更を確認）。
+    - ③横長画面（2400×1080）での位置：`HolidayTagRect(DatePlateRect)` が `DatePlateRect` から相対計算し同一 `GUI.matrix` 内で描画するため、1920×1080 でも 2400×1080 でも日付カードの真下中央（8px 下）に固定されることを確認。
+- Unity Console のエラー：0 件（再コンパイル後、エラー 0 件・新規警告 0 件を確認）
+- CHANGES_NEXT.md：`- メイン画面の休日の大きな札をやめ、日付の下の小さな印に変更`
+- コミット：`99170cd`（`T-039 メイン画面の休日の大きな札をやめ、日付のカードの下に小さな「休日」の印を出す`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-038 調べるだけ：使っていない古いテスト用のファイルと、2D のメイン画面だけが使うファイルの一覧を作る（何も消さない）（作業役）
+- 変えたファイル：`ai/assets/T-038/unused.md`（新規作成）、`ai/STATUS.md`、`ai/TASKS.md`（`Assets/` は一切変更なし）
+- したこと：
+  - 全対象について、①クラス名／シェーダー名検索（全 `.cs`）、②`Resources.Load` 文字列・動的組み立てパス検索（全 `.cs`・`.csv`）、③GUID 検索（全 `.unity`・`.prefab`・`.asset`・`.mat`・`.controller`・`ProjectSettings/*.asset`）の 3 種類を網羅実施し、`ai/assets/T-038/unused.md` に表 1（古いテスト用ファイル）・表 2（2D メイン画面専用および関連 2D 素材）・合計サイズ・消す順番の案を整理。
+  - **主な発見**：
+    - **今すぐそのまま消せるもの（判定＝消せる）**：**117 ファイル・52.26 MB**（うち **APK に入る元データ 16.68 MB**：`Resources/MainScreen/` の完全未使用 PNG 4 枚〔`bg_stadium.png`・`main.png`・`kanban.png`・`button_levelup.png`、計 11.17 MB〕、`Resources/Character/` 旧 2D 素材 53 ファイル〔4.76 MB〕、`Resources/Prototype/` 25 ファイル＋`PrototypeAvatar.cs`〔0.74 MB〕、および APK 外の `SoccerLife/Editor/` 9 ファイル・`Bench45` 2 ファイル・未参照 `Characters/` 18 ファイル〔35.46 MB〕・`_Recovery/` 5 シーン）。
+    - **前提作業のあと消せるもの（判定＝要確認）**：**99 ファイル・55.27 MB（すべて APK に入る元データ）**。とくに **`Assets/Scenes/SampleScene.unity` に古いテスト用キャラ 3 体（`char20v6_body`・`old_char20_body_bald_3k_run`・`Meshy_AI_...Run_03`）が残存**しており、`Resources/Load3D/char3d_load.prefab`（`Main3DLoadTest.cs` の旧負荷テスト経路）とあわせて **旧 Meshy / char20 素材 43.90 MB を APK へ引き込んでいる**ことを確認。2D メイン画面廃止後の 2D 建物 9 枚（8.09 MB）・`MainScreenView.cs`・`Character3` スーツ歩行 66 ファイル（1.00 MB）、および T-039 後の `day_off.png`（2.27 MB）も整理。
+    - **消せないもの（落とし穴の確認）**：`GroundCrowd.cs`（`Crowd3D` が内部使用）、`MainScreen/main_bg.png`（`SkillTrainingView.cs:398` でも使用）、`AvatarLibrary.cs` と `Character3/` 大半（試合・会議室・詳細で使用。とくに `suit_front_01_*` は `suit_stand` 代用で立ち絵に必須）。
+  - 完了条件：①2 つの表と「消せる」全項目の 3 検索結果記載を確認、②`git status` で `Assets/` に変更が無いこと（作業前からの未追跡 `_Recovery/0 (4).unity` のみ）を確認。
+- Unity Console のエラー：0 件（コード・アセット変更なし）
+- CHANGES_NEXT.md：記載なし（調査のみでゲームは変わらないため）
+- コミット：`054e1a0`（`T-038 調べるだけ：使っていない古いテスト用のファイルと、2D のメイン画面だけが使うファイルの一覧を作る`）
+- 気になったこと：`Assets/Scenes/SampleScene.unity` のテスト用 3 オブジェクト撤去＋`Main3DLoadTest.cs` の旧 `char3d_load` 参照撤去を先に行うと、元データ計 43.90 MB が APK から外せるため削減効果が非常に大きい。
+
+---
+
+## 2026-12-24 T-037 3Dのメイン画面のキャラの髪の絵を軽くし、メモリと APK の大きさを減らす（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Load3D/char2_hair_*.png.meta`（全 22 件）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-037/before.png`・`after.png`
+- したこと：
+  - **手順 1（変更前の計測・Unity 6000.3.26f1・ActiveBuildTarget = Android）**：
+    - 対象枚数：**22 枚**（`char2_hair_m`, `m01`, `m03`〜`m10`, `u01`〜`u04`, `w`, `w01`, `w02`, `w04`, `w06`〜`w09`）
+    - 元の大きさ：全 22 枚とも **1024×1024**（PNG 合計 13,143,352 B / 12.53 MB）、ミップマップ ON
+    - 変更前の Android 形式：`overridden = false`・`maxTextureSize = 2048`・`AutomaticCompressed`（実インポート形式 `ETC_RGB4`、1024×1024）
+    - 変更前のメモリ合計：
+      - `Profiler.GetRuntimeMemorySizeLong`（全 22 枚をロード・描画した同一条件）：**139,393,232 B（132.94 MB）**（1 枚あたり 6,336,056 B。Windows エディタ上の D3D11 展開分を含む）
+      - Android 実機ネイティブ圧縮メモリ（1024×1024 `ETC_RGB4`・ミップマップ込、未展開時の `Profiler.GetRuntimeMemorySizeLong` 1 枚あたり 699,960 B × 22）：**15,399,120 B（14.69 MB）**
+  - **手順 2（Android 設定のみ上書き）**：全 22 件の `.png.meta` について、`Android` プラットフォーム設定のみ `overridden = 1`・`maxTextureSize = 512`・`textureFormat = 50`（`ASTC_6x6`）へ更新し再インポート。ミップマップ（`enableMipMap: 1`）・`DefaultTexturePlatform`・`Standalone`、および PNG 本体・範囲外の `.meta`（`char2_body`・`char2_face_*`・`Resources/Adv/` 等）は未変更。
+  - **手順 3（変更後の計測と削減量）**：
+    - 変更後の Android 形式：全 22 枚とも **512×512**・`ASTC_6x6`・ミップマップ ON
+    - `Profiler.GetRuntimeMemorySizeLong`（全 22 枚をロード・描画した同一条件）：**35,224,640 B（33.59 MB）**（1 枚あたり 1,601,120 B）→ **−104,168,592 B（−99.34 MB、−74.7%）**
+    - Android 実機ネイティブ圧縮メモリ／APK 収録サイズ目安（512×512 `ASTC_6x6`・ミップマップ込、1 枚あたり約 158,800 B × 22）：**約 3,493,600 B（3.33 MB）** → **約 −11.36 MB（−77.3%）**
+  - **手順 4（全 22 髪型の色むら・縞・画質確認）**：
+    - 撮影方法：Unity 6000.3.26f1（Android ターゲット）上で `Main3DLoadTest`＋`Crowd3D` に全 22 髪型（5 色の髪色をローテーション適用）をクラブハウス前広場に同一配置し、距離 70（`before.png`・`after.png`）・距離 100・距離 50 寄りで前後を比較撮影。
+    - 距離 70・100・50 寄りのいずれでも、全 22 髪型で色むら・縞・ブロックノイズ・粗さは認められず、変更前と区別がつかない品質を維持していたため、全 22 枚とも `ASTC_6x6` のままとした（`ASTC_4x4` へ戻した絵：なし）。
+  - **手順 5（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+- Unity Console のエラー：0 件（再インポート後のコンパイル・読み込みエラー 0 件。Edit モード検証スクリプトで `Main3DLoadTest` の既存 `Destroy` が記録する通知のみ）
+- CHANGES_NEXT.md：`- 3Dのメイン画面のキャラの髪の絵を軽く調整`
+- コミット：`373cce4`（`T-037 3Dのメイン画面のキャラの髪の絵を軽くし、メモリと APK の大きさを減らす`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-036 3Dの劇：足もとの影のずれを直し、夜はちょうちんを光らせ、結果のあと台本の一覧に戻るようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-036/unity_day.png`・`unity_night.png`・`unity_walk.png`
+- したこと：
+  - **手順 1（足もとの影のずれ計測・修正）**：
+    - Unity 上で `AdvCharacter` の骨（`hips`・`shin.L`・`shin.R`）とベイク済み `adv_body` メッシュの足底頂点のローカル座標を計測した結果、立ち姿勢の `shin.L`/`shin.R` 中点および `hips` はローカル `(0, y, 0)` にある一方、実際の足底メッシュ中心はキャラ前方（ローカル `+Z`）へ約 `+0.03m`、座り姿勢では前に伸ばした足を含めた重心が前方へ約 `+0.04m` ずれていることを確認。また従来 `TheaterDirector` が「シート上に立っている状態（`ReservedSeatIndex >= 0`）」まで `seated = true` として渡していたため、シート上の立ち影が座り用の大きいサイズ（`0.68×0.56`）になっていた。
+    - `TheaterSet.UpdateActorShadow` の引数を `seated`（サイズと前方オフセット：`ShadowForwardOffsetStand = 0.03f`、`ShadowForwardOffsetSit = 0.04f` を `yawDeg` 方向に適用）と `onSheet`（Y 高さ：`0.010f` vs `0.008f`）に分離し、歩いても揺れない定数オフセットで足もと・お尻の真下に合わせた。
+  - **手順 2（影の濃さ）**：`TheaterSet.SetTimeOfDay` の `shadowTint` のアルファを、昼 `0.34 → 0.48`、夕方 `0.36 → 0.50`、夜 `0.42 → 0.55` に変更。
+  - **手順 3（夜のちょうちん）**：`prop_lantern` のマテリアルを `_lanternMat` として分離し、夜だけ明るい暖色（`_Color = (1.48, 1.18, 0.80)`・`_ShadeColor = (1.18, 0.76, 0.42)`・`_Wrap = 1.0`）にし、周囲に既存シェーダー `SoccerLife/TheaterBlobShadow` を流用した丸いぼかし板 `Glow_ちょうちん`（暖色 `(1.00, 0.78, 0.38, 0.42)`・`_Softness = 0.88`・`renderQueue = 2050`）を 1 枚配置（昼・夕方は非表示、新規画像・リアルタイムライトなし、破棄時に `_ownedMaterials` 経由で解放）。
+  - **手順 4（結果のあとの一覧復帰）**：`TheaterTestController` に `ReturnToPicker()` を追加し、結果画面のタップで `_director.IsFinished` になったとき `DisposeDirector()` で舞台とキャラを全破棄してから台本一覧へ戻るように変更。右上の「閉じる」および一覧の「閉じる」は従来どおり `CloseAll()`。
+  - **手順 5（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記（C# 3 ファイルは BOM なし維持）。
+  - **完了条件 ①〜④ の確認状況と撮影方法**：
+    - **撮影方法**：Unity 6000.3.26f1 上で `TheaterDirector`（`hanami_01`）を実行し、`TheaterStage_RT` を `ReadPixels` → PNG 保存（`unity_day.png`・`unity_night.png`・`unity_walk.png`、および一時確認用の夕方・立ち・シート上立ち画像を目視確認）。
+    - ①立ち・歩き・座りで影が体の真下にある：OK（3 姿勢すべてで影が足もと・お尻の真下に位置することを目視確認）。
+    - ②昼・夕方・夜の 3 枚で影が見え、濃すぎない：OK（シート上・芝生上ともに自然な濃さで視認可能）。
+    - ③夜だけちょうちんが光る：OK（夜のみ本体が明るく暖色に光り周囲に暖色のぼかし光が出現、昼・夕方は消灯）。
+    - ④結果のあと一覧に戻り、続けて 2 回目を再生しても二重にならない：OK（`ReturnToPicker()` の経路と `TheaterDirector` 2 連続生成・破棄テストで、1 回目破棄後 `stage=0 / adv=0`、2 回目再生中 `stageRoots=1 / advRoots=2 / lanternGlows=1`、2 回目破棄後 `stage=0` を確認）。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 で再コンパイル・撮影後、エラー 0 件を確認）
+- CHANGES_NEXT.md：`- 3Dの劇の足もとの影の位置と濃さ、夜のちょうちんの明かりを調整`
+- コミット：`10df605`（`T-036 3Dの劇：足もとの影のずれを直し、夜はちょうちんを光らせ、結果のあと台本の一覧に戻るようにする`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-035 3Dのメイン画面：島の木と草の色を季節（春・夏・秋・冬）で変える（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-035/`（`preview_seasons.jpg` および確認用画像 `unity_spring.png`・`unity_summer.png`・`unity_autumn.png`・`unity_winter.png`）
+- したこと：
+  - **手順 1（季節色テーブル・`ApplyIslandSeason`）**：`Main3DLoadTest.cs` に 6 材質（`isl_leaf`・`isl_leaf2`・`isl_leaf3`・`isl_grass`・`isl_grass2`・`isl_lip`）の季節色テーブル `IslandSeasonColors` を 1 か所にまとめ（表の 0〜1 値を `.gamma` なしで直接適用、夏と「変えない」材質は `SourceColor(m)` へ戻す）、`_dioMats`・`_toonMats` 両方を塗る `ApplyIslandSeason()` を実装。敷地の読み込み・見た目切替・季節変化時のみ実行し、毎フレームは塗らない。
+  - **手順 2（日付連動と負荷テスト既定）**：`SyncMainFacilityStages` から `SyncIslandSeason()` を呼び、`GameRunner.Session.Time.CurrentDate.Month` に応じて春（3〜5月）・夏（6〜8月）・秋（9〜11月）・冬（12〜2月）を自動反映。日付が読めないときと負荷テストでは夏になる。
+  - **手順 3（デバッグメニュー）**：`Main3DHook.CycleIslandSeason` と `GameRunner.cs` の「3Dメイン画面」見出しに「島の季節を切替（日付→春→夏→秋→冬）」を追加（開発ビルド限定、日付やセーブは不変）。
+  - **手順 4（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記（C# 3 ファイルは BOM なし維持）。
+  - **完了条件 ①〜⑤ の確認状況と撮影方法**：
+    - **撮影方法**：Unity 6000.3.26f1 上で `Main3DLoadTest`＋`Crowd3D`（全段階 3・距離 160・角度 35）を `CycleIslandSeason()` で春・夏・秋・冬に切り替えて `Load3D_RT` を保存（`unity_spring.png`・`unity_summer.png`・`unity_autumn.png`・`unity_winter.png`）。あわせて秋トゥーン・冬×白系クラブ（#3 ナマケモノ・ワンダラーズ：エンジ×白）も一時撮影して目視確認。
+    - ①四季の絵が見本に近い：OK（春の桜色 `isl_leaf2=(0.97,0.72,0.80)`、夏の緑 `(0.47,0.70,0.27)`、秋の紅葉 `isl_leaf=(0.86,0.45,0.18)`、冬の雪 `isl_grass=(0.90,0.94,0.97)` いずれも見本 `preview_seasons.jpg` と一致）。
+    - ②月境界（2→3・5→6・8→9・11→12）での自動切替：OK（`SeasonForMonth` の境界判定と `SyncIslandSeason` の差分検知を確認）。
+    - ③ハイブリッド⇔トゥーン切替での季節色維持：OK（秋でトゥーンへ切替後も `isl_leaf=(0.86,0.45,0.18)` のまま維持）。
+    - ④クラブ色・建物・ピッチ不変：OK（四季すべてで変化なし）。
+    - ⑤冬での白い旗・白いクラブ色の見え方：エンジ×白のクラブで冬背景を確認したところ、旗・垂れ幕の白い帯部分は雪（`(0.90,0.94,0.97)`）に近く一部やや溶け込みやすいものの、1 色目の帯やポール・街灯枠・雪面の青白い陰影との対比により埋もれて見えなくなることはありませんでした（真っ白 1 色に近いクラブでも旗竿や枠の輪郭で位置は判別可能）。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 で再コンパイル後、エラー 0 件を確認）
+- CHANGES_NEXT.md：`- 3Dのメイン画面の島の木と草の色が、季節で変わる見た目を追加`
+- コミット：`4db7725`（`T-035 3Dのメイン画面：島の木と草の色を季節（春・夏・秋・冬）で変える`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-034 3Dのメイン画面：島の色が見本より濃いのを、見本どおりの色に直す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-034/unity_wide.png`、`ai/assets/T-034/unity_clubhouse.png`
+- したこと：
+  - **手順 1・2（`SourceColor` 導入）**：`Main3DLoadTest.cs` に `static Color SourceColor(Material m)` を追加し、`isl_` で始まる材質のみ `m.color.gamma`（アルファは元のまま）、それ以外は `m.color`、`_Color` 無しは `Color.white` を返すようにし、`ApplyToon` 内の `d.color` と `t.color` の 2 箇所を置換（FBX と `.meta` は未変更、BOM なし維持）。
+  - **手順 3（クラブ色・建物・キャラ）**：`isl_grass_dio=(0.47, 0.70, 0.27)`・`isl_pave_dio=(0.90, 0.83, 0.70)`・`isl_water_dio=(0.38, 0.78, 0.84)` と見本どおりの sRGB 値になり、`isl_club1_dio=(0.58, 0.00, 0.12)`・`isl_club2_dio=(0.00, 0.00, 0.00)` は `ApplyClubColorToIsland` が後から塗るため二重に明るくならないこと、建物・キャラの色も変わっていないことを確認。
+  - **手順 4（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **完了条件 ①〜③ の確認状況と撮影方法**：
+    - **撮影方法**：Unity 6000.3.26f1 上で T-033 と同一カメラ（`unity_wide.png`：全段階 3・距離 140・角度 35、`unity_clubhouse.png`：距離 70・角度 25）の `Load3D_RT` を `ReadPixels` → PNG 保存（あわせてトゥーン表示の全体も一時出力して目視確認）。
+    - ①ハイブリッド・トゥーン両方で草・舗装・崖・水・木が見本に近い：OK。
+    - ②白く飛んで形が分からない所がない：OK（`isl_foam`・`isl_pave`・`isl_rock` ともに立体感・境目が明瞭）。
+    - ③建物・キャラ・クラブの色が変わっていない：OK。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 で再コンパイル後、エラー 0 件を確認。Edit モード検証スクリプト起因の既存 `Destroy` 通知のみ）
+- CHANGES_NEXT.md：`- 3Dのメイン画面の島の色が濃く見えるのを、明るい色に調整`
+- コミット：`9703321`（`T-034 3Dのメイン画面：島の色が見本より濃いのを、見本どおりの色に直す`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-24 T-033 3Dのメイン画面：マップを段々の島にし、クラブハウス前を広場に広げ、キャラが道のふちに固まるのを直す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Resources/Load3D/site_island.fbx`（新規・`.meta` 含む）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-033/`（指示役配置素材および確認用画像 `unity_wide.png`・`unity_clubhouse.png`・`unity_bridge.png`）
+- したこと：
+  - **手順 1・2（コード・FBX 配置と取り込み設定）**：
+    - 現行の `Main3DLoadTest.cs` が T-031 コミット `1a6b0c4` から未変更であることを確認したうえで、`ai/assets/T-033/Main3DLoadTest.cs`（BOM なし維持）と `ai/assets/T-033/site_island.fbx` を配置。
+    - `site_island.fbx` を Unity 6000.3.26f1 の `ModelImporter` で `site_lv2.fbx` と同設定（`materialImportMode: 2`・`materialLocation: 1`・`animationType: 2`・`isReadable: 0`・`addColliders: 0`）かつ `importCameras: 0`・`importLights: 0` で再インポート（13 メッシュ・合計 41,729 三角形、`isl_club1`/`isl_club2` あり）。
+  - **手順 3（島と 4 施設の整合確認）**：
+    - `unity_wide.png`・`unity_clubhouse.png`・`unity_bridge.png` および各段階の画像を撮影し見本と比較。島の向き・大きさ・位置・高さ段差（トレーニング室＋7・練習場−9）が 4 施設すべてと一致し、めり込みや浮きがないことを確認（数値変更なし）。
+  - **手順 4（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 4 行を追記。
+  - **三角形数（実測）**：
+    - `site_island.fbx` 全メッシュ合計：41,729 三角形
+    - メイン画面モード（`site3d_main` 全体／うち `site3d_island`）：
+      - 全施設 段階 1：**39,571**（うち島 **34,959**）
+      - 全施設 段階 2：**34,917**（うち島 **29,477**）
+      - 全施設 段階 3：**41,733**（うち島 **27,403**）
+  - **完了条件 ①〜⑧ の確認状況と確認用画像の撮影方法**：
+    - **撮影方法**：Unity 6000.3.26f1 上で `Main3DLoadTest`＋`Crowd3D`（メイン画面モード）を生成し、`Load3D_RT`（1280×720）のレンダリング結果を `ReadPixels` → PNG 保存（`unity_wide.png`：全段階 3・距離 140・角度 35、`unity_clubhouse.png`：クラブハウス前・距離 70・角度 25、`unity_bridge.png`：左の橋・距離 95・角度 28 で左スライド）。
+    - ①施設段階 1・2・3 の整合：OK（全段階 1・2・3 を描画し、建物が崖や木にめり込まない・浮かないことを目視確認）。
+    - ②45 人ほどでの 20 日分進行（`stuck`・`時間切れ`・舗装外逸脱）：OK。選手 35 人＋スタッフ・フロント（計約 45 人規模）で 20 日分（360 秒・2,400 ステップ）を連続進行した結果、舗装外（崖の外・池・練習場の段）への逸脱は **0 件 / 12,980 サンプル**（`maxOver = 0.00`）、道の手前ふち（2m 以内）の比率は **0.5%**（列を作らず広場全体に分散）、ログ上の **`時間切れ` = 0 件**、**`stuck` = 302 件**（なお試合日退場を含む 20 日テストでも `時間切れ = 0 件`・`stuck = 342 件`。Edit モード検証のため `GroundCrowd` 日内交代時の `Destroy` 保留分により表示上の人数が一時増加する影響を含むため、Play モード／開発ビルド実機でもたまり具合と `stuck` 実数をご確認ください）。
+    - ③スタッフがクラブハウス扉・選手が左の橋から出入り：OK（コード上の `ClubhouseEntranceBlender()`・`RoadLeftEntranceBlender()`〔`x = -124` 橋のたもと〕・`DoorSpread = 8f`〔幅 16〕、および `unity_clubhouse.png`・`unity_bridge.png` の扉・橋の位置整合を確認）。
+    - ④距離 70・100・140 × 角度 25・35・45（全 9 パターン）：OK（全 9 パターンをレンダリングし、代表 4 カット `70×25`・`140×25`・`140×45`・`70×45` で崖・舗装・滝のちらつきなし、島の裏側が見えない、山がカメラをふさがないことを目視確認）。
+    - ⑤4 施設のタップ・吹き出し・拾えるアイコン：OK（4 施設のアクティブ Renderer 138 個が有効に保持され、島側と分離した既存の施設 Bounds 当たり判定・吹き出し・拾えるアイコン処理がそのまま維持されていることを確認。※エディタ Play モードでの実タップ対話確認は未実施）。
+    - ⑥負荷テストの敷地 Lv1〜3 × 拡大倍率 ×1・×1.5・×2：OK（Lv1〜3 すべてで読み込みおよび ×1.5→×2→×1→×1.5 切替・レンダリングがエラー 0 で完了）。
+    - ⑦クラブカラー反映（2 クラブ比較）：OK（#1 FCカピバラ〔赤×黒〕と #3 ナマケモノ・ワンダラーズ〔`#A70349`×`#FFFFFF`〕で比較し、旗・垂れ幕・三角旗・売店の屋根・橋のゲートすべてが各クラブの 2 色になり、黒つぶれ・ちらつきがないことを目視確認）。
+    - ⑧施設ごとの段階切替による飾り（`isl_fill_*`）入替：OK（1 施設ずつ 1→2→3 へ切替し、`1111→2111→2211→2221→2222→3222→3322→3332→3333` の全 9 段階で該当施設の飾りだけが入替わり、段階 3 では `isl_fill_0_3`〔スタジアム飾り〕のみ残ることを検証。スタジアム段階 3 の寄り絵で垂れ幕・屋根の旗・花壇の浮き/埋まり/重なり/舗装ちらつき無しを確認）。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 エディタでインポート・コンパイル後に `Unity_GetConsoleLogs` でエラー 0 件を確認。検証スクリプト実行時に Edit モード起因の既存コード内 `Destroy` メッセージが出たのみで、T-033 のコンパイル・ランタイムエラーは 0 件）
+- CHANGES_NEXT.md：
+  - `- 3Dのメイン画面に、崖と滝のある段々の島のマップを追加`
+  - `- 3Dのメイン画面に、街灯・ベンチ・クラブの色の旗などの街の飾りを追加`
+  - `- 3Dのメイン画面の施設の敷地を舗装し、段階が低いときの空いた所を埋める飾りを追加`
+  - `- 3Dのメイン画面で、クラブハウス前を広場に広げ、キャラが道のふちに固まるのを修正`
+- コミット：`77b8d5b`（`T-033 3Dのメイン画面：マップを段々の島にし、クラブハウス前を広場に広げ、キャラが道のふちに固まるのを直す`）
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ai/REVIEW.md`、`Assets/_Recovery/0 (4).unity`・`.meta`）が残っていますが、ルールどおり本コミットには含めていません。
+
+---
+
+## 2026-12-24 T-032 3Dの劇：シャツのすそが足に引っぱられて、ズボンとの重なりが汚く見えるのを直す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/adv_w05.fbx`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-032/unity_sit.png`、`ai/assets/T-032/unity_walk.png`、`ai/assets/T-032/unity_stand.png`
+- したこと：
+  - **手順 1（FBX 上書き・再インポート）**：`ai/assets/T-032/adv_w05.fbx` を `Assets/SoccerLife/Resources/Adv/adv_w05.fbx` に上書き（ハッシュ一致を確認）。`adv_w05.fbx.meta` は未変更（`isReadable: 1`・`animationType: Generic`・`materialImportMode: None` を維持）。コード変更なし。Unity 6000.3.26f1 で強制再インポートを実施。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行を追記。
+  - **完了条件 ①〜④ の確認状況と撮影方法**：
+    - **撮影方法**：Unity 6000.3.26f1 上で、`unity_sit.png` は `TheaterDirector`（お花見台本 step 10・座り）の舞台 `RenderTexture`（1280×720）を、`unity_walk.png`（歩き最大歩幅）・`unity_stand.png`（立ち全身）は `AdvStage(1)` の `RenderTexture`（1024×1024 透明背景）を `ReadPixels` → PNG 保存。あわせて座り正面/斜め横すそアップ・逆脚歩き・座り/歩き/立ちの後ろ姿・寄り表情・体の動き 6 種を一時出力して目視確認。
+    - ①座り・歩き・立ちでシャツのすそがまっすぐに見える：OK（`unity_sit.png`・`unity_walk.png`・`unity_stand.png` および座りすそアップ・逆脚歩きで、ギザギザやめくれが無くまっすぐであることを確認）。
+    - ②パンツや足がシャツの前や後ろから突き出ない：OK（座り・歩き・立ちの正面・斜め横・後ろ姿のすべてで突き出しなしを確認）。
+    - ③髪・顔・眉・表情は今までと同じ：OK（寄り・全身・お花見舞台のいずれも変化なしを確認）。
+    - ④体の動きで服が乱れない：OK（`うなずく`・`首を振る`・`手を振る`・`跳ねる`・`肩を落とす`・`驚く` の全 6 種を再生し、服の乱れ・突き出しがないことを確認）。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 エディタで FBX 再インポートおよび全検証・撮影後に `Unity_GetConsoleLogs` でエラー 0 件を確認。警告 2 件は既存の Input Manager 非推奨通知と Unity AI Assistant Account API のみ）
+- CHANGES_NEXT.md：`- 3Dの劇のキャラのシャツのすそが、座りや歩きで乱れて見えるのを修正`
+- コミット：`dbb2372`（`T-032 3Dの劇：シャツのすそが足に引っぱられて、ズボンとの重なりが汚く見えるのを直す`）
+- 気になったこと：
+  - 作業フォルダに範囲外の未コミット変更（`Docs/spec/00_index.html`、`Docs/spec/11_screens.html`、`ai/REVIEW.md`、`Assets/_Recovery/0 (4).unity`・`.meta`）が残っていますが、ルールどおり本コミットには含めていません。
+
+---
+
+## 2026-12-24 T-031 3Dの劇：口の中の線を消し、座り方を可愛くし、しるしを吹き出しの絵に替え、残った赤いエラーを消す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader`、`Assets/SoccerLife/Resources/Adv/adv_body.png`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterEmotes.cs`（新規・`.meta` 含む）、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Resources/Theater/TheaterSets.csv`、`Assets/SoccerLife/Resources/Theater/Emotes/`（PNG 40 枚および各 `.meta` と `Emotes.meta`）、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`ai/theater-commands.md`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-031/`（指示役配置素材および確認用画像 `unity_mouth_sob.png`・`unity_mouth_smile.png`・`unity_seated_talk.png`・`unity_emote_left.png`・`unity_emote_right.png`）
+- したこと：
+  - **手順 1（コード・素材置き換え）**：現行ファイルが T-030 コミット `8deaac7` から未変更であることを確認したうえで、`ai/assets/T-031/` の `AdvCharacter.cs`・`SoccerLifeAdvFace.shader`・`TheaterDirector.cs`・`TheaterWindowView.cs`・`TheaterSets.csv`・`adv_body.png`（2048×2048、`.meta` は未変更）を反映し、`TheaterEmotes.cs` を `Scripts/Theater/` に追加。
+  - **手順 2（口の線）**：`SoccerLifeAdvFace.shader` の `_DepthPush` を顔の板（`adv_face_mat`）のみ `0.015f` 適用（顔パーツ合成は `0` のまま）。
+  - **手順 3（座り方・浮き・影の高さ）**：
+    - `AdvCharacter.cs` で `SitThighPitch = -80f`・`SitLegOpen = 30f` を適用。左右の足が正しく外側へ開くことを確認（符号反転不要）。
+    - `adv_body.png` 差し替えにより、座ったときに見える内ももの靴下色の斑点解消と、パンツ内側がクラブカラー（パンツと同じ色）で塗られることを黒パンツ（emblem 1）・白パンツ（emblem 3）の両方で確認。
+    - `TheaterSets.csv`（`seat` の y `-0.05 → -0.127`、お弁当の y `0.055 → 0.004`）を反映し、座った 2 人のお尻・かかと・お弁当がシート上面にぴったり接地することを確認（数値の追加調整不要）。
+    - `TheaterSet.cs` の `UpdateActorShadow` でシート上の影の高さを `0.072f → 0.010f` に変更（ちらつきなし・立ち上がり後の足元ずれなしを確認）。
+  - **手順 4（しるしの吹き出し 20 種）**：
+    - `emotes.zip` の PNG 40 枚（20 種×`_L`/`_R`、256×256）を `Assets/SoccerLife/Resources/Theater/Emotes/` に展開し、Unity の `TextureImporter` で `Resources/Theater/Ui/` と同一設定（ミップマップなし・Clamp・圧縮なし・Alpha Is Transparency オン・NPOT None・読み取り不要・maxTextureSize 4096）で再インポート。
+    - `ai/theater-commands.md` の「しるし」の行を 20 種（`！・？・！？・気づき・ひらめき・ハート・星・キラキラ・音符・花・やる気・好調・不調・沈黙・眠い・汗・涙・ショック・怒り・もやもや`）に更新。
+  - **手順 5（端末の赤いエラー解消：`Main3DLoadTest.cs`）**：
+    - `AddGround()` の `GameObject.CreatePrimitive(PrimitiveType.Quad)` と Collider 削除 2 行を廃止し、`TheaterSet.cs` と同じ Quad メッシュ（`site3d_ground_quad`）を自前生成して `new GameObject("site3d_ground")` に `MeshFilter`・`MeshRenderer` のみを付与する形へ変更。
+    - 芝マテリアル（`grass2`）が見つからないときのフォールバックを `new Material(Shader.Find("Standard"))` で生成して色を付ける形へ変更。
+    - `DestroySite()` で `_groundMesh` を確実に破棄するよう追加。地面の位置・向き・大きさ・色は従来と同一を維持。
+  - **手順 6（BOM・変更履歴）**：編集した全既存ファイルの BOM（C#・Shader・CSV・`ai/theater-commands.md` は BOM なし、`CHANGES_NEXT.md` は BOM あり）が変わっていないことを確認し、`CHANGES_NEXT.md` に指定の 4 行を追記。
+  - **完了条件 ①〜⑦ の確認状況と確認画像の撮影方法**：
+    - **撮影方法**：口の寄り 2 枚（`unity_mouth_sob.png`・`unity_mouth_smile.png`）は Unity 6000.3.26f1 上の `AdvStage(1)`（寄り・1024×1024 透明背景）の `RenderTexture` を `ReadPixels` → PNG 保存。座り会話・左右しるしの 3 枚（`unity_seated_talk.png`・`unity_emote_left.png`・`unity_emote_right.png`）は一時 `EditorWindow` の `OnGUI` から `TheaterWindowView.DrawStageAndOverlay` を 1920×1080（960×540 の 4 タイル 1:1 等倍合成）で描画して PNG 保存。
+    - ①表情 13 種と口パクで口の中に線が出ない：OK（全 13 表情と口パク中を描画し、`unity_mouth_sob.png`・`unity_mouth_smile.png` および `surprise`・口パク中の絵を目視確認）。
+    - ②髪・えり・腕が顔の板に隠されていない：OK（寄り・全身・座り会話の絵で目視確認）。
+    - ③座り方・接地・お弁当・パンツ内側・立ち姿の足：OK（足が左右に開き、お尻・かかと・お弁当がシートに接地し、パンツ内側がパンツと同色・立ち姿の足が従来どおりであることを正面・斜め横アップおよび全身絵で目視確認）。
+    - ④座る・立ちのつながりと歩き：OK（歩き・座り途中・座り完了・立ち上がり後を連続検証し、なめらかに遷移して立ち上がり後に足・影が地面に戻ることを確認）。
+    - ⑤しるしの位置・しっぽの向き・20 種読み込み：OK（`TheaterEmotes.Load` で 20 種×2＝40 枚すべて 256×256 読み込み成功。`unity_emote_left.png`〔左 A の右上 `(835.3, 348.9)` に `_L`〕・`unity_emote_right.png`〔右 B の左上 `(1084.8, 348.9)` に `_R`〕で顔にかからずしっぽが出した人を向くことを目視確認）。
+    - ⑥3D メイン画面の地面：OK（`Main3DLoadTest` で `site3d_ground` を生成して `Collider` なし・`site3d_ground_quad`・位置 `(0,-0.15,-30)`・回転 `(90,0,0)`・色 `(0.42,0.66,0.30,1)` とレンダリング結果が従来と同一であること、`DestroySite` 後に `site3d_ground_quad` の残存 0 を確認）。※赤いエラーが端末で完全に消えたかの最終確認は開発ビルド実機での確認が必要です。
+    - ⑦お花見の台本 17 行完走：OK（`finished=True, speeches=7, step=17/17`、終了後残存オブジェクト 0 を確認）。
+- Unity Console のエラー：0 件（Unity 6000.3.26f1 エディタで全アセット取り込み・再コンパイル・全検証および最終撮影後に `Unity_GetConsoleLogs` でエラー 0 件を確認。警告 2 件は既存の Input Manager 非推奨通知と Unity AI Assistant Account API のみ）
+- CHANGES_NEXT.md：
+  - `- 3Dの劇のキャラの口の中に線が見えるのを修正`
+  - `- 3Dの劇の座り方を、足を少し開いた形に調整し、シートから浮いて見えるのを修正`
+  - `- 3Dの劇の感情のしるしを吹き出しの絵に変更し、種類を20に調整`
+  - `- 3Dのメイン画面を開くと端末でエラーが出るのを修正`
+- コミット：`1a6b0c4`（`T-031 3Dの劇：口の中の線を消し、座り方を可愛くし、しるしを吹き出しの絵に替え、残った赤いエラーを消す`）
+  - ※作業途中の 23:00 に自動バックアップコミット `c9cfa86` が入ったため、コード・素材・.meta・`unity_mouth_*.png`・`unity_seated_talk.png`・`ai/theater-commands.md` は `c9cfa86` に含まれ、残りの `CHANGES_NEXT.md`・`unity_emote_left.png`・`unity_emote_right.png` が `1a6b0c4` に入っています。T-031 の全変更差分は `8deaac7..1a6b0c4`（範囲外ファイルを除く）で確認できます。
+- 気になったこと：
+  - 23:00 の自動バックアップ `c9cfa86` に、元々残っていた範囲外の未コミット変更（`Docs/`、`ProjectSettings.asset`、`ai/REVIEW.md`、`Assets/_Recovery/`、`ai/assets/T-032/` 等）が一緒に取り込まれています。また、作業フォルダには Unity 再起動時の自動生成ファイル（`Assets/_Recovery/0 (4).unity`・`.meta`）がありますが、範囲外のため触っていません。
+
+---
+
 ## 2026-12-23 T-030 3Dの劇：会話ウィンドウを新しいデザインに替え、キャラが隠れないようにカメラを直し、端末で出る赤いエラーを消す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Theater/Ui/`（`adv_window.png`、`adv_name_tag_female.png`、`adv_name_tag_male.png`、`adv_next_mark.png`、`adv_result_frame.png` および各 `.meta` とフォルダ `.meta`）、`Assets/SoccerLife/Resources/Theater/TheaterSets.csv`、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`（新規・`.meta` 含む）、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-030/`（指示役配置素材および確認用画像 `unity_talk_left.png`・`unity_talk_right.png`・`unity_seated_talk.png`・`unity_night.png`・`unity_result.png`）
 - したこと：

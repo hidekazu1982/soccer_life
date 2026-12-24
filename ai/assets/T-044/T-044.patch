@@ -1,0 +1,178 @@
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 958c5db..31fb516 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -33,9 +33,14 @@ namespace SoccerLife.Adv
+             public string Talk;
+         }
+ 
+-        const string ModelPath = "Adv/adv_w05";
++        const string DefaultHairStyle = "w05";
++        const string ModelPathPrefix = "Adv/adv_";
+         const string BodyTexPath = "Adv/adv_body";
+-        const string HairTexPath = "Adv/adv_hair_w05";
++        const string HairTexPathPrefix = "Adv/adv_hair_";
++
++        /// <summary>劇のキャラの髪型。adv_〈番号〉.fbx と adv_hair_〈番号〉.png の組。</summary>
++        public static readonly string[] FemaleHairStyles = { "w05", "w01", "w08" };
++        public static readonly string[] MaleHairStyles = { "m03", "m05" };
+         const string ExpressionsCsvPath = "Adv/AdvExpressions";
+ 
+         const float BlinkMinInterval = 2.5f;
+@@ -141,23 +146,33 @@ namespace SoccerLife.Adv
+                 ? _bones[2].position
+                 : (_root != null ? _root.transform.position + Vector3.up * 0.72f : Vector3.zero);
+ 
+-        public AdvCharacter(int layer, Transform parent = null)
++        readonly string _hairStyle = DefaultHairStyle;
++        public string HairStyle => _hairStyle;
++
++        public AdvCharacter(int layer, Transform parent = null, string hairStyle = null)
+         {
++            if (!string.IsNullOrEmpty(hairStyle)) _hairStyle = hairStyle;
+             LoadExpressionsCsv();
+             _composer = new AdvFaceComposer();
+ 
+             _root = new GameObject("AdvCharacterRoot");
+             if (parent != null) _root.transform.SetParent(parent, false);
+ 
+-            var prefab = Resources.Load<GameObject>(ModelPath);
++            var prefab = Resources.Load<GameObject>(ModelPathPrefix + _hairStyle);
++            if (prefab == null && _hairStyle != DefaultHairStyle)
++            {
++                Debug.LogWarning("[Adv] 髪型 " + _hairStyle + " のモデルが無いので " + DefaultHairStyle + " を使います");
++                _hairStyle = DefaultHairStyle;
++                prefab = Resources.Load<GameObject>(ModelPathPrefix + _hairStyle);
++            }
+             if (prefab == null)
+             {
+-                Debug.LogError("[Adv] Resources/" + ModelPath + " がありません");
++                Debug.LogError("[Adv] Resources/" + ModelPathPrefix + _hairStyle + " がありません");
+                 return;
+             }
+ 
+             _model = UnityEngine.Object.Instantiate(prefab, _root.transform, false);
+-            _model.name = "adv_w05";
++            _model.name = "adv_" + _hairStyle;
+             _model.transform.localPosition = Vector3.zero;
+             _model.transform.localRotation = Quaternion.identity;
+             _baseModelPos = _model.transform.localPosition;
+@@ -230,9 +245,9 @@ namespace SoccerLife.Adv
+             if (browShader == null) Debug.LogError("[Adv] Shader SoccerLife/AdvBrow がありません");
+ 
+             var bodyTex = Resources.Load<Texture2D>(BodyTexPath);
+-            var hairTex = Resources.Load<Texture2D>(HairTexPath);
++            var hairTex = Resources.Load<Texture2D>(HairTexPathPrefix + _hairStyle);
+             if (bodyTex == null) Debug.LogError("[Adv] Resources/" + BodyTexPath + " がありません");
+-            if (hairTex == null) Debug.LogError("[Adv] Resources/" + HairTexPath + " がありません");
++            if (hairTex == null) Debug.LogError("[Adv] Resources/" + HairTexPathPrefix + _hairStyle + " がありません");
+ 
+             if (toonShader != null)
+             {
+@@ -309,7 +324,7 @@ namespace SoccerLife.Adv
+             if (src == null) return;
+             if (!src.isReadable)
+             {
+-                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_w05.fbx の Read/Write を有効にしてください）");
++                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_〈髪型〉.fbx の Read/Write を有効にしてください）");
+                 return;
+             }
+ 
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+index 09d205d..3165189 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+@@ -36,6 +36,7 @@ namespace SoccerLife.Theater
+         public Gender Gender;
+         public string Title;
+         public Color HairColor;
++        public string HairStyle; // AdvCharacter.FemaleHairStyles／MaleHairStyles の番号。空なら性別から選ぶ
+     }
+ 
+     public enum SpeechWindowSide
+@@ -168,7 +169,7 @@ namespace SoccerLife.Theater
+                     Color hair = info.HairColor.a > 0.001f
+                         ? info.HairColor
+                         : AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length];
+-                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex);
++                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle);
+                 }
+             }
+             else
+@@ -182,9 +183,35 @@ namespace SoccerLife.Theater
+             Tick(0f);
+         }
+ 
+-        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex)
++        /// <summary>
++        /// 名前から髪型を決める（同じ選手はいつも同じ髪型）。相手役ともう同じ髪型なら次の髪型にする。
++        /// string.GetHashCode は起動ごとに変わることがあるので使わない。
++        /// </summary>
++        string PickHairStyle(string displayName, Gender gender)
+         {
+-            var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root);
++            var pool = gender == Gender.Male ? AdvCharacter.MaleHairStyles : AdvCharacter.FemaleHairStyles;
++            uint hash = 2166136261u;
++            string key = displayName ?? "";
++            unchecked
++            {
++                for (int i = 0; i < key.Length; i++) hash = (hash ^ key[i]) * 16777619u;
++            }
++            int start = (int)(hash % (uint)pool.Length);
++            for (int k = 0; k < pool.Length; k++)
++            {
++                string style = pool[(start + k) % pool.Length];
++                bool used = false;
++                for (int i = 0; i < _actorList.Count; i++)
++                    if (_actorList[i].Character != null && _actorList[i].Character.HairStyle == style) used = true;
++                if (!used) return style;
++            }
++            return pool[start];
++        }
++
++        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex, string hairStyle = null)
++        {
++            if (string.IsNullOrEmpty(hairStyle)) hairStyle = PickHairStyle(displayName, gender);
++            var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, hairStyle);
+             ch.SetHairColor(hairColor);
+             ch.ApplyClubColor(clubEmblemIndex);
+             ch.SetVisible(false);
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs b/Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs
+index d3a00e7..bef4b14 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs
+@@ -122,8 +122,8 @@ namespace SoccerLife.Theater
+         }
+ 
+         /// <summary>
+-        /// デバッグ再生用の 2 人を選ぶ。今の役者モデルは女性だけなので自クラブの女性選手を優先し、
+-        /// 足りなければ男性選手も使う（名前札は選んだ選手の性別色になる）。
++        /// デバッグ再生用の 2 人を選ぶ。自クラブの選手を男女の区別なくランダムに選ぶ
++        /// （髪型は選手の名前と性別で決まる。名前札は選んだ選手の性別色になる）。
+         /// </summary>
+         static void PickDebugActors(out TheaterActorInfo[] actors, out int emblem)
+         {
+@@ -149,20 +149,16 @@ namespace SoccerLife.Theater
+                 return;
+             }
+ 
+-            var females = new List<Player>();
+-            var males = new List<Player>();
++            var players = new List<Player>();
+             for (int i = 0; i < squad.Count; i++)
+             {
+                 var p = squad[i];
+                 if (p == null) continue;
+-                if (p.Gender == Gender.Female) females.Add(p);
+-                else males.Add(p);
++                players.Add(p);
+             }
+ 
+             var chosen = new List<Player>(2);
+-            PickRandomFromPool(females, chosen, 2);
+-            if (chosen.Count < 2)
+-                PickRandomFromPool(males, chosen, 2 - chosen.Count);
++            PickRandomFromPool(players, chosen, 2);
+ 
+             if (chosen.Count == 0)
+             {
