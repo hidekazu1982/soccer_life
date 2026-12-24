@@ -100,6 +100,15 @@ namespace SoccerClub.UI
         /// <summary>開発ビルド専用：劇（3D）を閉じる（キャラ確認との相互排他用）。</summary>
         public static System.Action CloseTheater;
 
+        /// <summary>開発ビルド専用：試合（3D）のピッチの確認画面を開始／終了する。表示中になったら true。</summary>
+        public static System.Func<bool> ToggleMatchPitch;
+
+        /// <summary>開発ビルド専用：試合（3D）のピッチの確認画面を開いているか。</summary>
+        public static System.Func<bool> IsMatchPitchOpen;
+
+        /// <summary>開発ビルド専用：試合（3D）のピッチの確認画面を画面いっぱいに描く。</summary>
+        public static System.Action DrawMatchPitch;
+
         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
         public static bool BlocksWorldTap;
 

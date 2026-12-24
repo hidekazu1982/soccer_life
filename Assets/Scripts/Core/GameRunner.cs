@@ -760,7 +760,8 @@ namespace SoccerClub.Core
 
         static bool AdvPreviewOpen =>
             (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen())
-            || (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen());
+            || (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen())
+            || (Main3DHook.IsMatchPitchOpen != null && Main3DHook.IsMatchPitchOpen());
 
         /// <summary>
         /// メイン画面の 1 日の進行を止めるとき（版 1.96）。ダイアログ（メニュー・施設・クラブハウスなど）、
@@ -837,6 +838,12 @@ namespace SoccerClub.Core
         // 版 2.10：OnGUI はタイトル画面（GameRunner.Title.cs）が受け、ゲームの画面はここで描く。
         void DrawGameGui()
         {
+            if (Debug.isDebugBuild && Main3DHook.IsMatchPitchOpen != null && Main3DHook.IsMatchPitchOpen())
+            {
+                Main3DHook.DrawMatchPitch?.Invoke();
+                Main3DHook.DrawDebugOverlay?.Invoke();
+                return;
+            }
             if (Debug.isDebugBuild && Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen())
             {
                 Main3DHook.DrawTheater?.Invoke();
@@ -1867,6 +1874,10 @@ namespace SoccerClub.Core
             var adv3d = new Color(0.56f, 0.34f, 0.68f, 1f);
             _debugMenu.Add("劇（3D）", "劇のキャラを表示（開始／終了）", adv3d, DebugToggleAdvPreview);
             _debugMenu.Add("劇（3D）", "劇を再生", adv3d, DebugOpenTheater);
+
+            // 試合（3D）：ピッチ・観客席の見た目と重さの確認。
+            var match3d = new Color(0.24f, 0.55f, 0.32f, 1f);
+            _debugMenu.Add("試合（3D）", "ピッチを表示", match3d, DebugToggleMatchPitch);
         }
 
         bool DebugToggleAdvPreview()
@@ -1890,6 +1901,14 @@ namespace SoccerClub.Core
             if (!Debug.isDebugBuild || Main3DHook.CycleTimeOfDay == null) return false;
             string label = Main3DHook.CycleTimeOfDay();
             _status = "3D時間帯：" + label;
+            return true;
+        }
+
+        bool DebugToggleMatchPitch()
+        {
+            if (!Debug.isDebugBuild || Main3DHook.ToggleMatchPitch == null) return false;
+            bool opened = Main3DHook.ToggleMatchPitch();
+            _status = opened ? "試合（3D）のピッチを開きました。" : "試合（3D）のピッチを閉じました。";
             return true;
         }
 
