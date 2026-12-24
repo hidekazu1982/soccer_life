@@ -1838,6 +1838,7 @@ namespace SoccerClub.Core
             _debugMenu.Add("3Dメイン画面", "3D：施設のレベルを切替（1→10→25→81→1）", main3d, DebugCycleFacilityLevels);
             _debugMenu.Add("3Dメイン画面", "3Dキャラの出入りの記録を表示", main3d, () => Main3DHook.RunSite(18));
             _debugMenu.Add("3Dメイン画面", "10分の負荷を測る（開始／中止）", main3d, DebugToggleBench10Min);
+            _debugMenu.Add("3Dメイン画面", "島の季節を切替（日付→春→夏→秋→冬）", main3d, DebugCycleIslandSeason);
 
             // 3D キャラの負荷テスト：メイン画面に 3D キャラを歩かせて FPS を出す（Main3DLoadTest）。
             var load3d = new Color(0.20f, 0.48f, 0.58f, 1f);
@@ -1862,6 +1863,14 @@ namespace SoccerClub.Core
             if (!Debug.isDebugBuild || Main3DHook.ToggleAdvPreview == null) return false;
             bool opened = Main3DHook.ToggleAdvPreview();
             _status = opened ? "劇（3D）のキャラ確認を開きました。" : "劇（3D）のキャラ確認を閉じました。";
+            return true;
+        }
+
+        bool DebugCycleIslandSeason()
+        {
+            if (!Debug.isDebugBuild || Main3DHook.CycleIslandSeason == null) return false;
+            string label = Main3DHook.CycleIslandSeason();
+            _status = "島の季節：" + label;
             return true;
         }
 

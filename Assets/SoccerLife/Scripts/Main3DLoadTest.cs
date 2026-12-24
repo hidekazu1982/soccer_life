@@ -354,6 +354,7 @@ namespace SoccerLife.Characters
             Main3DHook.SetMainAngle = SetMainAngleValue;
             Main3DHook.ToggleBench10Min = ToggleBench10Min;
             Main3DHook.IsBench10MinRunning = () => _benchRunning;
+            Main3DHook.CycleIslandSeason = CycleIslandSeason;
             Main3DHook.DrawDebugOverlay = DrawDebugOverlay;
             Main3DHook.BlocksWorldTap = false;
         }
@@ -374,6 +375,7 @@ namespace SoccerLife.Characters
             Main3DHook.SetMainAngle = null;
             Main3DHook.ToggleBench10Min = null;
             Main3DHook.IsBench10MinRunning = null;
+            Main3DHook.CycleIslandSeason = null;
             Main3DHook.DrawDebugOverlay = null;
             Main3DHook.BlocksWorldTap = false;
             Main3DHook.UseMain3D = false;
@@ -497,6 +499,23 @@ namespace SoccerLife.Characters
         static readonly Color Sea = new Color(0.21f, 0.58f, 0.66f, 1f);
         GameObject _island;
         Vector3 _islandBaseScale = Vector3.one;
+
+        // 島の季節（0=春 3〜5月, 1=夏 6〜8月, 2=秋 9〜11月, 3=冬 12〜2月）。デバッグ上書きは 0=日付どおり, 1=春, 2=夏, 3=秋, 4=冬。
+        const int SeasonSpring = 0, SeasonSummer = 1, SeasonAutumn = 2, SeasonWinter = 3;
+        static readonly string[] SeasonOverrideLabels = { "日付どおり", "春", "夏", "秋", "冬" };
+        static readonly Dictionary<string, Color?[]> IslandSeasonColors = new Dictionary<string, Color?[]>
+        {
+            // [春, 夏(null=T-034の元色), 秋, 冬]（0〜1 の値をそのまま材質の色に入れる。.gamma はかけない）
+            { "isl_leaf",   new Color?[] { null,                               null, new Color(0.86f, 0.45f, 0.18f, 1f), new Color(0.80f, 0.88f, 0.92f, 1f) } },
+            { "isl_leaf2",  new Color?[] { new Color(0.97f, 0.72f, 0.80f, 1f), null, new Color(0.93f, 0.68f, 0.22f, 1f), new Color(0.93f, 0.96f, 0.98f, 1f) } },
+            { "isl_leaf3",  new Color?[] { null,                               null, new Color(0.16f, 0.40f, 0.26f, 1f), new Color(0.42f, 0.60f, 0.56f, 1f) } },
+            { "isl_grass",  new Color?[] { null,                               null, new Color(0.62f, 0.66f, 0.30f, 1f), new Color(0.90f, 0.94f, 0.97f, 1f) } },
+            { "isl_grass2", new Color?[] { null,                               null, new Color(0.70f, 0.70f, 0.36f, 1f), new Color(0.97f, 0.98f, 1.00f, 1f) } },
+            { "isl_lip",    new Color?[] { null,                               null, new Color(0.48f, 0.50f, 0.24f, 1f), new Color(0.76f, 0.84f, 0.91f, 1f) } },
+        };
+        int _islandSeasonOverride;
+        int _appliedIslandSeason = -1;
+        GameRunner _cachedRunner;
 
         float ExpandX(float x) => ExpandCenter.x + (x - ExpandCenter.x) * SiteExpand;
         float ExpandY(float y) => ExpandCenter.y + (y - ExpandCenter.y) * SiteExpand;
@@ -691,6 +710,7 @@ namespace SoccerLife.Characters
                 foreach (var c in _newChars) if (c != null) ApplyToon(c, _toon);
                 foreach (var a in _mainActorList) if (a.Go != null) ApplyToon(a.Go, _toon);
                 ApplyClubColor();
+                ApplyIslandSeason();
                 ApplyLighting();
                 if (keepHighlight.HasValue) SetBuildingHighlight(keepHighlight);
                 return true;
@@ -808,6 +828,7 @@ namespace SoccerLife.Characters
             }
 
             // 光と環境光は控えめにする（芝が白く飛んで見えたため）
+            ApplyIslandSeason();
             _light.intensity = 0.85f;
             SaveOriginalRenderSettings();
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
@@ -892,6 +913,7 @@ namespace SoccerLife.Characters
                 ApplyToon(a.Go, _toon);
             }
             ApplyClubColor();
+            ApplyIslandSeason();
             RecordCrowdEvent("rebuild_site", "-", "メイン敷地(lv1-3)", false, "敷地作り直し", Vector3.zero, 0f, 0f);
 
             _light.intensity = 0.85f;
@@ -1002,6 +1024,7 @@ namespace SoccerLife.Characters
                 return;
             }
             ApplyFacilityStages(club, false);
+            SyncIslandSeason();
         }
 
         /// <summary>メイン画面モード：4 施設の Lv に合わせて各施設の表示段階だけを切り替える。</summary>
@@ -1346,6 +1369,70 @@ namespace SoccerLife.Characters
                 if (kv.Key.name.StartsWith("isl_club1")) kv.Value.color = RgbToColor(club.Color1st);
                 else if (kv.Key.name.StartsWith("isl_club2")) kv.Value.color = RgbToColor(club.Color2nd);
             }
+        }
+
+        static int SeasonForMonth(int month)
+        {
+            if (month >= 3 && month <= 5) return SeasonSpring;
+            if (month >= 6 && month <= 8) return SeasonSummer;
+            if (month >= 9 && month <= 11) return SeasonAutumn;
+            return SeasonWinter;
+        }
+
+        static string BaseMaterialName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            const string inst = " (Instance)";
+            return name.EndsWith(inst) ? name.Substring(0, name.Length - inst.Length) : name;
+        }
+
+        int ResolveIslandSeason()
+        {
+            if (Debug.isDebugBuild && _islandSeasonOverride >= 1 && _islandSeasonOverride <= 4)
+                return _islandSeasonOverride - 1;
+            if (!_mainMode) return SeasonSummer;
+            if (_cachedRunner == null) _cachedRunner = FindAnyObjectByType<GameRunner>();
+            if (_cachedRunner != null && _cachedRunner.Session != null && _cachedRunner.Session.Time != null)
+                return SeasonForMonth(_cachedRunner.Session.Time.CurrentDate.Month);
+            return SeasonSummer;
+        }
+
+        /// <summary>島の木と草の色を現在の季節に合わせて塗る（夏や表に無い材質は元色）。</summary>
+        void ApplyIslandSeason()
+        {
+            int season = ResolveIslandSeason();
+            _appliedIslandSeason = season;
+            if (_island == null) return;
+            ApplyIslandSeasonTo(_dioMats, season);
+            ApplyIslandSeasonTo(_toonMats, season);
+        }
+
+        static void ApplyIslandSeasonTo(Dictionary<Material, Material> mats, int season)
+        {
+            foreach (var kv in mats)
+            {
+                if (kv.Key == null || kv.Value == null) continue;
+                string key = BaseMaterialName(kv.Key.name);
+                if (!IslandSeasonColors.TryGetValue(key, out var table)) continue;
+                Color? c = table[season];
+                kv.Value.color = c.HasValue ? c.Value : SourceColor(kv.Key);
+            }
+        }
+
+        void SyncIslandSeason()
+        {
+            if (_island == null) return;
+            int next = ResolveIslandSeason();
+            if (next != _appliedIslandSeason)
+                ApplyIslandSeason();
+        }
+
+        string CycleIslandSeason()
+        {
+            if (!Debug.isDebugBuild) return "";
+            _islandSeasonOverride = (_islandSeasonOverride + 1) % SeasonOverrideLabels.Length;
+            ApplyIslandSeason();
+            return SeasonOverrideLabels[_islandSeasonOverride];
         }
 
         Material FaceMat(int g, Material src) => _matFace[g] != null ? _matFace[g] : (_matFace[g] = TexMat(src, g == 0 ? "char2_face_m" : "char2_face_w", Color.white));
@@ -1860,6 +1947,7 @@ namespace SoccerLife.Characters
             if (_light != null) _light.shadows = LightShadows.None;
             _site = null;
             _island = null;
+            _appliedIslandSeason = -1;
             _ground = null;
             _dragging = false;
             _siteLv = 0;

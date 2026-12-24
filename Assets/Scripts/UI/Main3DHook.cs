@@ -67,6 +67,9 @@ namespace SoccerClub.UI
         /// <summary>開発ビルド専用：10 分間の負荷測定が実行中か。</summary>
         public static System.Func<bool> IsBench10MinRunning;
 
+        /// <summary>開発ビルド専用：島の季節を切り替える（日付どおり→春→夏→秋→冬）。切替後の表示名を返す。</summary>
+        public static System.Func<string> CycleIslandSeason;
+
         /// <summary>開発ビルド専用：10 分測定の経過表示や結果パネルを画面の最前面に描く。</summary>
         public static System.Action DrawDebugOverlay;
 
