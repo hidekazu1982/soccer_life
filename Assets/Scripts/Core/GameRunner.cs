@@ -959,6 +959,7 @@ namespace SoccerClub.Core
                 UseUiScreen();
                 // 版 2.02 から試合前の中継オープニング（MatchScreenView.Opening.cs）。以前は match_preparation_redesign の枠。
                 var openingFixture = PlayerFixtureToday();
+                MatchScreenView.Prepare3D(openingFixture);
                 // フルオートではオープニングを見せない（0.45 秒で試合に入るので、帯などが一瞬だけ見えないよう t=0 のまま描く）。
                 _matchScreenView.DrawOpening(openingFixture, club, _lineupSheet, _opponentSheet, _crowd, OpeningInfo(openingFixture, club), _fullAuto ? 0f : _openingTime, _font);
                 DrawLineupChrome();
@@ -2344,6 +2345,7 @@ namespace SoccerClub.Core
         {
             int step = LockerStep;
             var fixture = PlayerFixtureToday();
+            MatchScreenView.Prepare3D(fixture);
             _matchScreenView.DrawLocker(_locker, step, _lockerTime, _lockerChoice, _autoPlay, OpeningInfo(fixture, club), MouseInReference(), _font);
             DrawAutoButton(LineupAutoRect);
             DrawFullAutoButton(LineupAutoRect);
@@ -2411,6 +2413,8 @@ namespace SoccerClub.Core
             Session.ClearSeasonNotice();
             // 版 2.03：ゴールのリプレイはフルオートでは見せない。試合の長さに効くので、日を進める頭でだけ決める。
             MatchScreenView.ReplayEnabled = !_fullAuto;
+            // 試合を 3D で見せるか（表示の設定）。これも試合の長さに効くので、頭でだけ決める。
+            MatchScreenView.Use3D = MatchScreenView.Wants3D();
             _payrollBeforeGrowth = ClubMath.RenewalAnnual(Session.PlayerClub);
             _holdPayroll = true;
             _dayElapsed = 0f;

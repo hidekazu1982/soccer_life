@@ -122,7 +122,7 @@ namespace SoccerLife.Match3D
             return a;
         }
 
-        MotionActor Acquire(int hair, int hairColor, int emblem)
+        MotionActor Acquire(int hair, int hairColor, int emblem, string accessory = null)
         {
             MotionActor a = null;
             foreach (var p in _pool)
@@ -131,9 +131,9 @@ namespace SoccerLife.Match3D
             a.Used = true;
             a.Face = -1;
             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
-            a.Character.ApplyClubColor(emblem);
-            // 本物の選手を割り当てるまでは、出る順番を名前の代わりにして装飾を決める
-            a.Character.SetAccessory(AdvAccessory.PickFor("見本" + _acting.Count, SoccerMotionData.HairIds[hair].StartsWith("m")));
+            a.Character.ApplyClubColor(emblem, emblem == _awayEmblem && _awaySwap);
+            // 確認画面では、出る順番を名前の代わりにして装飾を決める
+            a.Character.SetAccessory(accessory ?? AdvAccessory.PickFor("見本" + _acting.Count, SoccerMotionData.HairIds[hair].StartsWith("m")));
             a.Character.SetVisible(true);
             if (a.Shadow != null) a.Shadow.gameObject.SetActive(true);
             return a;

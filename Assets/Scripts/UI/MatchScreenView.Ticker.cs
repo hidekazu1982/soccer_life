@@ -72,7 +72,7 @@ namespace SoccerClub.UI
             if (_tickerFixtures.Count == 0 || ownEvents == null || ownEvents.Count == 0) return;
             EnsureBroadcast();
             EnsureTicker();
-            bool finished = round >= ownEvents.Count - 1 && units >= PlayWeight(ownEvents[ownEvents.Count - 1]);
+            bool finished = round >= ownEvents.Count - 1 && units >= (Use3D ? PlayWeight3D(ownEvents, round) : PlayWeight(ownEvents[ownEvents.Count - 1]));
             float share = finished ? 1f : (round + (units >= ShotEnd ? 1f : 0f)) / ownEvents.Count;
 
             _tickerBuilder.Length = 0;

@@ -1,3 +1,4 @@
+using SoccerClub.World;
 using UnityEngine;
 
 namespace SoccerLife.Match3D
@@ -5,6 +6,14 @@ namespace SoccerLife.Match3D
     /// <summary>MatchPitchStage のうち、本番の試合画面から使う部分。時刻は試合画面が決める。</summary>
     public sealed partial class MatchPitchStage
     {
+        /// <summary>場面の 1 人の見た目。髪型は SoccerMotionData.HairIds、髪の色は HairPresetColors の番号。</summary>
+        public struct ActorLook
+        {
+            public int Hair;
+            public int HairColor;
+            public string Accessory;
+        }
+
         bool _mirror;            // 左へ攻める（アウェイの攻撃）
         bool _homeAttacks = true;
         float _matchTime = -1f;  // 0 以上なら、この時刻の絵を出す
@@ -25,19 +34,45 @@ namespace SoccerLife.Match3D
             return i < 0 ? 0f : _motion.Scenes[i].Duration;
         }
 
+        /// <summary>場面に出る人（ユニフォームの別・髪型・髪の色）。無ければ null。</summary>
+        public SceneActorInfo[] SceneActors(string id)
+        {
+            int i = FindScene(id);
+            return i < 0 ? null : _motion.Scenes[i].Actors;
+        }
+
+        /// <summary>髪型ごとに、同時に出せる人数（全部の場面の中でいちばん多い数）。</summary>
+        public int HairCapacity(int hair)
+        {
+            if (!LoadMotion()) return 0;
+            int most = 0;
+            foreach (var s in _motion.Scenes)
+            {
+                int n = 0;
+                foreach (var a in s.Actors) if (a.Hair == hair) n++;
+                most = Mathf.Max(most, n);
+            }
+            return most;
+        }
+
+        /// <summary>両クラブの 1 色目が近く、アウェイの 2 色目のほうが見分けやすいか。</summary>
+        static bool NeedsAwaySwap(int home, int away)
+        {
+            var clubs = WorldFactory.Clubs;
+            if (clubs == null || clubs.Length == 0) return false;
+            Color first = ClubColor(home);
+            Color second = Hex(clubs[Mathf.Clamp(away - 1, 0, clubs.Length - 1)].Color2nd);
+            float gap = ColorGap(first, ClubColor(away));
+            return gap < 0.10f && ColorGap(first, second) > gap * 2f;
+        }
+
         /// <summary>試合の前に、場面に出る選手を先に作っておく（1回に1人）。まだ残っていれば true。</summary>
         public bool PrepareNextActor()
         {
             if (!LoadMotion()) return false;
             for (int hair = 0; hair < SoccerMotionData.HairIds.Length; hair++)
             {
-                int need = 0;
-                foreach (var s in _motion.Scenes)
-                {
-                    int n = 0;
-                    foreach (var a in s.Actors) if (a.Hair == hair) n++;
-                    need = Mathf.Max(need, n);
-                }
+                int need = HairCapacity(hair);
                 int have = 0;
                 foreach (var p in _pool) if (p.Hair == hair) have++;
                 if (have >= need) continue;
@@ -53,7 +88,8 @@ namespace SoccerLife.Match3D
         /// 試合の場面を出す。homeAttacks＝ホームの攻撃（右へ攻める）。アウェイの攻撃は左右を入れ替えて左へ攻める。
         /// このあと SeekMatchScene で時刻を渡し、TickAndRender で描く。
         /// </summary>
-        public bool ShowMatchScene(string id, bool homeAttacks)
+        /// <param name="looks">1 人ずつの見た目（場面の並び順）。null なら場面の見本のまま。</param>
+        public bool ShowMatchScene(string id, bool homeAttacks, ActorLook[] looks = null)
         {
             int index = FindScene(id);
             if (index < 0)
@@ -69,8 +105,13 @@ namespace SoccerLife.Match3D
             int attack = homeAttacks ? _homeEmblem : _awayEmblem;
             int defense = homeAttacks ? _awayEmblem : _homeEmblem;
             int keeper = FindKeeperClub();
-            foreach (var a in _scene.Actors)
-                _acting.Add(Acquire(a.Hair, a.HairColor, a.Kit == 0 ? attack : a.Kit == 1 ? defense : keeper));
+            for (int i = 0; i < _scene.Actors.Length; i++)
+            {
+                var a = _scene.Actors[i];
+                int emblem = a.Kit == 0 ? attack : a.Kit == 1 ? defense : keeper;
+                if (looks != null && i < looks.Length) _acting.Add(Acquire(looks[i].Hair, looks[i].HairColor, emblem, looks[i].Accessory ?? ""));
+                else _acting.Add(Acquire(a.Hair, a.HairColor, emblem));
+            }
             PlaceCast();
             ApplyMotion();
             return true;

@@ -368,13 +368,16 @@ namespace SoccerClub.UI
         void DrawBroadcastSubstitutions(Fixture fixture, MatchResult result, int round, float units)
         {
             if (result == null || result.Substitutions == null || round <= 0) return;
+            // 3D では出さない回があるので、前に見せた回からあとの交代をまとめて出す。
+            int from = Use3D ? PreviousScene3D(result.Events, round) : round - 1;
+            if (from < 0) from = 0;
             if (units < SubStart || units > SubStart + SubLength) return;
             EnsureBroadcast();
             var subs = new List<Substitution>();
             for (int i = 0; i < result.Substitutions.Count; i++)
             {
                 var sub = result.Substitutions[i];
-                if (sub != null && sub.Round == round - 1) subs.Add(sub);
+                if (sub != null && sub.Round >= from && sub.Round < round) subs.Add(sub);
             }
 
             if (subs.Count == 0) return;
@@ -430,13 +433,16 @@ namespace SoccerClub.UI
             bool closing;
             Club club;
             float holdStart = weight - TransitionHold;
-            if (round < events.Count - 1 && units > holdStart - TransitionUnits)
+            // 3D では出さない回があるので、次に見せる回のクラブを出す。
+            int next = Use3D ? CurtainTo3D(events, round) : round < events.Count - 1 ? round + 1 : -1;
+            bool opens = Use3D ? CurtainFrom3D(events, round) : round > 0;
+            if (next >= 0 && units > holdStart - TransitionUnits)
             {
                 cover = Mathf.Clamp01((units - (holdStart - TransitionUnits)) / TransitionUnits);
                 closing = true;
-                club = events[round + 1].AttackClub;
+                club = events[next].AttackClub;
             }
-            else if (round > 0 && units < TransitionUnits)
+            else if (opens && units < TransitionUnits)
             {
                 cover = 1f - Mathf.Clamp01(units / TransitionUnits);
                 closing = false;

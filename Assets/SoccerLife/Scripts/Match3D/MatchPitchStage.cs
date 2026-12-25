@@ -62,6 +62,8 @@ namespace SoccerLife.Match3D
         readonly List<Transform> _castShadows = new List<Transform>();
         readonly int _homeEmblem;
         readonly int _awayEmblem;
+        readonly bool _awaySwap;      // 両クラブの色が近いので、アウェイはシャツとパンツの色を入れ替える
+        readonly bool _samplePlayers;
 
         GameObject _root;
         Camera _cam;
@@ -84,10 +86,14 @@ namespace SoccerLife.Match3D
         bool AttackLeft => _view == View.AttackLeft;
 
         /// <summary>awayEmblem が 0 のときは、確認用に色が離れたクラブを選ぶ。</summary>
-        public MatchPitchStage(int homeEmblem, int awayEmblem = 0)
+        /// <param name="samplePlayers">確認画面で立たせる見本の選手 6 人を作るか。本番の試合では作らない。</param>
+        public MatchPitchStage(int homeEmblem, int awayEmblem = 0, bool samplePlayers = true)
         {
             _homeEmblem = homeEmblem;
             _awayEmblem = awayEmblem > 0 ? awayEmblem : FindContrastingClub(homeEmblem);
+
+            _awaySwap = NeedsAwaySwap(_homeEmblem, _awayEmblem);
+            _samplePlayers = samplePlayers;
 
             _root = new GameObject("MatchPitchStageRoot");
             UnityEngine.Object.DontDestroyOnLoad(_root);
@@ -264,11 +270,23 @@ namespace SoccerLife.Match3D
                 _owned.Add(shadow);
             }
 
+            if (!_samplePlayers)
+            {
+                // 影の形と材質の見本（NewBlobShadow が写す）だけ作っておく
+                if (shadow == null) return;
+                var template = NewMeshObject("cast_shadow", quad, shadow, false);
+                template.localScale = new Vector3(0.72f, 1f, 0.52f);
+                template.gameObject.SetActive(false);
+                _castShadows.Add(template);
+                return;
+            }
+
             for (int i = 0; i < CastSpots.GetLength(0); i++)
             {
                 var ch = new AdvCharacter(Layer, _root.transform, CastHair[i]);
                 ch.SetHairColor(AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length]);
-                ch.ApplyClubColor(CastSpots[i, 4] < 0.5f ? _homeEmblem : _awayEmblem);
+                bool home = CastSpots[i, 4] < 0.5f;
+                ch.ApplyClubColor(home ? _homeEmblem : _awayEmblem, !home && _awaySwap);
                 _cast.Add(ch);
                 if (shadow == null) continue;
                 var s = NewMeshObject("cast_shadow", quad, shadow, false);

@@ -145,6 +145,8 @@ namespace SoccerClub.UI
         {
             var events = fixture != null && fixture.Result != null ? fixture.Result.Events : null;
             if (events == null || events.Count == 0) return daySeconds * MatchLengthScale;
+            // 3D の場面は動きの速さが決まっているので、曜日で速さを変えない。
+            if (Use3D) return Scene3DDuration(fixture.Result);
             float weight = 0f;
             for (int i = 0; i < events.Count; i++)
                 weight += RoundWeight(events, i);
@@ -205,6 +207,13 @@ namespace SoccerClub.UI
             var duel = events[round];
             bool attackLeft = duel.AttackClub == fixture.Home;
             float units = local * RoundWeight(events, round);
+            if (Use3D)
+            {
+                DrawScene3D(fixture, result, events, round, units, progress);
+                GUI.color = Color.white;
+                return;
+            }
+
             // 版 2.03：ゴールの回の得点者テロップのあとはリプレイ。選手とボールはシュートの直前からゆっくりもう一度動かす。
             float playUnits;
             float replayLocal;

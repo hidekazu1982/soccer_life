@@ -187,7 +187,7 @@ namespace SoccerLife.Theater
                     string name = !string.IsNullOrEmpty(info.DisplayName) ? info.DisplayName : ("選手" + role);
                     Color hair = info.HairColor.a > 0.001f
                         ? info.HairColor
-                        : AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length];
+                        : AdvLook.HairColorFor(name); // 試合の 3D と同じ人は同じ髪の色
                     CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle, info.Accessory);
                 }
             }

@@ -109,6 +109,9 @@ namespace SoccerClub.UI
         /// <summary>開発ビルド専用：試合（3D）のピッチの確認画面を画面いっぱいに描く。</summary>
         public static System.Action DrawMatchPitch;
 
+        /// <summary>本番の試合画面の 3D の場面（通常のビルドでも登録する）。未登録なら null で、試合は 2D のまま。</summary>
+        public static IMatchScene3D MatchScene;
+
         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
         public static bool BlocksWorldTap;
 

@@ -473,6 +473,23 @@ namespace SoccerClub.UI
                 if (DrawSettingButton(r, AngleLabels[i], active, camEnabled))
                     Main3DHook.SetMainAngle?.Invoke(AnglePresets[i]);
             }
+            y += btnH + 14f;
+
+            // 4. 試合画面：2D ／ 3D（次の試合から）
+            bool hasMatch3d = Main3DHook.MatchScene != null;
+            bool match3d = MatchScreenView.Wants3D();
+            GUI.Label(new Rect(area.x, y, area.width, 28f), "試合画面（次の試合から）", _small);
+            y += 30f;
+            if (DrawSettingButton(new Rect(area.x, y, w2, btnH), "2D", !match3d, true))
+                SetMatchView3D(false);
+            if (DrawSettingButton(new Rect(area.x + w2 + 12f, y, w2, btnH), "3D", match3d, hasMatch3d))
+                SetMatchView3D(true);
+        }
+
+        static void SetMatchView3D(bool on)
+        {
+            PlayerPrefs.SetInt(MatchScreenView.View3DPrefKey, on ? 1 : 0);
+            PlayerPrefs.Save();
         }
 
         bool DrawSettingButton(Rect rect, string label, bool selected, bool enabled)

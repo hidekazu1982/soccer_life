@@ -629,7 +629,8 @@ namespace SoccerLife.Adv
         }
 
         /// <summary>ユニフォームのキー色を遊んでいるクラブのカラー（emblemIndex: 1〜20）に塗り替える。</summary>
-        public void ApplyClubColor(int emblemIndex)
+        /// <param name="swap">シャツとパンツの色を入れ替える（試合で相手と色が近いときの 2 着目）。</param>
+        public void ApplyClubColor(int emblemIndex, bool swap = false)
         {
             if (_bodyMat == null) return;
             var clubs = WorldFactory.Clubs;
@@ -637,9 +638,11 @@ namespace SoccerLife.Adv
             int idx = Mathf.Clamp(emblemIndex - 1, 0, clubs.Length - 1);
             var club = clubs[idx];
             _bodyMat.SetFloat("_KeyColorOn", 1f);
-            _bodyMat.SetColor("_ShirtColor", RgbToColor(club.Color1st));
-            _bodyMat.SetColor("_ShortsColor", RgbToColor(club.Color2nd));
-            _bodyMat.SetColor("_SocksColor", RgbToColor(club.Color2nd));
+            Color shirt = RgbToColor(swap ? club.Color2nd : club.Color1st);
+            Color shorts = RgbToColor(swap ? club.Color1st : club.Color2nd);
+            _bodyMat.SetColor("_ShirtColor", shirt);
+            _bodyMat.SetColor("_ShortsColor", shorts);
+            _bodyMat.SetColor("_SocksColor", shorts);
             _bodyMat.SetColor("_CleatColor", CleatColor);
         }
 

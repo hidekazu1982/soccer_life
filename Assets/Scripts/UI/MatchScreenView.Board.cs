@@ -118,6 +118,7 @@ namespace SoccerClub.UI
         static float RoundWeight(List<DuelEvent> events, int round)
         {
             if (events == null || round < 0 || round >= events.Count) return 1f + TransitionHold;
+            if (Use3D) return RoundWeight3D(events, round);
             float weight = PlayWeight(events[round]) + TransitionHold;
             if (HasBoard(events.Count, round)) weight += BcBoardWeight;
             return weight;
@@ -128,7 +129,7 @@ namespace SoccerClub.UI
         void DrawBroadcastBoard(Fixture fixture, MatchResult result, List<DuelEvent> events, int round, float units)
         {
             if (result == null || events == null || !HasBoard(events.Count, round)) return;
-            float t = units - PlayWeight(events[round]);
+            float t = units - (Use3D ? PlayWeight3D(events, round) : PlayWeight(events[round]));
             if (t < 0f) return;
             EnsureBoard();
             bool full = round == events.Count - 1;
