@@ -14,6 +14,38 @@
 
 ---
 
+## 2026-12-26 T-071 あごの下の穴をふさぎ、髪型 w09 のおでこをふさぐ余分な髪を取る（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/adv_uniform.fbx`、`Assets/SoccerLife/Resources/Adv/adv_w09.fbx`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-071/unity_chin.png`、`ai/assets/T-071/unity_w09.png`
+- したこと：
+  - **手順 1（FBX 2 ファイルの置き換え・再インポート確認）**：
+    - `ai/assets/T-071/adv_uniform.fbx`・`adv_w09.fbx` を `Assets/SoccerLife/Resources/Adv/` に置き換え（`.meta` は一切変更せず維持。コード・シェーダー・髪の色・影・ほかの髪型は未変更、`T-071.patch` は未使用）。
+    - Unity で `AssetDatabase.ImportAsset(..., ForceUpdate)` と `Refresh` を実行し、メッシュ更新を確認：
+      - `adv_uniform.fbx`：`adv_body` が `verts=16,010 → 16,025`, `tris=24,255 → 24,268`（+13 三角形）、`bones=11`, `readable=True`。
+      - `adv_w09.fbx`：`adv_hair` のみ `verts=12,676 → 13,565`, `tris=12,000 → 13,339`（`readable=True`）。`adv_body`（`14,054 / 20,000`, `bones=11`）・`adv_face`（`1,548 / 2,648`）・`adv_brow`（`123 / 171`）は変更なし。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **手順 3（後処理）**：PlayMode 終了後、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+  - **完了条件 1〜4 の確認結果（Unity 6000.3.26f1 PlayMode 実機検証・目視照合）**：
+    1. 横っ飛びキーパーのあご下（髪型 4 種・`ai/assets/T-071/unity_chin.png`）：OK
+       - `SoccerPoseRig`＋`gk_dive_l`（`t=0.55s`）の横っ飛びキーパーを足のほうから見上げて、髪型 4 種（`w09` 赤茶・`m03` 黒・`w05` 赤茶・`u04` 茶）を撮影・目視確認。いずれの髪型でもあごの下に髪の色のかけらや穴が一切出ず、足した所の色もまわりの肌とまったく同じ均一な肌色であることを確認。
+    2. 立つ・歩く・横っ飛び・喜ぶのユニフォームの形・色・首元：OK
+       - `AdvCharacter`（Stand 赤・Walk 黄）および `SoccerPoseRig`（`gk_dive_l` 紫・`celebrate` 黒赤）の 4 姿勢を撮影・目視確認。ユニフォームの体の形・色・袖のつながり・首元が前と同じであることを確認。
+       - 立ちポーズの `BakeMesh` バウンズは `minY=-0.2933, maxY=0.2933, size=(0.6586, 0.5867, 1.0232)` で変更前（T-068）と小数点以下 4 桁まで完全一致。
+    3. 髪型 w09 の見た目・切り口・眉（`ai/assets/T-071/unity_w09.png`）：OK
+       - 髪の色 `#3B2A20` の実 `AdvPortraitStudio.StaffBust` スーツ写真（営業部「ゆな」想定）と、金髪の選手（`HairPresetColors[2]`・ユニフォーム正面）を撮影し、前髪の間からおでこが見えて `見本_髪.png` と同じ形であることを確認。
+       - 正面（`normal` および眉を上げた `surprise` 表情）・ななめ左（+38°）・ななめ右（-38°）・上から（俯角 38°）を撮影・目視確認し、切り口に線の乱れ・すき間・髪の裏が見えないことと、左右の眉が正しく出ることを確認。
+    4. w09 の装飾の位置（帽子・動物の耳・髪飾り・メガネ）：OK
+       - 置き換え前後で `hat_cap`・`ears_cat`・`glasses_round` の `localPos`（`(0.0000, -0.0042, 0.0000)`）・`localRot`（`(0.00, 0.00, 0.00)`）・`worldBounds` が小数点以下 4 桁まで完全一致することを確認（`hat_cap`: `Center(-0.0976, 1.0341, 0.0986)`, `ears_cat`: `Center(-0.0478, 1.0143, 0.0108)`, `glasses_round`: `Center(0.0116, 0.6076, 0.2565)`）。
+       - さらに `hat_beret`・`ears_bunny`・`ribbon`・`flower`・`star_pin` も同一基準で正常装着を確認し、`hat_cap`・`ears_cat`・`ribbon`・`glasses_round` の 4 種を描画目視して位置が前と同じであることを確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 試合で下から見たときに、選手のあごの下に髪の色のかけらが見えるのを修正`
+  - `- ウェーブのロングの髪型で、前髪の下のおでこが髪でふさがって黒く見えるのを修正`
+- コミット：（直後に `ee2273a` へスクリーンショット 2 枚・`ai/STATUS.md`・`ai/TASKS.md` を統合して T-071 の 1 コミットにする）
+- 気になったこと：
+  - `unity_w09.png` 撮影時の `Unity_RunCommand` で MCP 応答が 3 分タイムアウトしましたが、`Logs/traces.jsonl` 上では約 1 分 18 秒で正常完了し `unity_w09.png` も生成済みでした（`Builds/agy-status.txt` に `UNITY RESTARTED` なし）。決まりどおり `Unity_ReadConsole` で疎通回復を確認してから続きを進め、以降のコマンドは正常に完了しました。
+
+---
+
 ## 2026-12-25 T-070 優勝の集合の場面のあとに「CHAMPIONS」画面を出す（作業役）
 - 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.Champions.cs`（と `.meta`）、`Assets/Scripts/UI/ChampionsView.cs`（と `.meta`）、`Assets/Resources/Champions.meta`、`Assets/Resources/Champions/`（`champ_bg.png`・`champ_rays.png`・`champ_glow.png`・`champ_cup.png`・`champ_title.png`・`champ_band.png` と各 `.meta` 6 組）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-070/unity_league.png`、`ai/assets/T-070/unity_cup.png`、`ai/assets/T-070/unity_long.png`
 - したこと：
