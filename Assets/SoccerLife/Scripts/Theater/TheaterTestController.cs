@@ -245,9 +245,12 @@ namespace SoccerLife.Theater
             _activeScript = script;
             if (!keepTime)
             {
-                _timeOfDay = !forceDay && script != null && script.Trigger == "クリスマスイブ"
-                    ? TheaterTimeOfDay.Night
-                    : TheaterTimeOfDay.Day;
+                if (script != null && script.SetName == "帰り道")
+                    _timeOfDay = TheaterTimeOfDay.Evening;
+                else if (!forceDay && script != null && script.Trigger == "クリスマスイブ")
+                    _timeOfDay = TheaterTimeOfDay.Night;
+                else
+                    _timeOfDay = TheaterTimeOfDay.Day;
             }
             if (!keepCast || _activeActors == null || _activeActors.Length == 0)
             {
