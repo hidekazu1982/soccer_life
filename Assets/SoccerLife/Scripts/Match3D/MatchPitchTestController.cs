@@ -13,10 +13,14 @@ namespace SoccerLife.Match3D
     {
         static readonly float[] Fills = { 0.95f, 0.6f, 0.3f, 0f };
         const int SampleCount = 120;
+        const float SceneHoldSeconds = 0.8f;
 
         MatchPitchStage _stage;
         int _fillIndex;
         int _clipIndex = -1;
+        bool _attackLeftScene;
+        string _activeSceneId;
+        float _matchSceneTime;
         readonly float[] _frames = new float[SampleCount];
         int _frameCount;
         Font _font;
@@ -63,6 +67,9 @@ namespace SoccerLife.Match3D
                 emblem = runner.Session.PlayerClub.EmblemIndex;
             _fillIndex = 0;
             _clipIndex = -1;
+            _attackLeftScene = false;
+            _activeSceneId = null;
+            _matchSceneTime = 0f;
             _frameCount = 0;
             _stage = new MatchPitchStage(emblem);
             _stage.TickAndRender(0f);
@@ -71,53 +78,112 @@ namespace SoccerLife.Match3D
 
         void Close()
         {
+            _activeSceneId = null;
+            _matchSceneTime = 0f;
             if (_stage == null) return;
             _stage.Dispose();
             _stage = null;
         }
 
+        void StartSelectedScene(int index)
+        {
+            if (_stage == null || !_stage.IsOpen) return;
+            var scenes = _stage.MotionScenes;
+            if (index < 0 || index >= scenes.Count) return;
+            _frameCount = 0;
+            _activeSceneId = scenes[index].Id;
+            _matchSceneTime = 0f;
+            if (_attackLeftScene)
+            {
+                _stage.ShowMatchScene(_activeSceneId, false);
+                _stage.SeekMatchScene(0f);
+            }
+            else
+            {
+                _stage.PlayScene(index);
+            }
+        }
+
         void LateUpdate()
         {
             if (_stage == null || !_stage.IsOpen) return;
-            _frames[_frameCount % SampleCount] = Time.unscaledDeltaTime;
+            float dt = Time.unscaledDeltaTime;
+            _frames[_frameCount % SampleCount] = dt;
             _frameCount++;
-            _stage.TickAndRender(Time.unscaledDeltaTime);
+            if (_attackLeftScene && !string.IsNullOrEmpty(_activeSceneId) && _stage.MotionPlaying)
+            {
+                _matchSceneTime += Mathf.Clamp(dt, 0f, 0.1f) * _stage.MotionSpeed;
+                float end = _stage.SceneSeconds(_activeSceneId) + SceneHoldSeconds;
+                if (_matchSceneTime >= end) _matchSceneTime = 0f;
+                _stage.SeekMatchScene(_matchSceneTime);
+            }
+            _stage.TickAndRender(dt);
         }
 
-        /// <summary>動きの列：場面のボタン、動き1つずつ、ゆっくり、やめる。</summary>
+        /// <summary>動きの列：場面のボタン（折り返し表示）、左へ攻める切替、動き1つずつ、ゆっくり、やめる。</summary>
         void DrawMotionBar()
         {
             if (_stage == null || !_stage.IsOpen) return;
-            var bar = new Rect(40f, 888f, 1840f, 80f);
+            var scenes = _stage.MotionScenes;
+            const float barX = 40f, barW = 1840f, padX = 14f, padY = 10f;
+            const float rowH = 48f, rowGap = 8f, colGap = 8f;
+            const int cols = 5;
+            int sceneRows = scenes.Count > 0 ? (scenes.Count + cols - 1) / cols : 0;
+            int totalRows = sceneRows + 1;
+            float barH = padY * 2f + totalRows * rowH + Mathf.Max(0, totalRows - 1) * rowGap;
+            var bar = new Rect(barX, 976f - 8f - barH, barW, barH);
             GUI.color = new Color(0.08f, 0.11f, 0.15f, 0.85f);
             GUI.DrawTexture(bar, Texture2D.whiteTexture);
             GUI.color = Color.white;
-            float x = bar.x + 14f;
-            const float y = 900f, h = 56f;
-            var scenes = _stage.MotionScenes;
-            for (int i = 0; i < scenes.Count; i++)
+
+            float innerW = barW - padX * 2f;
+            float btnW = (innerW - colGap * (cols - 1)) / cols;
+            float y = bar.y + padY;
+            for (int r = 0; r < sceneRows; r++)
             {
-                if (GUI.Button(new Rect(x, y, 206f, h), scenes[i].Label, _button))
+                for (int c = 0; c < cols; c++)
                 {
-                    _frameCount = 0;
-                    _stage.PlayScene(i);
+                    int idx = r * cols + c;
+                    if (idx >= scenes.Count) break;
+                    float bx = bar.x + padX + c * (btnW + colGap);
+                    if (GUI.Button(new Rect(bx, y, btnW, rowH), scenes[idx].Label, _button))
+                        StartSelectedScene(idx);
                 }
-                x += 214f;
+                y += rowH + rowGap;
             }
+
+            float x = bar.x + padX;
+            if (GUI.Button(new Rect(x, y, 280f, rowH), _attackLeftScene ? "左へ攻める：オン" : "左へ攻める：オフ", _button))
+            {
+                _attackLeftScene = !_attackLeftScene;
+                if (!string.IsNullOrEmpty(_activeSceneId) && _stage.MotionPlaying)
+                {
+                    int idx = _stage.FindScene(_activeSceneId);
+                    if (idx >= 0) StartSelectedScene(idx);
+                }
+            }
+            x += 288f;
             var clips = _stage.MotionClips;
             string clip = _clipIndex >= 0 && _clipIndex < clips.Count ? clips[_clipIndex].Label : "1つずつ";
-            if (clips.Count > 0 && GUI.Button(new Rect(x, y, 356f, h), "動き：" + clip, _button))
+            if (clips.Count > 0 && GUI.Button(new Rect(x, y, 360f, rowH), "動き：" + clip, _button))
             {
+                _activeSceneId = null;
+                _matchSceneTime = 0f;
                 _clipIndex = (_clipIndex + 1) % clips.Count;
                 _frameCount = 0;
                 _stage.PlayClip(_clipIndex);
             }
-            x += 364f;
+            x += 368f;
             bool slow = _stage.MotionSpeed < 0.99f;
-            if (GUI.Button(new Rect(x, y, 196f, h), slow ? "速さ：ゆっくり" : "速さ：ふつう", _button))
+            if (GUI.Button(new Rect(x, y, 210f, rowH), slow ? "速さ：ゆっくり" : "速さ：ふつう", _button))
                 _stage.MotionSpeed = slow ? 1f : 0.4f;
-            x += 204f;
-            if (GUI.Button(new Rect(x, y, 156f, h), "動きを止める", _button)) _stage.SetView(_stage.CurrentView);
+            x += 218f;
+            if (GUI.Button(new Rect(x, y, 180f, rowH), "動きを止める", _button))
+            {
+                _activeSceneId = null;
+                _matchSceneTime = 0f;
+                _stage.SetView(_stage.CurrentView);
+            }
         }
 
         string FpsText()
@@ -179,9 +245,18 @@ namespace SoccerLife.Match3D
             const float y = 988f, h = 56f;
 
             if (GUI.Button(new Rect(x, y, 380f, h), "カメラ：" + MatchPitchStage.ViewNames[(int)_stage.CurrentView], _button))
+            {
+                _activeSceneId = null;
+                _matchSceneTime = 0f;
                 _stage.SetView((MatchPitchStage.View)(((int)_stage.CurrentView + 1) % MatchPitchStage.ViewNames.Length));
+            }
             x += 392f;
-            if (GUI.Button(new Rect(x, y, 220f, h), "ゴールの演出", _button)) _stage.PlayGoal();
+            if (GUI.Button(new Rect(x, y, 220f, h), "ゴールの演出", _button))
+            {
+                _activeSceneId = null;
+                _matchSceneTime = 0f;
+                _stage.PlayGoal();
+            }
             x += 232f;
             if (GUI.Button(new Rect(x, y, 240f, h), "観客の入り：" + Mathf.RoundToInt(Fills[_fillIndex] * 100f) + "%", _button))
             {

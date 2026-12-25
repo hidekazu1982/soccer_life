@@ -45,6 +45,7 @@ namespace SoccerLife.Theater
         // 役者 A・B の固定選択（空文字／null ならランダム。開発ビルド終了まで保持しセーブには書かない）
         string _selectedActorAId;
         string _selectedActorBId;
+        string _pickerNotice;
         readonly List<Player> _squadBuf = new List<Player>();
 
         TheaterDirector _director;
@@ -67,6 +68,7 @@ namespace SoccerLife.Theater
         GUIStyle _rowLabelStyle;
         GUIStyle _castHeaderStyle;
         GUIStyle _castValueStyle;
+        GUIStyle _noticeStyle;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Boot()
@@ -95,6 +97,7 @@ namespace SoccerLife.Theater
         }
 
         public bool IsPickerOpen => _pickerOpen;
+        public string PickerNotice => _pickerNotice;
         public TheaterDirector ActiveDirector => _director;
         public TheaterScriptDef ActiveScript => _activeScript;
         public TheaterActorInfo[] ActiveActors => _activeActors;
@@ -119,7 +122,15 @@ namespace SoccerLife.Theater
             if (_kindFilterIndex == clamped) return;
             _kindFilterIndex = clamped;
             _listScrollY = 0f;
+            _pickerNotice = null;
             RebuildFilteredScripts();
+        }
+
+        public void SetSelectedActors(string actorAId, string actorBId)
+        {
+            _selectedActorAId = actorAId;
+            _selectedActorBId = actorBId;
+            _pickerNotice = null;
         }
 
         public void PlayScript(TheaterScriptDef script, bool keepCastAndTime = false)
@@ -154,6 +165,7 @@ namespace SoccerLife.Theater
             _scripts = TheaterDirector.LoadScripts();
             RebuildFilteredScripts();
             ResetListPointer();
+            _pickerNotice = null;
             _pickerOpen = true;
             return true;
         }
@@ -161,6 +173,7 @@ namespace SoccerLife.Theater
         void CloseAll()
         {
             _pickerOpen = false;
+            _pickerNotice = null;
             ResetListPointer();
             DisposeDirector();
         }
@@ -171,6 +184,7 @@ namespace SoccerLife.Theater
             _scripts = TheaterDirector.LoadScripts();
             RebuildFilteredScripts();
             ResetListPointer();
+            _pickerNotice = null;
             _pickerOpen = true;
         }
 
@@ -234,8 +248,21 @@ namespace SoccerLife.Theater
 
         void StartScriptInternal(TheaterScriptDef script, bool keepCast, bool keepTime, bool keepFastForward, bool unloadUnused, bool forceDay)
         {
+            TheaterActorInfo[] pickedActors = _activeActors;
+            int pickedEmblem = _activeEmblem;
+            if (!keepCast || pickedActors == null || pickedActors.Length == 0)
+            {
+                if (!PickDebugActors(script, out pickedActors, out pickedEmblem, out string blockReason))
+                {
+                    _pickerNotice = blockReason;
+                    if (_director == null) _pickerOpen = true;
+                    return;
+                }
+            }
+
             Main3DHook.CloseAdvPreview?.Invoke();
             _pickerOpen = false;
+            _pickerNotice = null;
             _pressedInTopBar = false;
             ResetListPointer();
             DisposeDirector(keepFastForward);
@@ -243,6 +270,8 @@ namespace SoccerLife.Theater
                 Resources.UnloadUnusedAssets();
 
             _activeScript = script;
+            _activeActors = pickedActors;
+            _activeEmblem = pickedEmblem;
             if (!keepTime)
             {
                 if (script != null && script.SetName == "帰り道")
@@ -251,10 +280,6 @@ namespace SoccerLife.Theater
                     _timeOfDay = TheaterTimeOfDay.Night;
                 else
                     _timeOfDay = TheaterTimeOfDay.Day;
-            }
-            if (!keepCast || _activeActors == null || _activeActors.Length == 0)
-            {
-                PickDebugActors(script, out _activeActors, out _activeEmblem);
             }
 
             _windowView = new TheaterWindowView();
@@ -376,18 +401,28 @@ namespace SoccerLife.Theater
             string name = string.IsNullOrEmpty(p.Name) ? p.Id : p.Name;
             string gender = p.Gender == Gender.Male ? "男" : "女";
             string pos = PlayerPositionShortLabel(p);
-            return name + "（" + gender + "・" + pos + "）";
+            return name + "（" + gender + "・" + pos + "・" + p.Age + "歳）";
+        }
+
+        /// <summary>恋愛の劇（18歳以上限定）かどうか。きっかけが「恋人になる」「夫婦になる」、または段階が「恋人」「夫婦」。</summary>
+        public static bool RequiresAdultActors(TheaterScriptDef script)
+        {
+            if (script == null) return false;
+            return script.Trigger == "恋人になる"
+                || script.Trigger == "夫婦になる"
+                || script.Stage == "恋人"
+                || script.Stage == "夫婦";
         }
 
         /// <summary>
         /// デバッグ再生用の 2 人を決める。指定がある役は選んだ選手を使い、ランダム枠は自クラブの残り選手から選ぶ。
-        /// 条件が「異性」なら男女1人ずつ、きっかけが「恋人になる」なら18歳以上から選ぶ（条件が空の台本は従来どおり）。
+        /// 条件が「異性」なら男女1人ずつ、恋愛の劇は必ず18歳以上から選ぶ。18歳以上がそろわないときは false を返す。
         /// </summary>
-        void PickDebugActors(TheaterScriptDef script, out TheaterActorInfo[] actors, out int emblem)
+        bool PickDebugActors(TheaterScriptDef script, out TheaterActorInfo[] actors, out int emblem, out string blockReason)
         {
             RefreshClubSquad(out emblem);
             SanitizeSelectedActors();
-            actors = PickActorsFromSquad(_squadBuf, script, _selectedActorAId, _selectedActorBId);
+            return TryPickActorsFromSquad(_squadBuf, script, _selectedActorAId, _selectedActorBId, out actors, out blockReason);
         }
 
         public static TheaterActorInfo[] PickActorsFromSquad(
@@ -396,8 +431,22 @@ namespace SoccerLife.Theater
             string selectedActorAId,
             string selectedActorBId)
         {
+            return TryPickActorsFromSquad(squad, script, selectedActorAId, selectedActorBId, out var actors, out _)
+                ? actors
+                : null;
+        }
+
+        public static bool TryPickActorsFromSquad(
+            IReadOnlyList<Player> squad,
+            TheaterScriptDef script,
+            string selectedActorAId,
+            string selectedActorBId,
+            out TheaterActorInfo[] actors,
+            out string blockReason)
+        {
+            blockReason = null;
             bool requireOpposite = script != null && script.Condition == "異性";
-            bool requireAdult = script != null && script.Trigger == "恋人になる";
+            bool requireAdult = RequiresAdultActors(script);
 
             var fallback = new[]
             {
@@ -408,15 +457,33 @@ namespace SoccerLife.Theater
             };
 
             if (squad == null || squad.Count == 0)
-                return fallback;
+            {
+                actors = fallback;
+                return true;
+            }
 
             Player playerA = FindPlayerById(squad, selectedActorAId);
             Player playerB = FindPlayerById(squad, selectedActorBId);
+
+            // 恋愛の劇では、手で18歳未満を選んでいた場合も18歳以上の選手に置き換える
+            if (requireAdult)
+            {
+                if (playerA != null && playerA.Age < 18) playerA = null;
+                if (playerB != null && playerB.Age < 18) playerB = null;
+            }
 
             if (requireOpposite || requireAdult)
             {
                 if (!TryPickConstrainedActors(squad, requireOpposite, requireAdult, ref playerA, ref playerB))
                 {
+                    if (requireAdult)
+                    {
+                        actors = null;
+                        blockReason = requireOpposite
+                            ? "18歳以上の男女がそろっていないため再生できません。"
+                            : "18歳以上の選手が2人そろっていないため再生できません。";
+                        return false;
+                    }
                     string sid = script != null ? script.ScriptId : "?";
                     Debug.LogWarning("[Theater] 条件に合う役者が見つからないため通常の選び方に戻しました (script=" + sid + ")");
                     FillRandomActorsDefault(squad, ref playerA, ref playerB);
@@ -427,11 +494,12 @@ namespace SoccerLife.Theater
                 FillRandomActorsDefault(squad, ref playerA, ref playerB);
             }
 
-            return new[]
+            actors = new[]
             {
                 playerA != null ? BuildPlayerActorInfo("A", playerA) : fallback[0],
                 playerB != null ? BuildPlayerActorInfo("B", playerB) : fallback[1],
             };
+            return true;
         }
 
         static Player FindPlayerById(IReadOnlyList<Player> squad, string playerId)
@@ -634,6 +702,15 @@ namespace SoccerLife.Theater
                 clipping = TextClipping.Clip,
                 normal = { textColor = Color.white }
             };
+            _noticeStyle = new GUIStyle(GUI.skin.label)
+            {
+                font = _font,
+                fontSize = 22,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = true,
+                normal = { textColor = Color.white }
+            };
         }
 
         static void Fill(Rect r, Color c)
@@ -720,7 +797,10 @@ namespace SoccerLife.Theater
             // 2. スクロール可能な台本一覧
             float listTop = tabY + tabH + 14f;
             float castBoxH = 228f;
-            float listH = panel.yMax - pad - castBoxH - 16f - listTop;
+            bool hasNotice = !string.IsNullOrEmpty(_pickerNotice);
+            float noticeH = hasNotice ? 50f : 0f;
+            float noticeBlockH = hasNotice ? noticeH + 12f : 0f;
+            float listH = panel.yMax - pad - castBoxH - 16f - noticeBlockH - listTop;
             var viewRect = new Rect(panel.x + pad, listTop, innerW, Mathf.Max(120f, listH));
             Fill(viewRect, new Color(0.06f, 0.09f, 0.13f, 0.85f));
 
@@ -825,8 +905,15 @@ namespace SoccerLife.Theater
                 return;
             }
 
+            if (hasNotice)
+            {
+                var noticeRect = new Rect(panel.x + pad, viewRect.yMax + 10f, innerW, noticeH);
+                Fill(noticeRect, new Color(0.58f, 0.16f, 0.18f, 0.96f));
+                GUI.Label(new Rect(noticeRect.x + 14f, noticeRect.y, noticeRect.width - 28f, noticeRect.height), _pickerNotice, _noticeStyle);
+            }
+
             // 3. 役者 A・役者 B 選択と「2人ともランダムに戻す」
-            float castY = viewRect.yMax + 16f;
+            float castY = viewRect.yMax + 16f + noticeBlockH;
             var castRect = new Rect(panel.x + pad, castY, innerW, castBoxH);
             Fill(castRect, CastPanelColor);
 
@@ -846,6 +933,7 @@ namespace SoccerLife.Theater
             {
                 _selectedActorAId = null;
                 _selectedActorBId = null;
+                _pickerNotice = null;
                 ev.Use();
             }
 
@@ -869,11 +957,13 @@ namespace SoccerLife.Theater
 
             if (canClick && leftBtn.Contains(mouse))
             {
+                _pickerNotice = null;
                 StepActorSelection(isRoleA, -1);
                 ev.Use();
             }
             else if (canClick && rightBtn.Contains(mouse))
             {
+                _pickerNotice = null;
                 StepActorSelection(isRoleA, +1);
                 ev.Use();
             }

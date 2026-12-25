@@ -96,6 +96,9 @@ namespace SoccerLife.Match3D
         /// <summary>再生をやめて、見本の選手が立つ画面に戻す準備をする（SetView から呼ぶ）。</summary>
         void StopMotion()
         {
+            _mirror = false;
+            _matchTime = -1f;
+            _homeAttacks = true;
             _scene = null;
             _clip = null;
             foreach (var a in _acting)
@@ -109,19 +112,22 @@ namespace SoccerLife.Match3D
             if (_ball != null) _ball.gameObject.SetActive(true);
         }
 
+        MotionActor NewActor(int hair)
+        {
+            var a = new MotionActor { Hair = hair, Character = new AdvCharacter(Layer, _root.transform, SoccerMotionData.HairIds[hair]) };
+            a.Rig = new SoccerPoseRig(a.Character);
+            a.Shadow = NewBlobShadow();
+            if (a.Shadow != null) a.ShadowScale = a.Shadow.localScale;
+            _pool.Add(a);
+            return a;
+        }
+
         MotionActor Acquire(int hair, int hairColor, int emblem)
         {
             MotionActor a = null;
             foreach (var p in _pool)
                 if (!p.Used && p.Hair == hair) { a = p; break; }
-            if (a == null)
-            {
-                a = new MotionActor { Hair = hair, Character = new AdvCharacter(Layer, _root.transform, SoccerMotionData.HairIds[hair]) };
-                a.Rig = new SoccerPoseRig(a.Character);
-                a.Shadow = NewBlobShadow();
-                if (a.Shadow != null) a.ShadowScale = a.Shadow.localScale;
-                _pool.Add(a);
-            }
+            if (a == null) a = NewActor(hair);
             a.Used = true;
             a.Face = -1;
             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
@@ -170,6 +176,14 @@ namespace SoccerLife.Match3D
         void TickMotion(float dt)
         {
             if (!MotionPlaying) return;
+            if (_matchTime >= 0f)
+            {
+                // 本番の試合では、試合画面が決めた時刻の絵を出す（くり返さない）
+                _motionTime = _matchTime;
+                foreach (var a in _acting) a.Character.Tick(dt);
+                ApplyMotion();
+                return;
+            }
             _motionTime += dt * MotionSpeed;
             float end = _scene != null ? _scene.Duration + SceneHoldSeconds : _clip.Loop ? float.MaxValue : _clip.Duration + ClipHoldSeconds;
             if (_motionTime >= end) _motionTime = 0f;
@@ -199,17 +213,18 @@ namespace SoccerLife.Match3D
             float x = Mathf.Clamp(_motionTime * MotionScene.Fps, 0f, _scene.Frames.Length - 1);
             int i = Mathf.Min((int)x, _scene.Frames.Length - 2);
             float k = x - i;
+            float sx = _mirror ? -1f : 1f; // 左へ攻めるときは左右を入れ替える
             var f = _scene.Frames[i];
             var g = _scene.Frames[i + 1];
 
-            Vector3 eye0 = new Vector3(f.EyeX, f.EyeY, f.EyeZ), eye1 = new Vector3(g.EyeX, g.EyeY, g.EyeZ);
+            Vector3 eye0 = new Vector3(sx * f.EyeX, f.EyeY, f.EyeZ), eye1 = new Vector3(sx * g.EyeX, g.EyeY, g.EyeZ);
             float ck = (eye1 - eye0).magnitude > CutDistance ? 0f : k;
             _cam.transform.localPosition = Vector3.Lerp(eye0, eye1, ck);
-            var look = Vector3.Lerp(new Vector3(f.LookX, f.LookY, f.LookZ), new Vector3(g.LookX, g.LookY, g.LookZ), ck);
+            var look = Vector3.Lerp(new Vector3(sx * f.LookX, f.LookY, f.LookZ), new Vector3(sx * g.LookX, g.LookY, g.LookZ), ck);
             _cam.transform.LookAt(_root.transform.TransformPoint(look), Vector3.up);
             _cam.fieldOfView = Mathf.Lerp(f.Fov, g.Fov, ck);
 
-            var ball = Vector3.Lerp(new Vector3(f.BallX, f.BallY, f.BallZ), new Vector3(g.BallX, g.BallY, g.BallZ), k);
+            var ball = Vector3.Lerp(new Vector3(sx * f.BallX, f.BallY, f.BallZ), new Vector3(sx * g.BallX, g.BallY, g.BallZ), k);
             if (_motionTime > 0f)
             {
                 var move = ball - _lastBall;
@@ -225,10 +240,11 @@ namespace SoccerLife.Match3D
                 var a = _acting[n];
                 var p = f.Actors[n];
                 var q = g.Actors[n];
-                a.Character.SetLocalPosition(Vector3.Lerp(new Vector3(p.X, p.Y, p.Z), new Vector3(q.X, q.Y, q.Z), k));
-                a.Character.SetYaw(Mathf.LerpAngle(p.Yaw, q.Yaw, k));
+                a.Character.SetLocalPosition(Vector3.Lerp(new Vector3(sx * p.X, p.Y, p.Z), new Vector3(sx * q.X, q.Y, q.Z), k));
+                a.Character.SetYaw(sx * Mathf.LerpAngle(p.Yaw, q.Yaw, k));
                 SetFace(a, p.Face);
                 for (int j = 0; j < _poseBuf.Length; j++) _poseBuf[j] = p.Pose[j] + (q.Pose[j] - p.Pose[j]) * k;
+                if (_mirror) MirrorPose(_poseBuf);
                 a.Rig.Apply(_poseBuf);
                 PlaceMotionShadow(a);
             }
@@ -273,7 +289,7 @@ namespace SoccerLife.Match3D
                 bool on = i < puffs.Length;
                 if (_puffs[i].gameObject.activeSelf != on) _puffs[i].gameObject.SetActive(on);
                 if (!on) continue;
-                _puffs[i].localPosition = new Vector3(puffs[i].X, puffs[i].Y, puffs[i].Z);
+                _puffs[i].localPosition = new Vector3(_mirror ? -puffs[i].X : puffs[i].X, puffs[i].Y, puffs[i].Z);
                 _puffs[i].localScale = Vector3.one * puffs[i].Radius;
                 _puffs[i].GetComponent<MeshRenderer>().sharedMaterial = puffs[i].Grass ? _puffGrass : _puffWhite;
             }
@@ -284,13 +300,14 @@ namespace SoccerLife.Match3D
             if (_scene.GoalTime < 0f) return;
             float s = _motionTime - _scene.GoalTime;
             float push = s <= 0f ? 0f : Mathf.Clamp01(s / 0.07f) * Mathf.Exp(-2.4f * s) * (0.68f + 0.32f * Mathf.Cos(13f * s));
-            if (_netRight != null && _netRight.sharedMesh != null)
+            var net = _mirror ? _netLeft : _netRight;
+            if (net != null && net.sharedMesh != null)
             {
                 string shape = _scene.GoalSide > 0 ? "bulge_far" : "bulge_near";
-                for (int i = 0; i < _netRight.sharedMesh.blendShapeCount; i++)
-                    _netRight.SetBlendShapeWeight(i, _netRight.sharedMesh.GetBlendShapeName(i).EndsWith(shape) ? 100f * push : 0f);
+                for (int i = 0; i < net.sharedMesh.blendShapeCount; i++)
+                    net.SetBlendShapeWeight(i, net.sharedMesh.GetBlendShapeName(i).EndsWith(shape) ? 100f * push : 0f);
             }
-            SetCheer(s <= 0f ? 0f : 0.85f * Mathf.Clamp01(s / 0.25f));
+            if (_homeAttacks) SetCheer(s <= 0f ? 0f : 0.85f * Mathf.Clamp01(s / 0.25f));
         }
 
         /// <summary>ボールに黒い五角形12個を付ける（転がるのが見えるように）。</summary>

@@ -83,10 +83,11 @@ namespace SoccerLife.Match3D
         public float Fill { get; private set; } = 0.95f;
         bool AttackLeft => _view == View.AttackLeft;
 
-        public MatchPitchStage(int homeEmblem)
+        /// <summary>awayEmblem が 0 のときは、確認用に色が離れたクラブを選ぶ。</summary>
+        public MatchPitchStage(int homeEmblem, int awayEmblem = 0)
         {
             _homeEmblem = homeEmblem;
-            _awayEmblem = FindContrastingClub(homeEmblem);
+            _awayEmblem = awayEmblem > 0 ? awayEmblem : FindContrastingClub(homeEmblem);
 
             _root = new GameObject("MatchPitchStageRoot");
             UnityEngine.Object.DontDestroyOnLoad(_root);
