@@ -76,6 +76,7 @@ namespace SoccerLife.Theater
         string _groundAsset = "";
         float _groundTile = 4f;
         bool _indoor;
+        string _fixedLight = ""; // light_fixed の行。時間帯を変えても光を変えない（「昼」か「水中」）
         readonly Dictionary<string, Vector3> _wings = new Dictionary<string, Vector3>();
         readonly List<Material> _ownedMaterials = new List<Material>();
         readonly List<Transform> _actorShadows = new List<Transform>();
@@ -206,6 +207,9 @@ namespace SoccerLife.Theater
                         break;
                     case "indoor":
                         _indoor = true;
+                        break;
+                    case "light_fixed":
+                        _fixedLight = name;
                         break;
                     case "wing":
                         _wings[name] = pos;
@@ -584,6 +588,14 @@ namespace SoccerLife.Theater
                 shadeColor = new Color(0.72f, 0.66f, 0.66f, 1f);
                 shadowTint = new Color(0.14f, 0.10f, 0.10f, 0.45f);
             }
+            // 窓のない場所（水族館・インタビューなど）は、いつも同じ光にする
+            if (_fixedLight.Length > 0)
+            {
+                bool water = _fixedLight == "水中";
+                lightColor = water ? new Color(0.80f, 0.90f, 1.00f, 1f) : Color.white;
+                shadeColor = water ? new Color(0.46f, 0.58f, 0.86f, 1f) : new Color(0.66f, 0.72f, 0.88f, 1f);
+                shadowTint = water ? new Color(0.04f, 0.08f, 0.22f, 0.50f) : new Color(0.10f, 0.14f, 0.22f, 0.48f);
+            }
 
             if (_light != null) _light.color = lightColor;
             if (_cam != null) _cam.backgroundColor = camClear;
@@ -616,6 +628,13 @@ namespace SoccerLife.Theater
         /// <summary>時間帯に合わせたキャラ用の体・髪ティントと顔ティントを返す（夜も顔が暗くなりすぎないように調整）。</summary>
         public void GetActorLightingTint(out Color bodyHairTint, out Color faceTint)
         {
+            if (_fixedLight.Length > 0)
+            {
+                bool water = _fixedLight == "水中";
+                bodyHairTint = water ? new Color(0.88f, 0.94f, 1.00f, 1f) : Color.white;
+                faceTint = water ? new Color(0.95f, 0.98f, 1.00f, 1f) : Color.white;
+                return;
+            }
             if (_timeOfDay == TheaterTimeOfDay.Evening)
             {
                 bodyHairTint = new Color(1.00f, 0.86f, 0.74f, 1f);

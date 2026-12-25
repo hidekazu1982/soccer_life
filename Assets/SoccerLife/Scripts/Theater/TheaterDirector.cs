@@ -122,6 +122,8 @@ namespace SoccerLife.Theater
         const float MarkOffsetSide = 0.40f;
         const float MarkBasePxPerMeter = 440f; // お花見の基本カメラでの 1m の高さ（1920×1080）
         const float RecapDisplayDuration = 2.5f;
+        const float FacePartnerMaxYaw = 45f; // 「向く：相手」の最大の角度（0＝正面）
+        const float OpeningPause = 0.5f;
 
         readonly TheaterScriptDef _script;
         readonly TheaterSet _set;
@@ -478,8 +480,42 @@ namespace SoccerLife.Theater
             return false;
         }
 
+        bool _openingDone;
+        bool _placing;
+
+        /// <summary>最初のセリフ（やしるし・カメラなど）より前の「登場・移動・座る・立つ・向く・表情」か。</summary>
+        static bool IsOpeningStep(TheaterStepDef s)
+        {
+            if (s == null || string.IsNullOrEmpty(s.Role)) return false;
+            return s.Cmd == "登場" || s.Cmd == "移動" || s.Cmd == "向く" || s.Cmd == "表情"
+                || (s.Cmd == "動き" && (s.Value == "座る" || s.Value == "立つ"));
+        }
+
+        /// <summary>
+        /// 幕が開いたとき、キャラがもう場面にいるようにする。最初のセリフより前の動きを、画面に出さずに一気に終わらせる。
+        /// 話の途中で入ってくる人は、今までどおり歩いて入る。
+        /// </summary>
+        void PlaceOpeningActors()
+        {
+            _placing = true;
+            while (_script != null && _stepCursor < _script.Steps.Count && IsOpeningStep(_script.Steps[_stepCursor]))
+            {
+                ExecuteStep(_script.Steps[_stepCursor++]);
+                for (int i = 0; i < 400 && IsAnyActionRunning(); i++) StepSimulation(0.05f);
+            }
+            _placing = false;
+            _waitTimer = Mathf.Max(_waitTimer, OpeningPause); // 場面を見せる短い間
+        }
+
         void BeginNextStep()
         {
+            if (_placing) return;
+            if (!_openingDone)
+            {
+                _openingDone = true;
+                PlaceOpeningActors();
+                if (IsAnyActionRunning()) return;
+            }
             int guard = 0;
             while (_mode == PlayMode.Action && guard < 32)
             {
@@ -680,6 +716,8 @@ namespace SoccerLife.Theater
                 {
                     Vector3 d = other.Pos - actor.Pos;
                     targetYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+                    // 真横を向くと髪で顔が隠れるので、少しカメラ側を向いて止める
+                    targetYaw = Mathf.Clamp(targetYaw, -FacePartnerMaxYaw, FacePartnerMaxYaw);
                 }
                 else targetYaw = 0f;
             }

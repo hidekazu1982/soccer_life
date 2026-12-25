@@ -27,6 +27,8 @@ namespace SoccerLife.Match3D
         readonly float _scale = 1f;
 
         public bool Ready { get; }
+        /// <summary>腰の場所（影を体の真下に置くため）</summary>
+        public Vector3 HipsWorldPosition => _bones[0] != null ? _bones[0].position : _model.position;
 
         public SoccerPoseRig(AdvCharacter character)
         {

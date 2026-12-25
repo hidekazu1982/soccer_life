@@ -18,6 +18,7 @@ namespace SoccerLife.Match3D
             public AdvCharacter Character;
             public SoccerPoseRig Rig;
             public Transform Shadow;
+            public Vector3 ShadowScale;
             public int Hair;
             public int Face = -1;
             public bool Used;
@@ -118,6 +119,7 @@ namespace SoccerLife.Match3D
                 a = new MotionActor { Hair = hair, Character = new AdvCharacter(Layer, _root.transform, SoccerMotionData.HairIds[hair]) };
                 a.Rig = new SoccerPoseRig(a.Character);
                 a.Shadow = NewBlobShadow();
+                if (a.Shadow != null) a.ShadowScale = a.Shadow.localScale;
                 _pool.Add(a);
             }
             a.Used = true;
@@ -246,10 +248,12 @@ namespace SoccerLife.Match3D
         void PlaceMotionShadow(MotionActor a)
         {
             if (a.Shadow == null) return;
-            // 跳んだり倒れたりしても、体の真下の地面に出す
-            var body = _root.transform.InverseTransformPoint(a.Character.HeadWorldPosition);
-            var foot = a.Character.LocalPosition;
-            a.Shadow.localPosition = new Vector3((body.x + foot.x) * 0.5f, 0.012f, (body.z + foot.z) * 0.5f);
+            // 跳んだり倒れたりしても、頭と腰の真ん中の真下に出す。横になっているときは大きくする
+            var head = _root.transform.InverseTransformPoint(a.Character.HeadWorldPosition);
+            var hips = _root.transform.InverseTransformPoint(a.Rig.Ready ? a.Rig.HipsWorldPosition : a.Character.HeadWorldPosition);
+            a.Shadow.localPosition = new Vector3((head.x + hips.x) * 0.5f, 0.012f, (head.z + hips.z) * 0.5f);
+            float lying = Mathf.Clamp01(new Vector3(head.x - hips.x, 0f, head.z - hips.z).magnitude / 0.22f);
+            a.Shadow.localScale = a.ShadowScale * (1f + 0.45f * lying * lying);
         }
 
         void ShowPuffs(ScenePuff[] puffs)
