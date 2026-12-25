@@ -98,6 +98,11 @@ namespace SoccerLife.Match3D
             return _stage.PrepareNextActor();
         }
 
+        public bool AwaySwapped(Club home, Club away)
+        {
+            return home != null && away != null && MatchPitchStage.NeedsAwaySwap(home.EmblemIndex, away.EmblemIndex);
+        }
+
         public Texture Render(MatchResult result, int round, string id, float seconds)
         {
             if (result == null || result.Home == null || result.Away == null) return null;

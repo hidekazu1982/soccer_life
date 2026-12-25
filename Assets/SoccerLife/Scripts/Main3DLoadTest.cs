@@ -150,7 +150,10 @@ namespace SoccerLife.Characters
         const float OutlineWidth = 0.07f;       // 敷地の 1 あたり。距離100で約 1.5px
         readonly Material[] _matFace = new Material[2];
         readonly Dictionary<string, Material> _matHair = new Dictionary<string, Material>();
-        static readonly Color[] HairColors = { new Color(0.30f, 0.22f, 0.17f), new Color(0.16f, 0.15f, 0.18f), new Color(0.62f, 0.45f, 0.28f), new Color(0.85f, 0.72f, 0.40f), new Color(0.70f, 0.25f, 0.20f) };
+        static readonly Color[] HairColors = { new Color(0.30f, 0.22f, 0.17f), new Color(0.16f, 0.15f, 0.18f), new Color(0.62f, 0.45f, 0.28f), new Color(0.85f, 0.72f, 0.40f), new Color(0.70f, 0.25f, 0.20f), new Color(0.56f, 0.58f, 0.64f) };
+        // AdvLook の髪の色（茶・黒・金・赤茶・灰）→ HairColors の番号
+        static readonly int[] LookHairColor = { 2, 1, 3, 4, 5 };
+        const int HashedHairColors = 5; // スタッフの髪の色は、今までの 5 色から選ぶ
         static readonly Color Sky = new Color(0.62f, 0.80f, 0.95f, 1f);
 
         // 敷地の拡大倍率（×1 / ×1.5 / ×2）と飾りのダミー（0 / 10 / 20 / 40 個）
@@ -3154,7 +3157,18 @@ namespace SoccerLife.Characters
             uint h = StableHash(snap.Id);
             string hairId = ResolveHairId(g, h);
             if (hairId == null) return null;
-            int hairColor = (int)((h / (uint)HairIdsByGender[g].Length) % (uint)HairColors.Length);
+            int hairColor = (int)((h / (uint)HairIdsByGender[g].Length) % (uint)HashedHairColors);
+            // 選手は、試合・劇・顔の写真と同じ髪型と髪の色にする（名前から決まる）
+            var player = AvatarLibrary.FaceLookup != null ? AvatarLibrary.FaceLookup(snap.Id) : null;
+            if (player != null)
+            {
+                string look = SoccerLife.Adv.AdvLook.HairStyleFor(player.Name, g == 0);
+                if (LoadCharPrefab(look) != null)
+                {
+                    hairId = look;
+                    hairColor = LookHairColor[SoccerLife.Adv.AdvLook.HairColorIndexFor(player.Name)];
+                }
+            }
 
             var root = new GameObject("main3d_" + snap.Id);
             root.transform.position = startPos;

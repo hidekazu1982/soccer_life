@@ -416,6 +416,12 @@ namespace SoccerClub.UI
 
             _standKey = key;
             if (string.IsNullOrEmpty(id) || club == null) return;
+            if (staff == null && player != null && AvatarPhotos.Enabled)
+            {
+                _stand = AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true);
+                if (_stand != null) return;
+            }
+
             if (!_libraryLoaded)
             {
                 _libraryLoaded = true;

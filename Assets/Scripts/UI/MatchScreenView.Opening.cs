@@ -376,6 +376,7 @@ namespace SoccerClub.UI
             var inner = new Rect(face.x + 4f, face.y + 4f, face.width - 8f, face.height - 8f);
             RoundRect(inner, BcAlpha(BcFace, alpha), 9f);
             if (player == null) return;
+            if (DrawMatchPhoto(inner, player, club, alpha)) return;
             var texture = crowd != null ? crowd.WalkSide(player.Id) : null;
             if (texture != null)
             {
@@ -413,7 +414,9 @@ namespace SoccerClub.UI
         {
             Position position;
             var player = FocusPlayer(sheet, out position);
-            if (player != null) PsStand(player, position, null, club);
+            if (player == null) return;
+            if (AvatarPhotos.EnabledInMatch) AvatarPhotos.Bust(player, club, club == _photoAway);
+            else PsStand(player, position, null, club);
         }
 
         static Player FocusPlayer(TeamSheet sheet, out Position position)
@@ -457,8 +460,9 @@ namespace SoccerClub.UI
             GUI.color = Color.white;
             // 版 2.10：メイン画面の歩きの絵（168 の高さ）を 2.5 倍に伸ばしていて荒かったので、
             // インタビューと同じ正面の立ち絵（999 の高さ）を使う。作れないときだけ歩きの絵。
-            var texture = PsStand(player, position, null, club);
-            if (texture == null && crowd != null) texture = crowd.WalkSide(player.Id);
+            bool photo = DrawMatchPhoto(inner, player, club, alpha);
+            var texture = photo ? null : PsStand(player, position, null, club);
+            if (!photo && texture == null && crowd != null) texture = crowd.WalkSide(player.Id);
             if (texture != null)
             {
                 float h = inner.height * 1.8f;
@@ -469,7 +473,7 @@ namespace SoccerClub.UI
                 GUI.EndGroup();
                 GUI.color = Color.white;
             }
-            else
+            else if (!photo)
             {
                 BcDrawFace(inner, player, position, club, alpha, 0.8f * inner.height / 130f);
             }

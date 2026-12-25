@@ -457,6 +457,12 @@ namespace SoccerClub.UI
         /// </summary>
         void DrawPortrait(Rect box, float size, Vector2 offset, Player p, Club club)
         {
+            if (AvatarPhotos.Enabled)
+            {
+                AvatarPhotos.DrawBust(box, p, club);
+                return;
+            }
+
             var texture = PortraitOf(p, club);
             if (texture == null) return;
             float k = size / 160f;

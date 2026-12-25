@@ -54,6 +54,8 @@ namespace SoccerClub.UI
         static readonly Color CsNoteText = Hex(0x5A4632);
         static readonly Color32 CsModelHair = new Color32(0x4F, 0x9A, 0x6A, 255);
         const string CsModelId = "clubselect_model";
+        /// <summary>3D の見本の人の名前（髪型・髪の色・装飾が決まる）。</summary>
+        const string CsModelName = "見本のさくら";
 
         int _csSelected;
         Texture2D _csStand;
@@ -315,6 +317,13 @@ namespace SoccerClub.UI
         {
             if (_csStand != null && _csStandClub == clubIndex) return _csStand;
             ReleaseCsStand();
+            if (AvatarPhotos.Enabled)
+            {
+                _csStand = AvatarPhotos.Stand(CsModelName, SoccerClub.Core.Gender.Female, clubIndex + 1, AvatarLibrary.SheetHeight, false);
+                _csStandClub = clubIndex;
+                if (_csStand != null) return _csStand;
+            }
+
             if (!_avatars.Ready) _avatars.Load();
             if (!_avatars.Ready) return null;
             _csStand = _avatars.CreateStand(CsModelId, AvatarLibrary.Kit(clubIndex + 1), CsModelHair, AvatarLibrary.SheetHeight / 2);

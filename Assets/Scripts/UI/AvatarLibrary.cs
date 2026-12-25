@@ -404,7 +404,8 @@ namespace SoccerClub.UI
             return TalkFaces.TryGetValue(stand, out open) && open != null ? open : stand;
         }
 
-        static void RegisterTalkFace(Texture2D stand, Texture2D open)
+        /// <summary>立ち絵に、口を開いたコマを組にして覚える（3D の写真も AvatarPhotos から使う）。</summary>
+        internal static void RegisterTalkFace(Texture2D stand, Texture2D open)
         {
             PruneTalkFaces();
             if (open == null) return;

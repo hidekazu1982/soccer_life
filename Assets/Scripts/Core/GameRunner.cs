@@ -22,7 +22,7 @@ namespace SoccerClub.Core
         const float ClosedPeriodAdvanceSeconds = 1f;
         const float ReviewSeconds = 5f;
         const float FullAutoNextSeconds = 0.45f;
-        const string MainView3DPrefKey = "main_view_3d";
+        const string MainView3DPrefKey = AvatarPhotos.MainView3DPrefKey;
         /// <summary>オート中にシーズンのお知らせ（優勝・リーグLV）を見せてから次の日へ進むまでの秒数。</summary>
         const float SeasonNoticeAutoSeconds = 5f;
 
@@ -424,7 +424,7 @@ namespace SoccerClub.Core
 
         static IMainCrowd CreateMainCrowd()
         {
-            if (PlayerPrefs.GetInt(MainView3DPrefKey, 0) != 0 && Main3DHook.CreateCrowd != null)
+            if (AvatarPhotos.WantsMain3D() && Main3DHook.CreateCrowd != null)
             {
                 Main3DHook.UseMain3D = true;
                 return Main3DHook.CreateCrowd();

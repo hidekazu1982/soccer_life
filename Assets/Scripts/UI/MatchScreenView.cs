@@ -1199,6 +1199,17 @@ namespace SoccerClub.UI
 
         // ---- 素材 ----
 
+        /// <summary>アウェイの色を入れ替えている試合の、アウェイのクラブ（顔の写真も同じ色で撮る）。</summary>
+        Club _photoAway;
+
+        /// <summary>試合画面が 3D のとき、顔の枠に 3D の写真を描く。2D のときは何もせず false。</summary>
+        bool DrawMatchPhoto(Rect area, Player player, Club club, float alpha)
+        {
+            if (!AvatarPhotos.EnabledInMatch || player == null || club == null) return false;
+            AvatarPhotos.DrawBust(area, player, club, alpha, club == _photoAway);
+            return true;
+        }
+
         void RememberFixture(Fixture fixture)
         {
             string key = fixture.Id ?? "";
@@ -1209,6 +1220,8 @@ namespace SoccerClub.UI
             foreach (var pair in _shootFrames)
                 DestroyAll(pair.Value);
             _shootFrames.Clear();
+            _photoAway = null;
+            if (AvatarPhotos.EnabledInMatch && Main3DHook.MatchScene.AwaySwapped(fixture.Home, fixture.Away)) _photoAway = fixture.Away;
             _figureKey = key;
         }
 

@@ -406,7 +406,8 @@ namespace SoccerClub.UI
             else RoundOutline(card, CardLine, 2f, 16f);
             if (slot == null || slot.Player == null) return;
 
-            var frames = Frames(slot.Player, slot.Slot, club);
+            bool photo = DrawMatchPhoto(avatarArea, slot.Player, club, 1f);
+            var frames = photo ? null : Frames(slot.Player, slot.Slot, club);
             var walk = frames != null ? frames.WalkSide : null;
             if (walk != null && walk.Length > 0)
             {

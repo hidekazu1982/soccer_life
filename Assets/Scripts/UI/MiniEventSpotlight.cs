@@ -75,8 +75,10 @@ namespace SoccerClub.UI
             StaffMember unused;
             session.TryClubPerson(cue.LeftId, out left, out unused);
             session.TryClubPerson(cue.RightId, out right, out unused);
-            EnsurePortrait(ref _left, ref _leftKey, cue.LeftId, left, club);
-            EnsurePortrait(ref _right, ref _rightKey, cue.RightId, right, club);
+            // 3D の写真は、2 人とも選手のときだけ（スタッフの 3D がまだ無いので、絵の種類が混ざらないようにする）。
+            bool photo = AvatarPhotos.Enabled && left != null && right != null;
+            EnsurePortrait(ref _left, ref _leftKey, cue.LeftId, left, club, photo);
+            EnsurePortrait(ref _right, ref _rightKey, cue.RightId, right, club, photo);
 
             var previous = GUI.color;
             GUI.color = Color.white;
@@ -149,13 +151,19 @@ namespace SoccerClub.UI
             return player != null ? player.BestPosition().ToString() : "選手";
         }
 
-        void EnsurePortrait(ref Texture2D texture, ref string key, string id, Player player, Club club)
+        void EnsurePortrait(ref Texture2D texture, ref string key, string id, Player player, Club club, bool photo)
         {
-            string want = (id ?? "") + ":" + (club != null ? club.EmblemIndex : -1);
+            string want = (id ?? "") + ":" + (club != null ? club.EmblemIndex : -1) + (photo ? ":3d" : "");
             if (key == want) return;
             Release(ref texture, ref key);
             key = want;
             if (string.IsNullOrEmpty(id) || club == null) return;
+            if (photo)
+            {
+                texture = AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true);
+                if (texture != null) return;
+            }
+
             if (!_loaded)
             {
                 _loaded = true;

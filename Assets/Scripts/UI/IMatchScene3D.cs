@@ -23,6 +23,9 @@ namespace SoccerClub.UI
         /// <summary>試合の前に、ピッチと選手を少しずつ用意する（1回に1つ）。まだ残っていれば true。</summary>
         bool Prepare(Club home, Club away);
 
+        /// <summary>両クラブの色が近いので、アウェイのシャツとパンツの色を入れ替えるか。</summary>
+        bool AwaySwapped(Club home, Club away);
+
         /// <summary>round の回の場面 id の、seconds 秒目を描いた絵。用意できなければ null。</summary>
         Texture Render(MatchResult result, int round, string id, float seconds);
     }

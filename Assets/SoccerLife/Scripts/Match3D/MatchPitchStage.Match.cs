@@ -53,7 +53,7 @@ namespace SoccerLife.Match3D
         }
 
         /// <summary>両クラブの 1 色目が近く、アウェイの 2 色目のほうが見分けやすいか。</summary>
-        static bool NeedsAwaySwap(int home, int away)
+        public static bool NeedsAwaySwap(int home, int away)
         {
             var clubs = WorldFactory.Clubs;
             if (clubs == null || clubs.Length == 0) return false;

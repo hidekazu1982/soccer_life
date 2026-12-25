@@ -53,7 +53,7 @@ namespace SoccerClub.UI
         const float BcSaveLength = 0.30f;
         const float BcSaveIn = 0.08f;
         const float BcSaveOut = 0.08f;
-        const float BcSaveCenterX = 960f;
+        const float BcSaveCenterX = 860f; // 右の勝負の札（x 1056 から）に重ならない所
         const float BcSaveCenterY = 300f;
         const float BcSaveShadow = 4f;
         const int BcSaveFontSize = 140;
@@ -348,6 +348,7 @@ namespace SoccerClub.UI
         /// <summary>顔の枠に、横歩きの 1 コマを頭と上半身が入るように描く（上部の 11 人のカードと同じ切り方）。</summary>
         void BcDrawFace(Rect area, Player player, Position position, Club club, float alpha, float scale = 0.8f)
         {
+            if (DrawMatchPhoto(area, player, club, alpha)) return;
             var frames = Frames(player, position, club);
             var walk = frames != null ? frames.WalkSide : null;
             if (walk == null || walk.Length == 0) return;

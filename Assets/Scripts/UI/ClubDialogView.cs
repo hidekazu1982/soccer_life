@@ -438,9 +438,15 @@ namespace SoccerClub.UI
             y += 30f;
             float w2 = (area.width - 12f) * 0.5f;
             if (DrawSettingButton(new Rect(area.x, y, w2, btnH), "2D", !is3d, true))
+            {
+                ReleasePortrait();
                 OnSetMainView3D?.Invoke(false);
+            }
             if (DrawSettingButton(new Rect(area.x + w2 + 12f, y, w2, btnH), "3D", is3d, has3d))
+            {
+                ReleasePortrait();
                 OnSetMainView3D?.Invoke(true);
+            }
             y += btnH + 14f;
 
             // 2. カメラの距離：近い（70）／ ふつう（100）／ 遠い（140）
@@ -1569,10 +1575,15 @@ namespace SoccerClub.UI
             if (_portrait != null && _portraitId == player.Id && _portraitEmblem == club.EmblemIndex && _portraitGroup == group)
                 return _portrait;
             ReleasePortrait();
-            if (!_avatars.Ready) _avatars.Load();
-            if (!_avatars.Ready) return null;
-            var hair = PositionUtility.GroupColor((PositionGroup)group);
-            var stand = _avatars.CreateStand(player.Id, AvatarLibrary.Kit(club.EmblemIndex), hair, PortraitPixels, gender: player.Gender);
+            var stand = AvatarPhotos.Enabled ? AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, PortraitPixels, false) : null;
+            if (stand == null)
+            {
+                if (!_avatars.Ready) _avatars.Load();
+                if (!_avatars.Ready) return null;
+                var hair = PositionUtility.GroupColor((PositionGroup)group);
+                stand = _avatars.CreateStand(player.Id, AvatarLibrary.Kit(club.EmblemIndex), hair, PortraitPixels, gender: player.Gender);
+            }
+
             if (stand == null) return null;
 
             _portrait = stand;

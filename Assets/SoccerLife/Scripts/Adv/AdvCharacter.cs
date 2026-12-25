@@ -458,6 +458,27 @@ namespace SoccerLife.Adv
             return true;
         }
 
+        /// <summary>写真用の決まった姿：立って正面を向き、ふつうの顔。mouthOpen なら話している口にする。まばたきはしない。</summary>
+        public void PoseForPhoto(bool mouthOpen)
+        {
+            _posture = PostureMode.Stand;
+            _walkBlend = 0f;
+            _sitBlend = 0f;
+            _animTime = 0f;
+            ClearGesture();
+            _talkBounceAmp = 0f;
+            _sayText = "";
+            SetExpression("normal");
+            if (mouthOpen)
+            {
+                _saying = true;
+                _sayMouthStep = 3;
+                RefreshFace();
+                _saying = false;
+            }
+            ApplyPose(0f);
+        }
+
         static Vector3 SafeNormalize(Vector3 v)
         {
             float m = v.magnitude;

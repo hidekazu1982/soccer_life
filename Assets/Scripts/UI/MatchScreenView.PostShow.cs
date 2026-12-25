@@ -173,6 +173,7 @@ namespace SoccerClub.UI
             GUI.DrawTexture(inner, Texture2D.whiteTexture);
             GUI.color = Color.white;
             if (player == null) return;
+            if (DrawMatchPhoto(inner, player, club, alpha)) return;
             var texture = crowd != null ? crowd.WalkSide(player.Id) : null;
             if (texture != null)
             {
@@ -292,7 +293,21 @@ namespace SoccerClub.UI
             string id = player != null ? player.Id : staff != null ? staff.Id : null;
             if (string.IsNullOrEmpty(id) || club == null) return null;
             string key = id + ":" + club.EmblemIndex + ":" + (player != null ? ((int)PositionUtility.GroupOf(position)).ToString() : "suit");
+            bool photo = player != null && AvatarPhotos.EnabledInMatch;
+            if (photo) key += ":3d";
             if (_psStand != null && _psStandKey == key) return _psStand;
+            if (photo)
+            {
+                var shot = AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true);
+                if (shot != null)
+                {
+                    if (_psStand != null) UnityEngine.Object.Destroy(_psStand);
+                    _psStand = shot;
+                    _psStandKey = key;
+                    return _psStand;
+                }
+            }
+
             if (!_avatars.Ready) _avatars.Load();
             if (!_avatars.Ready) return null;
             if (_psStand != null) UnityEngine.Object.Destroy(_psStand);

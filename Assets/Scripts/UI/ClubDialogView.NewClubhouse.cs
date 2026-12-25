@@ -695,7 +695,7 @@ namespace SoccerClub.UI
 
         /// <summary>名前の枠（略号・名前・背番号と、2 行目の subtitle）、性別・誕生日・年齢、年俸、顔。</summary>
         /// appearances は選手の今シーズンの出場数。スタッフとフロントは -1（出さない）。posSub は略号の 2 行目（選手の CF など）。
-        void DrawNcDetailCommon(string id, string pos, Color posFill, Color posText, string name, string number, Gender gender, int age, Texture2D portrait, string salary, int appearances = -1, string posSub = null, string subtitle = null)
+        void DrawNcDetailCommon(string id, string pos, Color posFill, Color posText, string name, string number, Gender gender, int age, Texture2D portrait, string salary, int appearances = -1, string posSub = null, string subtitle = null, Player photo = null, Club photoClub = null)
         {
             // 版 1.78：顔は 539〜699。
             _ncShift = NcPlayerShift;
@@ -710,6 +710,10 @@ namespace SoccerClub.UI
                 var sheet = new Rect(portraitSheet.x - portraitBox.x, portraitSheet.y - portraitBox.y, portraitSheet.width, portraitSheet.height);
                 GUI.DrawTexture(sheet, portrait, ScaleMode.StretchToFill, true);
                 GUI.EndGroup();
+            }
+            else if (photo != null)
+            {
+                AvatarPhotos.DrawBust(portraitBox, photo, photoClub);
             }
 
             NcOutline(new Rect(portraitBox.x - 20f, portraitBox.y - 20f, portraitBox.width + 40f, portraitBox.height + 40f), NcPanel, 20f, 40f);
@@ -824,11 +828,13 @@ namespace SoccerClub.UI
                 player.ShirtNumber > 0 ? player.ShirtNumber.ToString(CultureInfo.InvariantCulture) : null,
                 player.Gender,
                 player.Age,
-                PortraitOf(player, club),
+                AvatarPhotos.Enabled ? null : PortraitOf(player, club),
                 MoneyText.Format(player.AnnualSalary),
                 player.SeasonRatedMatches,
                 keeper ? null : player.BestPosition().ToString(),
-                PlayerTypeCatalog.Label(player.Type));
+                PlayerTypeCatalog.Label(player.Type),
+                AvatarPhotos.Enabled ? player : null,
+                club);
             _ncShift = 0f;
 
             // 版 1.78：本人のひとことは顔の右。
