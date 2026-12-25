@@ -1,0 +1,41 @@
+diff --git a/Assets/Scripts/UI/MatchScreenView.PostShow.cs b/Assets/Scripts/UI/MatchScreenView.PostShow.cs
+index 6ba7c4d..9089000 100644
+--- a/Assets/Scripts/UI/MatchScreenView.PostShow.cs
++++ b/Assets/Scripts/UI/MatchScreenView.PostShow.cs
+@@ -53,6 +53,21 @@ namespace SoccerClub.UI
+         GUIStyle _psRating;
+         GUIStyle _psInfo;
+         Font _psFont;
++        Texture2D _psInterviewBoard;
++
++        /// <summary>インタビューの後ろのボード（Resources/MainScreen/bg_interview）を画面いっぱいに描く。絵が無ければ false。</summary>
++        bool DrawInterviewBoard()
++        {
++            if (_psInterviewBoard == null) _psInterviewBoard = Resources.Load<Texture2D>("MainScreen/bg_interview");
++            if (_psInterviewBoard == null) return false;
++            float x = GameRunner.HorizontalEdgeInset;
++            float y = GameRunner.VerticalEdgeInset;
++            var canvas = new Rect(-x, -y, GameRunner.ReferenceWidth + x * 2f, GameRunner.ReferenceHeight + y * 2f);
++            GUI.color = Color.white;
++            GUI.DrawTexture(canvas, _psInterviewBoard, ScaleMode.ScaleAndCrop, false);
++            OpDim(0.22f); // 手前の人と文字を目立たせる
++            return true;
++        }
+ 
+         void EnsurePostShow()
+         {
+@@ -93,8 +108,12 @@ namespace SoccerClub.UI
+             EnsurePostShow();
+             _bcReplay = false;
+             GUI.color = Color.white;
+-            DrawField(true);
+-            OpDim(0.35f);
++            // インタビュー（1＝ヒーロー、2＝監督）は会社の名前が並ぶボードの前。絵が無ければ今までどおりピッチ
++            if ((step != 1 && step != 2) || !DrawInterviewBoard())
++            {
++                DrawField(true);
++                OpDim(0.35f);
++            }
+ 
+             float alpha = Smooth(Mathf.Clamp01(t / OpIn));
+             switch (step)

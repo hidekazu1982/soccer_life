@@ -1,0 +1,400 @@
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs b/Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs
+index 6926143..15f361b 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs
+@@ -116,7 +116,8 @@ namespace SoccerLife.Adv
+             Mesh mesh;
+             if (Meshes.TryGetValue(key, out mesh) && mesh != null) return mesh;
+             Shape s;
+-            if (!_shapes.TryGetValue(key, out s))
++            // 顔にかぶる面のように、髪型に関係ない物は「id/*」の 1 つだけを持つ
++            if (!_shapes.TryGetValue(key, out s) && !_shapes.TryGetValue(id + "/*", out s))
+             {
+                 Debug.LogWarning("[Adv] 装飾 " + key + " の形がありません");
+                 return null;
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index b3d0e2e..1594e60 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -87,6 +87,8 @@ namespace SoccerLife.Adv
+         GameObject _model;
+         Transform[] _bones;
+         Quaternion[] _restRot;
++        Vector3 _armLRestPos;
++        Vector3 _armRRestPos;
+         Vector3 _baseModelPos;
+         Matrix4x4 _headFromModel = Matrix4x4.identity; // 元の姿勢での、モデルの座標 → 頭の骨の座標
+ 
+@@ -102,6 +104,9 @@ namespace SoccerLife.Adv
+         Transform[] _uniformBones;
+         Texture _uniformTex;
+         AdvOutfit _outfit = AdvOutfit.Uniform;
++        bool _smoothUniform;
++        const string UniformId = "uniform";
++        const float ShoulderShift = 0.033f; // 背の高さを 1 としたときの、肩を動かす量
+ 
+         sealed class OutfitShape
+         {
+@@ -209,6 +214,7 @@ namespace SoccerLife.Adv
+ 
+             SetupMaterials();
+             CacheBones();
++            UseSmoothUniform();
+             SetLayerRecursive(_root.transform, layer);
+             SetHairColor(HairPresetColors[0]);
+             ApplyClubColor(1);
+@@ -522,9 +528,42 @@ namespace SoccerLife.Adv
+                     _restRot[i] = b.localRotation;
+                 }
+             }
++            if (_bones[3] != null) _armLRestPos = _bones[3].localPosition;
++            if (_bones[5] != null) _armRRestPos = _bones[5].localPosition;
+             if (_bones[2] != null) _headFromModel = _bones[2].worldToLocalMatrix * _model.transform.localToWorldMatrix;
+         }
+ 
++        /// <summary>
++        /// ユニフォームの体を、腕を上げてもすそが引っ張られず、肩と袖がつながって見える版（adv_uniform.fbx。点と絵の場所は同じで、骨の重みだけが違う）に替える。
++        /// 無ければ今までの体のまま。
++        /// </summary>
++        void UseSmoothUniform()
++        {
++            if (_bodyRenderer == null || Resources.Load<GameObject>(ModelPathPrefix + UniformId) == null) return;
++            var shape = LoadOutfit(UniformId);
++            if (shape == null) return;
++            var bones = new Transform[shape.BoneNames.Length];
++            for (int i = 0; i < bones.Length; i++)
++            {
++                bones[i] = FindUnder(_model.transform, shape.BoneNames[i]);
++                if (bones[i] == null) return;
++            }
++
++            _bodyRenderer.sharedMesh = shape.Mesh;
++            _bodyRenderer.bones = bones;
++            _smoothUniform = true;
++        }
++
++        /// <summary>腕を横より上へ上げたとき、肩ごと少し内側・上へ動かす（肩の上に段ができない）。raise＝元の形から上げた角度。</summary>
++        void LiftShoulder(Transform arm, float raise, Vector3 right, Vector3 up)
++        {
++            if (!_smoothUniform || _outfit != AdvOutfit.Uniform || arm == null || _bones[1] == null || raise <= 0f) return;
++            float a = raise * Mathf.Deg2Rad;
++            float side = Vector3.Dot(arm.position - _bones[1].position, right) >= 0f ? 1f : -1f;
++            float unit = ShoulderShift * _root.transform.lossyScale.y;
++            arm.position += (-right * side * (1f - Mathf.Cos(a)) + up * Mathf.Sin(a)) * unit;
++        }
++
+         static void SetLayerRecursive(Transform t, int layer)
+         {
+             t.gameObject.layer = layer;
+@@ -861,6 +900,10 @@ namespace SoccerLife.Adv
+                 case AdvOutfit.Track: return "track";
+                 case AdvOutfit.CasualMale: return "hoodie";
+                 case AdvOutfit.CasualFemale: return "knit";
++                case AdvOutfit.YukataFemale: return "yukataf";
++                case AdvOutfit.YukataMale: return "yukatam";
++                case AdvOutfit.Witch: return "witch";
++                case AdvOutfit.Vampire: return "vampire";
+                 default: return "suit";
+             }
+         }
+@@ -1151,6 +1194,7 @@ namespace SoccerLife.Adv
+             if (_model == null || _bones == null) return null;
+             for (int i = 0; i < _bones.Length; i++)
+                 if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
++            ResetShoulders();
+             _model.transform.localPosition = _baseModelPos;
+             _externalPose = true;
+             return _model.transform;
+@@ -1170,12 +1214,19 @@ namespace SoccerLife.Adv
+             b.localRotation = Quaternion.AngleAxis(deg, localAxis) * b.localRotation;
+         }
+ 
++        void ResetShoulders()
++        {
++            if (_bones[3] != null) _bones[3].localPosition = _armLRestPos;
++            if (_bones[5] != null) _bones[5].localPosition = _armRRestPos;
++        }
++
+         void ApplyPose(float dt)
+         {
+             if (_bones == null || _model == null) return;
+             if (_externalPose) return; // 試合の動き（SoccerPoseRig）が骨を動かしている
+             for (int i = 0; i < _bones.Length; i++)
+                 if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
++            ResetShoulders();
+ 
+             // 姿勢の補間（約 0.25 秒でなめらかにつなぐ）
+             float blendStep = dt / PostureBlendDuration;
+@@ -1265,6 +1316,8 @@ namespace SoccerLife.Adv
+             Turn(_bones[1], up, spineYaw);
+             Turn(_bones[1], right, spinePitch);
+ 
++            LiftShoulder(_bones[3], -armLSpread, right, up);
++            LiftShoulder(_bones[5], armRSpread, right, up);
+             Turn(_bones[3], fwd, armLSpread);
+             if (Mathf.Abs(armLPitch) > 0.001f) Turn(_bones[3], right, armLPitch);
+             Turn(_bones[4], right, forearmLPitch);
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvLook.cs b/Assets/SoccerLife/Scripts/Adv/AdvLook.cs
+index 23d5744..3ad6354 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvLook.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvLook.cs
+@@ -12,10 +12,18 @@ namespace SoccerLife.Adv
+         /// <summary>男性の私服（パーカーとジーンズ）。</summary>
+         CasualMale,
+         /// <summary>女性の私服（ニットとキュロット）。</summary>
+-        CasualFemale
++        CasualFemale,
++        /// <summary>女性の浴衣。夏祭りの劇。</summary>
++        YukataFemale,
++        /// <summary>男性の浴衣。夏祭りの劇。</summary>
++        YukataMale,
++        /// <summary>魔女の仮装。ハロウィンの劇。帽子は装飾 hat_witch。</summary>
++        Witch,
++        /// <summary>吸血鬼の仮装。ハロウィンの劇。</summary>
++        Vampire
+     }
+ 
+-    /// <summary>服の 4 つの色。Accent は、スーツ＝ネクタイ、ジャージ＝肩、パーカー＝中の T シャツ、ニット＝リボン。</summary>
++    /// <summary>服の 4 つの色。Accent は、スーツ＝ネクタイ、ジャージ＝肩、パーカー＝中の T シャツ、ニット＝リボン、浴衣＝柄（Bottom は帯）、魔女＝くつ下のしま（Bottom はリボンと帯）、吸血鬼＝マントの裏（Bottom は表）。</summary>
+     public struct AdvOutfitColors
+     {
+         public Color Top;
+@@ -101,6 +109,69 @@ namespace SoccerLife.Adv
+             Wear(Rgb(196, 96, 92), Rgb(66, 66, 82), Rgb(60, 60, 74), Rgb(66, 48, 44)),
+         };
+ 
++        // 浴衣（布・帯・柄・鼻緒）
++        static readonly AdvOutfitColors[] YukataFemale =
++        {
++            Wear(Rgb(44, 58, 110), Rgb(214, 70, 92), Rgb(240, 140, 176), Rgb(190, 50, 70)),
++            Wear(Rgb(238, 232, 226), Rgb(92, 84, 160), Rgb(226, 96, 120), Rgb(60, 50, 90)),
++            Wear(Rgb(226, 150, 176), Rgb(120, 50, 90), Rgb(252, 226, 236), Rgb(120, 50, 90)),
++            Wear(Rgb(120, 180, 206), Rgb(236, 190, 90), Rgb(60, 90, 160), Rgb(60, 90, 160)),
++        };
++
++        static readonly AdvOutfitColors[] YukataMale =
++        {
++            Wear(Rgb(52, 66, 84), Rgb(196, 160, 96), Rgb(120, 142, 166), Rgb(40, 40, 50)),
++            Wear(Rgb(112, 46, 56), Rgb(40, 40, 52), Rgb(170, 96, 104), Rgb(30, 30, 40)),
++            Wear(Rgb(64, 92, 78), Rgb(214, 200, 170), Rgb(120, 156, 136), Rgb(40, 40, 50)),
++            Wear(Rgb(122, 126, 138), Rgb(44, 58, 110), Rgb(178, 182, 194), Rgb(36, 36, 46)),
++        };
++
++        // 魔女（服・リボンと帯・くつ下のしま・くつ）
++        static readonly AdvOutfitColors[] WitchColors =
++        {
++            Wear(Rgb(84, 58, 124), Rgb(240, 138, 44), Rgb(92, 70, 130), Rgb(48, 40, 54)),
++            Wear(Rgb(52, 48, 60), Rgb(150, 96, 196), Rgb(90, 60, 130), Rgb(40, 36, 46)),
++            Wear(Rgb(60, 88, 84), Rgb(240, 180, 60), Rgb(70, 110, 100), Rgb(48, 40, 54)),
++        };
++
++        // 吸血鬼（ベスト・マントの表・マントの裏・くつ）
++        static readonly AdvOutfitColors[] VampireColors =
++        {
++            Wear(Rgb(150, 34, 50), Rgb(38, 34, 46), Rgb(178, 36, 52), Rgb(30, 28, 34)),
++            Wear(Rgb(44, 50, 84), Rgb(30, 30, 40), Rgb(70, 90, 160), Rgb(26, 26, 32)),
++            Wear(Rgb(92, 62, 118), Rgb(34, 30, 44), Rgb(128, 80, 166), Rgb(30, 28, 34)),
++        };
++
++        static uint MixedHash(string key)
++        {
++            uint hash = Hash(key);
++            unchecked
++            {
++                hash ^= hash >> 16;
++                hash *= 0x85ebca6bu;
++                hash ^= hash >> 13;
++            }
++            return hash;
++        }
++
++        public static AdvOutfit YukataFor(bool male) { return male ? AdvOutfit.YukataMale : AdvOutfit.YukataFemale; }
++
++        /// <summary>ハロウィンの仮装。名前から決めるので、同じ人は毎年同じ（ユーザー決定）。男女では分けない。</summary>
++        public static AdvOutfit CostumeFor(string displayName)
++        {
++            return MixedHash("仮装" + (displayName ?? "")) % 2u == 0u ? AdvOutfit.Witch : AdvOutfit.Vampire;
++        }
++
++        /// <summary>季節の服（浴衣・仮装）の色。名前から決めるので、同じ人はいつも同じ。</summary>
++        public static AdvOutfitColors SeasonColorsFor(string displayName, AdvOutfit outfit)
++        {
++            var pool = outfit == AdvOutfit.YukataMale ? YukataMale
++                : outfit == AdvOutfit.Witch ? WitchColors
++                : outfit == AdvOutfit.Vampire ? VampireColors
++                : YukataFemale;
++            return pool[(int)(MixedHash("季節の服" + (displayName ?? "")) % (uint)pool.Length)];
++        }
++
+         public static AdvOutfit CasualFor(bool male) { return male ? AdvOutfit.CasualMale : AdvOutfit.CasualFemale; }
+ 
+         /// <summary>私服の色。名前から決めるので、同じ人はいつも同じ。</summary>
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+index 8ffec58..02ea012 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+@@ -83,6 +83,7 @@ namespace SoccerLife.Theater
+             public Gender Gender;
+             public string Title;
+             public AdvCharacter Character;
++            public string BaseAccessory; // ふだんの装飾。面を外したら戻す
+             public int ShadowIndex = -1;
+             public bool Visible;
+             public Vector3 Pos;
+@@ -240,7 +241,7 @@ namespace SoccerLife.Theater
+             return pool[start];
+         }
+ 
+-        /// <summary>私服で演じる劇か。デートの舞台と、恋人の 2 人の帰り道。</summary>
++        /// <summary>私服で演じる劇か。デートの舞台、恋人の 2 人の帰り道、クリスマスと大みそか（ユーザー決定）。</summary>
+         public static bool WearsCasual(TheaterScriptDef script)
+         {
+             if (script == null) return false;
+@@ -249,7 +250,10 @@ namespace SoccerLife.Theater
+                 case "公園":
+                 case "遊園地":
+                 case "水族館":
+-                case "ショッピング": return true;
++                case "ショッピング":
++                case "クリスマスベンチ":
++                case "クリスマス食堂":
++                case "大みそか": return true;
+                 case "帰り道": return script.Stage == "恋人";
+                 default: return false;
+             }
+@@ -262,9 +266,22 @@ namespace SoccerLife.Theater
+             ch.SetHairColor(hairColor);
+             ch.ApplyClubColor(clubEmblemIndex);
+             bool male = gender == Gender.Male;
++            string season = null; // 季節の服に合わせる装飾
+             if (WearsCasual(_script) && ch.SetOutfit(AdvLook.CasualFor(male)))
+                 ch.SetOutfitColors(AdvLook.CasualColorsFor(displayName, male));
+-            ch.SetAccessory(accessory ?? AdvAccessory.PickFor(displayName, gender == Gender.Male));
++            else if (_script != null && (_script.SetName == "夏祭り" || _script.SetName == "ハロウィン"))
++            {
++                var outfit = _script.SetName == "夏祭り" ? AdvLook.YukataFor(male) : AdvLook.CostumeFor(displayName);
++                if (ch.SetOutfit(outfit))
++                {
++                    ch.SetOutfitColors(AdvLook.SeasonColorsFor(displayName, outfit));
++                    if (outfit == AdvOutfit.YukataFemale) season = "flower";
++                    else if (outfit == AdvOutfit.Witch) season = "hat_witch";
++                }
++            }
++
++            string baseAccessory = accessory ?? season ?? AdvAccessory.PickFor(displayName, male);
++            ch.SetAccessory(baseAccessory);
+             ch.SetVisible(false);
+ 
+             var slot = new ActorSlot
+@@ -274,6 +291,7 @@ namespace SoccerLife.Theater
+                 Gender = gender,
+                 Title = title,
+                 Character = ch,
++                BaseAccessory = baseAccessory,
+                 ShadowIndex = _set.RegisterActorShadow("Actor_" + role),
+                 Visible = false,
+             };
+@@ -506,11 +524,11 @@ namespace SoccerLife.Theater
+         bool _openingDone;
+         bool _placing;
+ 
+-        /// <summary>最初のセリフ（やしるし・カメラなど）より前の「登場・移動・座る・立つ・向く・表情」か。</summary>
++        /// <summary>最初のセリフ（やしるし・カメラなど）より前の「登場・移動・座る・立つ・向く・表情・面」か。</summary>
+         static bool IsOpeningStep(TheaterStepDef s)
+         {
+             if (s == null || string.IsNullOrEmpty(s.Role)) return false;
+-            return s.Cmd == "登場" || s.Cmd == "移動" || s.Cmd == "向く" || s.Cmd == "表情"
++            return s.Cmd == "登場" || s.Cmd == "移動" || s.Cmd == "向く" || s.Cmd == "表情" || s.Cmd == "面"
+                 || (s.Cmd == "動き" && (s.Value == "座る" || s.Value == "立つ"));
+         }
+ 
+@@ -603,6 +621,10 @@ namespace SoccerLife.Theater
+                     if (actor == null) { Warn(s, "表情に role がありません"); return; }
+                     ApplyFace(actor, string.IsNullOrEmpty(s.Value) ? s.Face : s.Value, s);
+                     break;
++                case "面":
++                    if (actor == null) { Warn(s, "面に role がありません"); return; }
++                    ExecuteMask(actor, s);
++                    break;
+                 case "セリフ":
+                     if (actor == null) { Warn(s, "セリフに role がありません"); return; }
+                     ExecuteSpeech(actor, s);
+@@ -631,6 +653,26 @@ namespace SoccerLife.Theater
+             }
+         }
+ 
++        /// <summary>節分の鬼の面。値は「赤鬼をかぶる」「赤鬼をのせる」「青鬼をかぶる」「青鬼をのせる」「外す」。</summary>
++        void ExecuteMask(ActorSlot actor, TheaterStepDef s)
++        {
++            string id;
++            switch ((s.Value ?? "").Trim())
++            {
++                case "赤鬼をかぶる": id = "oni_red_face"; break;
++                case "赤鬼をのせる": id = "oni_red"; break;
++                case "青鬼をかぶる": id = "oni_blue_face"; break;
++                case "青鬼をのせる": id = "oni_blue"; break;
++                case "外す": id = actor.BaseAccessory; break;
++                default:
++                    Warn(s, "未知の面 '" + s.Value + "'");
++                    return;
++            }
++
++            actor.Character.SetAccessory(id);
++            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
++        }
++
+         void StartHop(ActorSlot actor, Vector3 to)
+         {
+             actor.HopFrom = actor.Pos;
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterStage.cs b/Assets/SoccerLife/Scripts/Theater/TheaterStage.cs
+index aba01c1..a4ed491 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterStage.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterStage.cs
+@@ -145,11 +145,24 @@ namespace SoccerLife.Theater
+             }
+         }
+ 
+-        static TheaterTimeOfDay TimeOfDayFor(TheaterScriptDef s)
++        /// <summary>劇を始める時間帯。舞台で決まる（デバッグの劇も同じ）。</summary>
++        public static TheaterTimeOfDay TimeOfDayFor(TheaterScriptDef s)
+         {
+-            if (s.SetName == "帰り道") return TheaterTimeOfDay.Evening;
+-            if (s.Trigger == "クリスマスイブ") return TheaterTimeOfDay.Night;
+-            return TheaterTimeOfDay.Day;
++            if (s == null) return TheaterTimeOfDay.Day;
++            switch (s.SetName)
++            {
++                case "帰り道":
++                case "バレンタイン": return TheaterTimeOfDay.Evening;
++                case "七夕":
++                case "夏祭り":
++                case "ハロウィン":
++                case "大みそか":
++                case "クリスマス食堂":
++                case "クリスマスベンチ":
++                case "優勝": return TheaterTimeOfDay.Night;
++            }
++
++            return s.Trigger == "クリスマスイブ" ? TheaterTimeOfDay.Night : TheaterTimeOfDay.Day;
+         }
+ 
+         static TheaterActorInfo Actor(string role, Player p)
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs b/Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs
+index d0c4ad5..7869e5b 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs
+@@ -292,12 +292,8 @@ namespace SoccerLife.Theater
+             _activeEmblem = pickedEmblem;
+             if (!keepTime)
+             {
+-                if (script != null && script.SetName == "帰り道")
+-                    _timeOfDay = TheaterTimeOfDay.Evening;
+-                else if (!forceDay && script != null && script.Trigger == "クリスマスイブ")
+-                    _timeOfDay = TheaterTimeOfDay.Night;
+-                else
+-                    _timeOfDay = TheaterTimeOfDay.Day;
++                _timeOfDay = TheaterStage.TimeOfDayFor(script);
++                if (forceDay && _timeOfDay == TheaterTimeOfDay.Night) _timeOfDay = TheaterTimeOfDay.Day;
+             }
+ 
+             _windowView = new TheaterWindowView();

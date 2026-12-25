@@ -1,0 +1,44 @@
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 1594e60..69cb98d 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -554,6 +554,16 @@ namespace SoccerLife.Adv
+             _smoothUniform = true;
+         }
+ 
++        /// <summary>上腕を元の形から上げる角度の上限（度）。これより上げると、袖の付け根が折れて黒いすき間が見える。</summary>
++        const float MaxUpperArmRaise = 50f;
++        const float ElbowShare = 0.8f;
++
++        /// <summary>上限をこえた分を、ひじから先を上げる角度にして返す。raise＝元の形から上げた角度。</summary>
++        static float SplitRaise(float raise)
++        {
++            return Mathf.Max(0f, raise - MaxUpperArmRaise) * ElbowShare;
++        }
++
+         /// <summary>腕を横より上へ上げたとき、肩ごと少し内側・上へ動かす（肩の上に段ができない）。raise＝元の形から上げた角度。</summary>
+         void LiftShoulder(Transform arm, float raise, Vector3 right, Vector3 up)
+         {
+@@ -1316,14 +1326,22 @@ namespace SoccerLife.Adv
+             Turn(_bones[1], up, spineYaw);
+             Turn(_bones[1], right, spinePitch);
+ 
++            // 上腕は袖の形が崩れない角度で止め、残りはひじから先を上げる
++            float elbowL = -SplitRaise(-armLSpread);
++            float elbowR = SplitRaise(armRSpread);
++            armLSpread = Mathf.Max(armLSpread, -MaxUpperArmRaise);
++            armRSpread = Mathf.Min(armRSpread, MaxUpperArmRaise);
++
+             LiftShoulder(_bones[3], -armLSpread, right, up);
+             LiftShoulder(_bones[5], armRSpread, right, up);
+             Turn(_bones[3], fwd, armLSpread);
+             if (Mathf.Abs(armLPitch) > 0.001f) Turn(_bones[3], right, armLPitch);
++            if (elbowL < 0f) Turn(_bones[4], fwd, elbowL);
+             Turn(_bones[4], right, forearmLPitch);
+ 
+             Turn(_bones[5], fwd, armRSpread);
+             if (Mathf.Abs(armRPitch) > 0.001f) Turn(_bones[5], right, armRPitch);
++            if (elbowR > 0f) Turn(_bones[6], fwd, elbowR);
+             Turn(_bones[6], right, forearmRPitch);
+ 
+             Turn(_bones[2], fwd, headRoll);

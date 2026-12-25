@@ -1,0 +1,211 @@
+diff --git a/Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader b/Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader
+index 12e8a81..bd47fb4 100644
+--- a/Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader
++++ b/Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader
+@@ -7,6 +7,7 @@ Shader "SoccerLife/AdvFace"
+         _MainTex ("Texture", 2D) = "white" {}
+         _Color ("Tint", Color) = (1,1,1,1)
+         _BottomFade ("Bottom Fade (UV, face board only)", Range(0, 0.2)) = 0
++        _BottomStart ("Bottom Fade Start (UV, face board only)", Range(0, 0.2)) = 0
+         _DepthPush ("View Push (m, face board only)", Float) = 0
+         // 部品の合成は SrcAlpha（5）のまま。合成した絵（色にアルファが掛かっている）を板に貼るときだけ One（1）にする
+         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend (parts = SrcAlpha, face board = One)", Float) = 5
+@@ -31,6 +32,7 @@ Shader "SoccerLife/AdvFace"
+             float4 _MainTex_ST;
+             fixed4 _Color;
+             float _BottomFade;
++            float _BottomStart;
+             float _DepthPush;
+             float _SrcBlend;
+ 
+@@ -64,7 +66,7 @@ Shader "SoccerLife/AdvFace"
+                 // 板に貼るときだけ下端を透明にする（部品の合成では 0 のまま）。
+                 if (_BottomFade > 0.0)
+                 {
+-                    fixed fade = smoothstep(0.0, _BottomFade, i.uv.y);
++                    fixed fade = smoothstep(_BottomStart, _BottomFade, i.uv.y);
+                     c.a *= fade;
+                     // One で貼るときは色にもアルファが掛かっているので、色も同じだけ薄くする
+                     if (_SrcBlend < 1.5) c.rgb *= fade;
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 1594e60..9732915 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -106,7 +106,10 @@ namespace SoccerLife.Adv
+         AdvOutfit _outfit = AdvOutfit.Uniform;
+         bool _smoothUniform;
+         const string UniformId = "uniform";
+-        const float ShoulderShift = 0.033f; // 背の高さを 1 としたときの、肩を動かす量
++        const float ShoulderLift = 0.012f;     // 腕を上げきったときに肩を持ち上げる量（背の高さを 1 としたとき）
++        const float MaxUpperArmRaise = 50f;    // 上腕を元の形から上げる角度の上限。これをこえた分は、ひじから先を上げる
++        const float ElbowShare = 0.8f;
++        const float ArmTwist = 45f;            // 腕を上げきったときに、上腕と前腕をそれぞれ回す角度（合わせて 90 度で、手のひらが前を向く）
+ 
+         sealed class OutfitShape
+         {
+@@ -317,7 +320,8 @@ namespace SoccerLife.Adv
+             {
+                 _faceMat = new Material(faceShader) { name = "adv_face_mat", renderQueue = 2010 };
+                 _faceMat.mainTexture = _composer.FaceTexture;
+-                _faceMat.SetFloat("_BottomFade", 0.06f);
++                _faceMat.SetFloat("_BottomStart", 0.045f); // 板のすそはあごより下で肩とえりにかぶるので、あごの手前から消す
++                _faceMat.SetFloat("_BottomFade", 0.075f);
+                 _faceMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One); // 合成した絵は色にアルファが掛かっている。もう一度掛けるとふちが灰色ににごる
+                 _faceMat.SetFloat("_DepthPush", 0.015f); // 体の口のくぼみの輪郭線が、口の中に線として見えるのを防ぐ
+             }
+@@ -534,14 +538,15 @@ namespace SoccerLife.Adv
+         }
+ 
+         /// <summary>
+-        /// ユニフォームの体を、腕を上げてもすそが引っ張られず、肩と袖がつながって見える版（adv_uniform.fbx。点と絵の場所は同じで、骨の重みだけが違う）に替える。
++        /// ユニフォームの体を、胴と袖が 1 枚の布でつながった版（adv_uniform.fbx と adv_body_uniform.png）に替える。
+         /// 無ければ今までの体のまま。
+         /// </summary>
+         void UseSmoothUniform()
+         {
+             if (_bodyRenderer == null || Resources.Load<GameObject>(ModelPathPrefix + UniformId) == null) return;
+             var shape = LoadOutfit(UniformId);
+-            if (shape == null) return;
++            var texture = Resources.Load<Texture2D>(OutfitTexPathPrefix + UniformId);
++            if (shape == null || texture == null || _bodyMat == null) return;
+             var bones = new Transform[shape.BoneNames.Length];
+             for (int i = 0; i < bones.Length; i++)
+             {
+@@ -551,17 +556,35 @@ namespace SoccerLife.Adv
+ 
+             _bodyRenderer.sharedMesh = shape.Mesh;
+             _bodyRenderer.bones = bones;
++            _bodyMat.mainTexture = texture;
+             _smoothUniform = true;
+         }
+ 
+-        /// <summary>腕を横より上へ上げたとき、肩ごと少し内側・上へ動かす（肩の上に段ができない）。raise＝元の形から上げた角度。</summary>
+-        void LiftShoulder(Transform arm, float raise, Vector3 right, Vector3 up)
++        /// <summary>
++        /// 片腕を動かす。上腕は上限で止め、残りはひじから先を上げる。上げるほど腕を回して、手のひらを前（親指を顔側）に向ける。
++        /// 回さずに横へ上げると、手の甲が前に出て、ひじが逆に反って見える。
++        /// raise＝元の形から上げる角度（下げるときは負）、side＝右腕 1・左腕 -1。
++        /// </summary>
++        void PoseArm(Transform upper, Transform fore, float raise, float side, float pitch, float forePitch, Vector3 fwd, Vector3 right, Vector3 up)
+         {
+-            if (!_smoothUniform || _outfit != AdvOutfit.Uniform || arm == null || _bones[1] == null || raise <= 0f) return;
+-            float a = raise * Mathf.Deg2Rad;
+-            float side = Vector3.Dot(arm.position - _bones[1].position, right) >= 0f ? 1f : -1f;
+-            float unit = ShoulderShift * _root.transform.lossyScale.y;
+-            arm.position += (-right * side * (1f - Mathf.Cos(a)) + up * Mathf.Sin(a)) * unit;
++            if (upper == null) return;
++            float elbow = Mathf.Max(0f, raise - MaxUpperArmRaise) * ElbowShare;
++            raise = Mathf.Min(raise, MaxUpperArmRaise);
++            float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(raise / MaxUpperArmRaise));
++
++            if (k > 0f)
++            {
++                if (_smoothUniform && _outfit == AdvOutfit.Uniform)
++                    upper.position += up * (ShoulderLift * k * _root.transform.lossyScale.y);
++                if (fore != null) Turn(upper, (fore.position - upper.position).normalized, -side * ArmTwist * k);
++            }
++
++            Turn(upper, fwd, side * raise);
++            if (Mathf.Abs(pitch) > 0.001f) Turn(upper, right, pitch);
++            if (fore == null) return;
++            if (k > 0f) Turn(fore, (fore.position - upper.position).normalized, -side * ArmTwist * k);
++            if (elbow > 0f) Turn(fore, fwd, side * elbow);
++            Turn(fore, right, forePitch);
+         }
+ 
+         static void SetLayerRecursive(Transform t, int layer)
+@@ -1281,6 +1304,7 @@ namespace SoccerLife.Adv
+             float forearmLPitch = -18f - 8f * w;
+             float forearmRPitch = -18f - 8f * w;
+             float extraLift = 0f;
++            float bodyLean = 0f;
+ 
+             if (hasGesture)
+             {
+@@ -1294,8 +1318,11 @@ namespace SoccerLife.Adv
+                         headYaw += 18f * Mathf.Sin(gNorm * Mathf.PI * 4f) * env;
+                         break;
+                     case "手を振る":
+-                        armRSpread = Mathf.Lerp(armRSpread, 105f + 22f * Mathf.Sin(gNorm * Mathf.PI * 6f), env);
+-                        forearmRPitch = Mathf.Lerp(forearmRPitch, -30f, env);
++                        // 上腕は上限で止まるので、ひじから先が 6〜42 度で左右に振れる。体は反対側へ少しかたむける
++                        armRSpread = Mathf.Lerp(armRSpread, 80f + 22f * Mathf.Sin(gNorm * Mathf.PI * 6f), env);
++                        forearmRPitch = Mathf.Lerp(forearmRPitch, 0f, env);
++                        bodyLean = 5f * env;
++                        headRoll -= 3.5f * env;
+                         break;
+                     case "跳ねる":
+                         extraLift += 0.09f * Mathf.Abs(Mathf.Sin(gNorm * Mathf.PI * 2f));
+@@ -1316,15 +1343,10 @@ namespace SoccerLife.Adv
+             Turn(_bones[1], up, spineYaw);
+             Turn(_bones[1], right, spinePitch);
+ 
+-            LiftShoulder(_bones[3], -armLSpread, right, up);
+-            LiftShoulder(_bones[5], armRSpread, right, up);
+-            Turn(_bones[3], fwd, armLSpread);
+-            if (Mathf.Abs(armLPitch) > 0.001f) Turn(_bones[3], right, armLPitch);
+-            Turn(_bones[4], right, forearmLPitch);
++            if (bodyLean > 0.001f) Turn(_bones[1], fwd, bodyLean);
+ 
+-            Turn(_bones[5], fwd, armRSpread);
+-            if (Mathf.Abs(armRPitch) > 0.001f) Turn(_bones[5], right, armRPitch);
+-            Turn(_bones[6], right, forearmRPitch);
++            PoseArm(_bones[3], _bones[4], -armLSpread, -1f, armLPitch, forearmLPitch, fwd, right, up);
++            PoseArm(_bones[5], _bones[6], armRSpread, 1f, armRPitch, forearmRPitch, fwd, right, up);
+ 
+             Turn(_bones[2], fwd, headRoll);
+             Turn(_bones[2], right, headPitch);
+diff --git a/Assets/SoccerLife/Scripts/Match3D/SoccerPoseMath.cs b/Assets/SoccerLife/Scripts/Match3D/SoccerPoseMath.cs
+index 1170ce6..40373a8 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/SoccerPoseMath.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/SoccerPoseMath.cs
+@@ -133,22 +133,23 @@ namespace SoccerLife.Match3D
+         /// 1つの頂点の重み（15本ぶん）を直す。すねの下を足首へ、前腕の先を手首へ分け、
+         /// 腕に付いていたシャツの脇の点を背中へ移す（腕を上げたときに脇が三角にとがるのを防ぐ）。
+         /// 位置は x＝左、z＝上（キャラの背＝1）。
++        /// fixArmpit＝false なら脇は直さない（胴と袖がつながった adv_uniform は、脇の重みを作るときに付けてある）。
+         /// </summary>
+-        public static void FixWeights(float[] w, float x, float z)
++        public static void FixWeights(float[] w, float x, float z, bool fixArmpit = true)
+         {
+             float foot = 1f - Smooth(.034f, .062f, z);
+             Move(w, 8, 11, foot);
+             Move(w, 10, 12, foot);
+-            FixArm(w, x, z, 1f, 3, 4, 13);
+-            FixArm(w, x, z, -1f, 5, 6, 14);
++            FixArm(w, x, z, 1f, 3, 4, 13, fixArmpit);
++            FixArm(w, x, z, -1f, 5, 6, 14, fixArmpit);
+         }
+ 
+-        static void FixArm(float[] w, float x, float z, float side, int upper, int fore, int hand)
++        static void FixArm(float[] w, float x, float z, float side, int upper, int fore, int hand, bool fixArmpit)
+         {
+             float l = (float)Math.Sqrt(ArmDirX * ArmDirX + ArmDirZ * ArmDirZ), dx = side * ArmDirX / l, dz = ArmDirZ / l;
+             float along = (x - side * .232f) * dx + (z - .255f) * dz;
+             Move(w, fore, hand, Smooth(-.012f, .012f, along));
+-            if (x * side <= 0f) return;
++            if (!fixArmpit || x * side <= 0f) return;
+             float outward = (x - side * .125f) * (-dz * side) + (z - .37f) * (dx * side);
+             float bad = 1f - Smooth(-.070f, -.055f, outward);
+             Move(w, upper, 1, bad);
+diff --git a/Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs b/Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs
+index 0c75bc5..5cb18d5 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs
+@@ -126,6 +126,7 @@ namespace SoccerLife.Match3D
+             Matrix4x4 meshToModel = _model.worldToLocalMatrix * meshToWorld;
+             var verts = src.vertices;
+             var weights = src.boneWeights;
++            bool fixArmpit = !src.name.StartsWith("adv_uniform");
+             var w = new float[SoccerPoseMath.BoneCount];
+             for (int v = 0; v < weights.Length; v++)
+             {
+@@ -135,7 +136,7 @@ namespace SoccerLife.Match3D
+                     & Add(w, toPose, bw.boneIndex2, bw.weight2) & Add(w, toPose, bw.boneIndex3, bw.weight3);
+                 if (!known) continue; // 知らない骨が付いた点はそのまま
+                 var p = meshToModel.MultiplyPoint3x4(verts[v]) / _scale;
+-                SoccerPoseMath.FixWeights(w, -p.x, p.y);
++                SoccerPoseMath.FixWeights(w, -p.x, p.y, fixArmpit);
+                 weights[v] = Pack(w, toMesh);
+             }
+             mesh.bindposes = newBinds;

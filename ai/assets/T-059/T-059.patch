@@ -1,0 +1,1023 @@
+diff --git a/Assets/Scripts/Core/GameRunner.cs b/Assets/Scripts/Core/GameRunner.cs
+index d5cbcb6..5f66a51 100644
+--- a/Assets/Scripts/Core/GameRunner.cs
++++ b/Assets/Scripts/Core/GameRunner.cs
+@@ -959,6 +959,7 @@ namespace SoccerClub.Core
+                 UseUiScreen();
+                 // 版 2.02 から試合前の中継オープニング（MatchScreenView.Opening.cs）。以前は match_preparation_redesign の枠。
+                 var openingFixture = PlayerFixtureToday();
++                MatchScreenView.Prepare3D(openingFixture);
+                 // フルオートではオープニングを見せない（0.45 秒で試合に入るので、帯などが一瞬だけ見えないよう t=0 のまま描く）。
+                 _matchScreenView.DrawOpening(openingFixture, club, _lineupSheet, _opponentSheet, _crowd, OpeningInfo(openingFixture, club), _fullAuto ? 0f : _openingTime, _font);
+                 DrawLineupChrome();
+@@ -2344,6 +2345,7 @@ namespace SoccerClub.Core
+         {
+             int step = LockerStep;
+             var fixture = PlayerFixtureToday();
++            MatchScreenView.Prepare3D(fixture);
+             _matchScreenView.DrawLocker(_locker, step, _lockerTime, _lockerChoice, _autoPlay, OpeningInfo(fixture, club), MouseInReference(), _font);
+             DrawAutoButton(LineupAutoRect);
+             DrawFullAutoButton(LineupAutoRect);
+@@ -2411,6 +2413,8 @@ namespace SoccerClub.Core
+             Session.ClearSeasonNotice();
+             // 版 2.03：ゴールのリプレイはフルオートでは見せない。試合の長さに効くので、日を進める頭でだけ決める。
+             MatchScreenView.ReplayEnabled = !_fullAuto;
++            // 試合を 3D で見せるか（表示の設定）。これも試合の長さに効くので、頭でだけ決める。
++            MatchScreenView.Use3D = MatchScreenView.Wants3D();
+             _payrollBeforeGrowth = ClubMath.RenewalAnnual(Session.PlayerClub);
+             _holdPayroll = true;
+             _dayElapsed = 0f;
+diff --git a/Assets/Scripts/UI/ClubDialogView.cs b/Assets/Scripts/UI/ClubDialogView.cs
+index d409088..af79596 100644
+--- a/Assets/Scripts/UI/ClubDialogView.cs
++++ b/Assets/Scripts/UI/ClubDialogView.cs
+@@ -473,6 +473,23 @@ namespace SoccerClub.UI
+                 if (DrawSettingButton(r, AngleLabels[i], active, camEnabled))
+                     Main3DHook.SetMainAngle?.Invoke(AnglePresets[i]);
+             }
++            y += btnH + 14f;
++
++            // 4. 試合画面：2D ／ 3D（次の試合から）
++            bool hasMatch3d = Main3DHook.MatchScene != null;
++            bool match3d = MatchScreenView.Wants3D();
++            GUI.Label(new Rect(area.x, y, area.width, 28f), "試合画面（次の試合から）", _small);
++            y += 30f;
++            if (DrawSettingButton(new Rect(area.x, y, w2, btnH), "2D", !match3d, true))
++                SetMatchView3D(false);
++            if (DrawSettingButton(new Rect(area.x + w2 + 12f, y, w2, btnH), "3D", match3d, hasMatch3d))
++                SetMatchView3D(true);
++        }
++
++        static void SetMatchView3D(bool on)
++        {
++            PlayerPrefs.SetInt(MatchScreenView.View3DPrefKey, on ? 1 : 0);
++            PlayerPrefs.Save();
+         }
+ 
+         bool DrawSettingButton(Rect rect, string label, bool selected, bool enabled)
+diff --git a/Assets/Scripts/UI/IMatchScene3D.cs b/Assets/Scripts/UI/IMatchScene3D.cs
+new file mode 100644
+index 0000000..7923ffa
+--- /dev/null
++++ b/Assets/Scripts/UI/IMatchScene3D.cs
+@@ -0,0 +1,29 @@
++using System.Collections.Generic;
++using SoccerClub.Data;
++using SoccerClub.Match;
++using UnityEngine;
++
++namespace SoccerClub.UI
++{
++    /// <summary>
++    /// 試合画面の 3D の場面。3D 側（SoccerLife.Match3D.MatchScene3D）が起動時に Main3DHook.MatchScene へ登録する。
++    /// 時間割は試合画面（MatchScreenView.Scene3D.cs）が決め、3D 側は「どの場面の何秒目か」を絵にするだけ。
++    /// </summary>
++    public interface IMatchScene3D
++    {
++        /// <summary>回ごとの場面の id。出さない回は空文字。同じ試合ならいつも同じ。</summary>
++        string[] Plan(IList<DuelEvent> events);
++
++        /// <summary>場面の長さ（秒）。</summary>
++        float SceneSeconds(string id);
++
++        /// <summary>場面の中で結果が出る時刻（秒）。ゴールに入る・手に当たる・奪う など。</summary>
++        float EventSeconds(string id);
++
++        /// <summary>試合の前に、ピッチと選手を少しずつ用意する（1回に1つ）。まだ残っていれば true。</summary>
++        bool Prepare(Club home, Club away);
++
++        /// <summary>round の回の場面 id の、seconds 秒目を描いた絵。用意できなければ null。</summary>
++        Texture Render(MatchResult result, int round, string id, float seconds);
++    }
++}
+diff --git a/Assets/Scripts/UI/Main3DHook.cs b/Assets/Scripts/UI/Main3DHook.cs
+index 71bb6c5..76e4390 100644
+--- a/Assets/Scripts/UI/Main3DHook.cs
++++ b/Assets/Scripts/UI/Main3DHook.cs
+@@ -109,6 +109,9 @@ namespace SoccerClub.UI
+         /// <summary>開発ビルド専用：試合（3D）のピッチの確認画面を画面いっぱいに描く。</summary>
+         public static System.Action DrawMatchPitch;
+ 
++        /// <summary>本番の試合画面の 3D の場面（通常のビルドでも登録する）。未登録なら null で、試合は 2D のまま。</summary>
++        public static IMatchScene3D MatchScene;
++
+         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
+         public static bool BlocksWorldTap;
+ 
+diff --git a/Assets/Scripts/UI/MatchScreenView.Board.cs b/Assets/Scripts/UI/MatchScreenView.Board.cs
+index cba11fb..cf3a727 100644
+--- a/Assets/Scripts/UI/MatchScreenView.Board.cs
++++ b/Assets/Scripts/UI/MatchScreenView.Board.cs
+@@ -118,6 +118,7 @@ namespace SoccerClub.UI
+         static float RoundWeight(List<DuelEvent> events, int round)
+         {
+             if (events == null || round < 0 || round >= events.Count) return 1f + TransitionHold;
++            if (Use3D) return RoundWeight3D(events, round);
+             float weight = PlayWeight(events[round]) + TransitionHold;
+             if (HasBoard(events.Count, round)) weight += BcBoardWeight;
+             return weight;
+@@ -128,7 +129,7 @@ namespace SoccerClub.UI
+         void DrawBroadcastBoard(Fixture fixture, MatchResult result, List<DuelEvent> events, int round, float units)
+         {
+             if (result == null || events == null || !HasBoard(events.Count, round)) return;
+-            float t = units - PlayWeight(events[round]);
++            float t = units - (Use3D ? PlayWeight3D(events, round) : PlayWeight(events[round]));
+             if (t < 0f) return;
+             EnsureBoard();
+             bool full = round == events.Count - 1;
+diff --git a/Assets/Scripts/UI/MatchScreenView.Broadcast.cs b/Assets/Scripts/UI/MatchScreenView.Broadcast.cs
+index 0baf2fe..3f23432 100644
+--- a/Assets/Scripts/UI/MatchScreenView.Broadcast.cs
++++ b/Assets/Scripts/UI/MatchScreenView.Broadcast.cs
+@@ -368,13 +368,16 @@ namespace SoccerClub.UI
+         void DrawBroadcastSubstitutions(Fixture fixture, MatchResult result, int round, float units)
+         {
+             if (result == null || result.Substitutions == null || round <= 0) return;
++            // 3D では出さない回があるので、前に見せた回からあとの交代をまとめて出す。
++            int from = Use3D ? PreviousScene3D(result.Events, round) : round - 1;
++            if (from < 0) from = 0;
+             if (units < SubStart || units > SubStart + SubLength) return;
+             EnsureBroadcast();
+             var subs = new List<Substitution>();
+             for (int i = 0; i < result.Substitutions.Count; i++)
+             {
+                 var sub = result.Substitutions[i];
+-                if (sub != null && sub.Round == round - 1) subs.Add(sub);
++                if (sub != null && sub.Round >= from && sub.Round < round) subs.Add(sub);
+             }
+ 
+             if (subs.Count == 0) return;
+@@ -430,13 +433,16 @@ namespace SoccerClub.UI
+             bool closing;
+             Club club;
+             float holdStart = weight - TransitionHold;
+-            if (round < events.Count - 1 && units > holdStart - TransitionUnits)
++            // 3D では出さない回があるので、次に見せる回のクラブを出す。
++            int next = Use3D ? CurtainTo3D(events, round) : round < events.Count - 1 ? round + 1 : -1;
++            bool opens = Use3D ? CurtainFrom3D(events, round) : round > 0;
++            if (next >= 0 && units > holdStart - TransitionUnits)
+             {
+                 cover = Mathf.Clamp01((units - (holdStart - TransitionUnits)) / TransitionUnits);
+                 closing = true;
+-                club = events[round + 1].AttackClub;
++                club = events[next].AttackClub;
+             }
+-            else if (round > 0 && units < TransitionUnits)
++            else if (opens && units < TransitionUnits)
+             {
+                 cover = 1f - Mathf.Clamp01(units / TransitionUnits);
+                 closing = false;
+diff --git a/Assets/Scripts/UI/MatchScreenView.Scene3D.cs b/Assets/Scripts/UI/MatchScreenView.Scene3D.cs
+new file mode 100644
+index 0000000..29a84e1
+--- /dev/null
++++ b/Assets/Scripts/UI/MatchScreenView.Scene3D.cs
+@@ -0,0 +1,236 @@
++using System.Collections.Generic;
++using SoccerClub.Competition;
++using SoccerClub.Core;
++using SoccerClub.Data;
++using SoccerClub.Match;
++using UnityEngine;
++
++namespace SoccerClub.UI
++{
++    /// <summary>
++    /// 試合を 3D の場面で見せる部分。試合の計算・スコア・テロップ・ボードは 2D のときと同じ物を使い、
++    /// ピッチと選手とボールの絵だけを 3D に替える。
++    /// ・シュートまで行った回は必ず見せる。途中で奪われた回は 6 割を出さない（5 回なら 3 回。回の長さが 0 になる）。
++    /// ・時間の単位は 2D と同じ「回の進み」。3D では 1 ＝ Unit3DSeconds 秒で、曜日によらない。
++    /// ・テロップの時間割は 2D の「決着 ＝ ShotEnd」に合わせてあるので、場面の中の決着の時刻が ShotEnd に来るようにずらして渡す。
++    /// </summary>
++    public sealed partial class MatchScreenView
++    {
++        public const string View3DPrefKey = "match_view_3d";
++
++        /// <summary>この試合を 3D で見せるか。試合の長さに効くので、日を進める頭でだけ決める。</summary>
++        public static bool Use3D;
++
++        const float Unit3DSeconds = 3f;
++        const float Shortest3D = 0.8f;         // 場面のいちばん短い長さ（約 2.4 秒）
++        const float Goal3DTail = 1.6f;         // ゴールが決まってから、回の動きが終わるまで
++        const float Goal3DTelopDelay = 0.17f;  // ネットが揺れるのを見せてから GOAL!! を出す（約 0.5 秒）
++        const float Replay3DBefore = 1.1f;     // リプレイで見せる範囲（秒。決着の前とあと）
++        const float Replay3DAfter = 0.45f;
++
++        static List<DuelEvent> s_planFor;
++        static string[] s_plan;
++
++        /// <summary>設定（初めは 3D）と、3D の用意があるか。</summary>
++        public static bool Wants3D()
++        {
++            return Main3DHook.MatchScene != null && PlayerPrefs.GetInt(View3DPrefKey, 1) != 0;
++        }
++
++        /// <summary>試合前の画面から毎コマ呼び、ピッチと選手を少しずつ用意する。</summary>
++        public static void Prepare3D(Fixture fixture)
++        {
++            if (fixture == null || fixture.Home == null || fixture.Away == null || !Wants3D()) return;
++            if (Event.current == null || Event.current.type != EventType.Repaint) return;
++            Main3DHook.MatchScene.Prepare(fixture.Home, fixture.Away);
++        }
++
++        // ---- 時間割 ----
++
++        static string SceneId3D(List<DuelEvent> events, int round)
++        {
++            if (s_plan == null || s_planFor != events || s_plan.Length != events.Count)
++            {
++                s_plan = Main3DHook.MatchScene != null ? Main3DHook.MatchScene.Plan(events) : new string[events.Count];
++                s_planFor = events;
++            }
++
++            return s_plan[round] ?? "";
++        }
++
++        static float EventUnits3D(string id)
++        {
++            return Main3DHook.MatchScene.EventSeconds(id) / Unit3DSeconds;
++        }
++
++        /// <summary>場面が動いている長さ（リプレイを除く）。</summary>
++        static float SceneWeight3D(List<DuelEvent> events, int round)
++        {
++            string id = SceneId3D(events, round);
++            if (id.Length == 0) return 0f;
++            if (events[round].Goal) return EventUnits3D(id) + Goal3DTail;
++            float weight = Main3DHook.MatchScene.SceneSeconds(id) / Unit3DSeconds;
++            // 奪われる場面はとても短いので、テロップを読めるだけの長さは取る。
++            return Mathf.Max(weight, Shortest3D);
++        }
++
++        static float PlayWeight3D(List<DuelEvent> events, int round)
++        {
++            float weight = SceneWeight3D(events, round);
++            return weight > 0f ? weight + ReplayWeightOf(events[round]) : 0f;
++        }
++
++        static float RoundWeight3D(List<DuelEvent> events, int round)
++        {
++            float weight = PlayWeight3D(events, round);
++            bool board = HasBoard(events.Count, round);
++            if (weight <= 0f && !board) return 0f;
++            if (board) weight += BcBoardWeight;
++            // 次が「ボードだけの回」のときは、幕を挟まずにそのままボードを出す。
++            if (CurtainTo3D(events, round) >= 0 || round == events.Count - 1) weight += TransitionHold;
++            return weight;
++        }
++
++        /// <summary>この回の終わりの幕に出す回（次に場面を見せる回）。幕を出さないなら -1。</summary>
++        static int CurtainTo3D(List<DuelEvent> events, int round)
++        {
++            for (int i = round + 1; i < events.Count; i++)
++            {
++                if (SceneId3D(events, i).Length > 0) return i;
++                if (HasBoard(events.Count, i)) return -1;
++            }
++
++            return -1;
++        }
++
++        /// <summary>この回が幕から始まるか（前に何かを見せていて、この回に場面がある）。</summary>
++        static bool CurtainFrom3D(List<DuelEvent> events, int round)
++        {
++            if (SceneId3D(events, round).Length == 0) return false;
++            for (int i = round - 1; i >= 0; i--)
++                if (SceneId3D(events, i).Length > 0 || HasBoard(events.Count, i)) return true;
++            return false;
++        }
++
++        /// <summary>前に場面を見せた回。無ければ -1。</summary>
++        static int PreviousScene3D(List<DuelEvent> events, int round)
++        {
++            for (int i = round - 1; i >= 0; i--)
++                if (SceneId3D(events, i).Length > 0) return i;
++            return -1;
++        }
++
++        static int NextScene3D(List<DuelEvent> events, int round)
++        {
++            for (int i = round + 1; i < events.Count; i++)
++                if (SceneId3D(events, i).Length > 0) return i;
++            return -1;
++        }
++
++        static float Scene3DDuration(MatchResult result)
++        {
++            float weight = PenaltyWeight(result);
++            for (int i = 0; i < result.Events.Count; i++) weight += RoundWeight3D(result.Events, i);
++            return Unit3DSeconds * weight;
++        }
++
++        // ---- 表示 ----
++
++        void DrawScene3D(Fixture fixture, MatchResult result, List<DuelEvent> events, int round, float units, float progress)
++        {
++            var scene = Main3DHook.MatchScene;
++            string id = SceneId3D(events, round);
++            bool boardOnly = id.Length == 0;
++            var duel = events[round];
++            bool attackLeft = duel.AttackClub == fixture.Home;
++
++            // どの回の場面の、何秒目を映すか
++            int shown = round;
++            float seconds;
++            float eventUnits = 0f;
++            float replayLocal = 0f;
++            _bcReplay = false;
++            if (boardOnly)
++            {
++                shown = PreviousScene3D(events, round);
++                seconds = 999f;
++                if (shown < 0)
++                {
++                    shown = NextScene3D(events, round);
++                    seconds = 0f;
++                }
++            }
++            else
++            {
++                eventUnits = EventUnits3D(id);
++                float play = SceneWeight3D(events, round);
++                float length = scene.SceneSeconds(id);
++                float at = scene.EventSeconds(id);
++                float t = units * Unit3DSeconds;
++                float replay = ReplayWeightOf(duel);
++                if (duel.Goal)
++                    // 決まったあとは、テロップが終わるまでもつように喜びの場面を少しゆっくり見せる。
++                    seconds = t <= at ? t : at + (t - at) * (length - at) / Mathf.Max(0.01f, play * Unit3DSeconds - at);
++                else
++                    seconds = t * length / Mathf.Max(0.01f, play * Unit3DSeconds);
++                if (replay > 0f && units >= play && units <= play + replay)
++                {
++                    _bcReplay = true;
++                    replayLocal = (units - play) / replay;
++                    seconds = Mathf.Lerp(at - Replay3DBefore, at + Replay3DAfter, Mathf.Clamp01(replayLocal / 0.9f));
++                }
++
++                // 短い場面をのばしたときは、決着の時刻も同じだけのびる
++                if (!duel.Goal) eventUnits *= play * Unit3DSeconds / Mathf.Max(0.01f, length);
++            }
++
++            Texture picture = shown >= 0 ? scene.Render(result, shown, SceneId3D(events, shown), seconds) : null;
++            float x = GameRunner.HorizontalEdgeInset;
++            float y = GameRunner.VerticalEdgeInset;
++            var canvas = new Rect(-x, -y, GameRunner.ReferenceWidth + x * 2f, GameRunner.ReferenceHeight + y * 2f);
++            GUI.color = Color.white;
++            if (picture != null) GUI.DrawTexture(canvas, picture, ScaleMode.ScaleAndCrop, false);
++            else DrawField(attackLeft);
++
++            // 2D の時間割に直した進み（決着 ＝ ShotEnd）。場面の無い回では使わない。
++            float telop = units - eventUnits + ShotEnd;
++            int homeGoals = GoalsBefore(result, round);
++            int awayGoals = GoalsBefore(result, round, false);
++            bool scored = !boardOnly && duel.Goal && progress > 0f && telop >= ShotEnd;
++            if (scored)
++            {
++                if (attackLeft) homeGoals++;
++                else awayGoals++;
++            }
++
++            if (progress >= 1f && result.DecidedByPenalty)
++            {
++                homeGoals = result.HomeGoals;
++                awayGoals = result.AwayGoals;
++            }
++
++            float pop = scored ? Mathf.Clamp01((telop - ShotEnd) / ScorePopLength) : 1f;
++            bool popping = scored && pop < 1f;
++            if (!_bcReplay)
++            {
++                DrawHeader(fixture, homeGoals, awayGoals, popping && attackLeft, popping && !attackLeft, pop);
++                DrawBroadcastClock(fixture, events, round);
++                DrawBroadcastTicker(events, round, units);
++                if (!boardOnly)
++                {
++                    DrawBroadcastDuel(result, duel, round, telop);
++                    DrawBroadcastSubstitutions(fixture, result, round, units);
++                    DrawBroadcastGoal(fixture, result, round, duel, telop - Goal3DTelopDelay);
++                    DrawBroadcastStop(duel, telop);
++                }
++            }
++            else
++            {
++                DrawReplayFrame(replayLocal);
++            }
++
++            DrawBroadcastBoard(fixture, result, events, round, units);
++            DrawBroadcastTransition(events, round, units, progress);
++        }
++    }
++}
+diff --git a/Assets/Scripts/UI/MatchScreenView.Ticker.cs b/Assets/Scripts/UI/MatchScreenView.Ticker.cs
+index 34c8525..cdec53e 100644
+--- a/Assets/Scripts/UI/MatchScreenView.Ticker.cs
++++ b/Assets/Scripts/UI/MatchScreenView.Ticker.cs
+@@ -72,7 +72,7 @@ namespace SoccerClub.UI
+             if (_tickerFixtures.Count == 0 || ownEvents == null || ownEvents.Count == 0) return;
+             EnsureBroadcast();
+             EnsureTicker();
+-            bool finished = round >= ownEvents.Count - 1 && units >= PlayWeight(ownEvents[ownEvents.Count - 1]);
++            bool finished = round >= ownEvents.Count - 1 && units >= (Use3D ? PlayWeight3D(ownEvents, round) : PlayWeight(ownEvents[ownEvents.Count - 1]));
+             float share = finished ? 1f : (round + (units >= ShotEnd ? 1f : 0f)) / ownEvents.Count;
+ 
+             _tickerBuilder.Length = 0;
+diff --git a/Assets/Scripts/UI/MatchScreenView.cs b/Assets/Scripts/UI/MatchScreenView.cs
+index e7b70fd..aa349d6 100644
+--- a/Assets/Scripts/UI/MatchScreenView.cs
++++ b/Assets/Scripts/UI/MatchScreenView.cs
+@@ -145,6 +145,8 @@ namespace SoccerClub.UI
+         {
+             var events = fixture != null && fixture.Result != null ? fixture.Result.Events : null;
+             if (events == null || events.Count == 0) return daySeconds * MatchLengthScale;
++            // 3D の場面は動きの速さが決まっているので、曜日で速さを変えない。
++            if (Use3D) return Scene3DDuration(fixture.Result);
+             float weight = 0f;
+             for (int i = 0; i < events.Count; i++)
+                 weight += RoundWeight(events, i);
+@@ -205,6 +207,13 @@ namespace SoccerClub.UI
+             var duel = events[round];
+             bool attackLeft = duel.AttackClub == fixture.Home;
+             float units = local * RoundWeight(events, round);
++            if (Use3D)
++            {
++                DrawScene3D(fixture, result, events, round, units, progress);
++                GUI.color = Color.white;
++                return;
++            }
++
+             // 版 2.03：ゴールの回の得点者テロップのあとはリプレイ。選手とボールはシュートの直前からゆっくりもう一度動かす。
+             float playUnits;
+             float replayLocal;
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 2b10187..17bfd5d 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -629,7 +629,8 @@ namespace SoccerLife.Adv
+         }
+ 
+         /// <summary>ユニフォームのキー色を遊んでいるクラブのカラー（emblemIndex: 1〜20）に塗り替える。</summary>
+-        public void ApplyClubColor(int emblemIndex)
++        /// <param name="swap">シャツとパンツの色を入れ替える（試合で相手と色が近いときの 2 着目）。</param>
++        public void ApplyClubColor(int emblemIndex, bool swap = false)
+         {
+             if (_bodyMat == null) return;
+             var clubs = WorldFactory.Clubs;
+@@ -637,9 +638,11 @@ namespace SoccerLife.Adv
+             int idx = Mathf.Clamp(emblemIndex - 1, 0, clubs.Length - 1);
+             var club = clubs[idx];
+             _bodyMat.SetFloat("_KeyColorOn", 1f);
+-            _bodyMat.SetColor("_ShirtColor", RgbToColor(club.Color1st));
+-            _bodyMat.SetColor("_ShortsColor", RgbToColor(club.Color2nd));
+-            _bodyMat.SetColor("_SocksColor", RgbToColor(club.Color2nd));
++            Color shirt = RgbToColor(swap ? club.Color2nd : club.Color1st);
++            Color shorts = RgbToColor(swap ? club.Color1st : club.Color2nd);
++            _bodyMat.SetColor("_ShirtColor", shirt);
++            _bodyMat.SetColor("_ShortsColor", shorts);
++            _bodyMat.SetColor("_SocksColor", shorts);
+             _bodyMat.SetColor("_CleatColor", CleatColor);
+         }
+ 
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvLook.cs b/Assets/SoccerLife/Scripts/Adv/AdvLook.cs
+new file mode 100644
+index 0000000..cf4cff0
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Adv/AdvLook.cs
+@@ -0,0 +1,52 @@
++using UnityEngine;
++
++namespace SoccerLife.Adv
++{
++    /// <summary>名前から決める選手の見た目（髪型・髪の色）。装飾は AdvAccessory.PickFor。同じ名前はいつも同じで、セーブには持たない。</summary>
++    public static class AdvLook
++    {
++        // 100 人のうち何人か。HairPresetColors と同じ並び（茶・黒・金・赤茶・灰）
++        static readonly int[] HairColorWeights = { 32, 34, 14, 14, 6 };
++
++        static uint Hash(string key)
++        {
++            uint hash = 2166136261u;
++            unchecked
++            {
++                for (int i = 0; i < key.Length; i++) hash = (hash ^ key[i]) * 16777619u;
++            }
++            return hash;
++        }
++
++        /// <summary>劇（TheaterDirector.PickHairStyle）と同じ決め方。</summary>
++        public static string HairStyleFor(string displayName, bool male)
++        {
++            var pool = male ? AdvCharacter.MaleHairStyles : AdvCharacter.FemaleHairStyles;
++            return pool[(int)(Hash(displayName ?? "") % (uint)pool.Length)];
++        }
++
++        /// <summary>髪の色の番号（AdvCharacter.HairPresetColors）。</summary>
++        public static int HairColorIndexFor(string displayName)
++        {
++            uint hash = Hash("髪" + (displayName ?? ""));
++            unchecked
++            {
++                hash ^= hash >> 16;
++                hash *= 0x85ebca6bu;
++                hash ^= hash >> 13;
++            }
++            int roll = (int)(hash % 100u);
++            for (int i = 0; i < HairColorWeights.Length; i++)
++            {
++                roll -= HairColorWeights[i];
++                if (roll < 0) return i;
++            }
++            return 0;
++        }
++
++        public static Color HairColorFor(string displayName)
++        {
++            return AdvCharacter.HairPresetColors[HairColorIndexFor(displayName)];
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+index 6f6aa15..9bdb26b 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+@@ -1,3 +1,4 @@
++using SoccerClub.World;
+ using UnityEngine;
+ 
+ namespace SoccerLife.Match3D
+@@ -5,6 +6,14 @@ namespace SoccerLife.Match3D
+     /// <summary>MatchPitchStage のうち、本番の試合画面から使う部分。時刻は試合画面が決める。</summary>
+     public sealed partial class MatchPitchStage
+     {
++        /// <summary>場面の 1 人の見た目。髪型は SoccerMotionData.HairIds、髪の色は HairPresetColors の番号。</summary>
++        public struct ActorLook
++        {
++            public int Hair;
++            public int HairColor;
++            public string Accessory;
++        }
++
+         bool _mirror;            // 左へ攻める（アウェイの攻撃）
+         bool _homeAttacks = true;
+         float _matchTime = -1f;  // 0 以上なら、この時刻の絵を出す
+@@ -25,19 +34,45 @@ namespace SoccerLife.Match3D
+             return i < 0 ? 0f : _motion.Scenes[i].Duration;
+         }
+ 
++        /// <summary>場面に出る人（ユニフォームの別・髪型・髪の色）。無ければ null。</summary>
++        public SceneActorInfo[] SceneActors(string id)
++        {
++            int i = FindScene(id);
++            return i < 0 ? null : _motion.Scenes[i].Actors;
++        }
++
++        /// <summary>髪型ごとに、同時に出せる人数（全部の場面の中でいちばん多い数）。</summary>
++        public int HairCapacity(int hair)
++        {
++            if (!LoadMotion()) return 0;
++            int most = 0;
++            foreach (var s in _motion.Scenes)
++            {
++                int n = 0;
++                foreach (var a in s.Actors) if (a.Hair == hair) n++;
++                most = Mathf.Max(most, n);
++            }
++            return most;
++        }
++
++        /// <summary>両クラブの 1 色目が近く、アウェイの 2 色目のほうが見分けやすいか。</summary>
++        static bool NeedsAwaySwap(int home, int away)
++        {
++            var clubs = WorldFactory.Clubs;
++            if (clubs == null || clubs.Length == 0) return false;
++            Color first = ClubColor(home);
++            Color second = Hex(clubs[Mathf.Clamp(away - 1, 0, clubs.Length - 1)].Color2nd);
++            float gap = ColorGap(first, ClubColor(away));
++            return gap < 0.10f && ColorGap(first, second) > gap * 2f;
++        }
++
+         /// <summary>試合の前に、場面に出る選手を先に作っておく（1回に1人）。まだ残っていれば true。</summary>
+         public bool PrepareNextActor()
+         {
+             if (!LoadMotion()) return false;
+             for (int hair = 0; hair < SoccerMotionData.HairIds.Length; hair++)
+             {
+-                int need = 0;
+-                foreach (var s in _motion.Scenes)
+-                {
+-                    int n = 0;
+-                    foreach (var a in s.Actors) if (a.Hair == hair) n++;
+-                    need = Mathf.Max(need, n);
+-                }
++                int need = HairCapacity(hair);
+                 int have = 0;
+                 foreach (var p in _pool) if (p.Hair == hair) have++;
+                 if (have >= need) continue;
+@@ -53,7 +88,8 @@ namespace SoccerLife.Match3D
+         /// 試合の場面を出す。homeAttacks＝ホームの攻撃（右へ攻める）。アウェイの攻撃は左右を入れ替えて左へ攻める。
+         /// このあと SeekMatchScene で時刻を渡し、TickAndRender で描く。
+         /// </summary>
+-        public bool ShowMatchScene(string id, bool homeAttacks)
++        /// <param name="looks">1 人ずつの見た目（場面の並び順）。null なら場面の見本のまま。</param>
++        public bool ShowMatchScene(string id, bool homeAttacks, ActorLook[] looks = null)
+         {
+             int index = FindScene(id);
+             if (index < 0)
+@@ -69,8 +105,13 @@ namespace SoccerLife.Match3D
+             int attack = homeAttacks ? _homeEmblem : _awayEmblem;
+             int defense = homeAttacks ? _awayEmblem : _homeEmblem;
+             int keeper = FindKeeperClub();
+-            foreach (var a in _scene.Actors)
+-                _acting.Add(Acquire(a.Hair, a.HairColor, a.Kit == 0 ? attack : a.Kit == 1 ? defense : keeper));
++            for (int i = 0; i < _scene.Actors.Length; i++)
++            {
++                var a = _scene.Actors[i];
++                int emblem = a.Kit == 0 ? attack : a.Kit == 1 ? defense : keeper;
++                if (looks != null && i < looks.Length) _acting.Add(Acquire(looks[i].Hair, looks[i].HairColor, emblem, looks[i].Accessory ?? ""));
++                else _acting.Add(Acquire(a.Hair, a.HairColor, emblem));
++            }
+             PlaceCast();
+             ApplyMotion();
+             return true;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+index 478ba20..7bdd660 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+@@ -122,7 +122,7 @@ namespace SoccerLife.Match3D
+             return a;
+         }
+ 
+-        MotionActor Acquire(int hair, int hairColor, int emblem)
++        MotionActor Acquire(int hair, int hairColor, int emblem, string accessory = null)
+         {
+             MotionActor a = null;
+             foreach (var p in _pool)
+@@ -131,9 +131,9 @@ namespace SoccerLife.Match3D
+             a.Used = true;
+             a.Face = -1;
+             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
+-            a.Character.ApplyClubColor(emblem);
+-            // 本物の選手を割り当てるまでは、出る順番を名前の代わりにして装飾を決める
+-            a.Character.SetAccessory(AdvAccessory.PickFor("見本" + _acting.Count, SoccerMotionData.HairIds[hair].StartsWith("m")));
++            a.Character.ApplyClubColor(emblem, emblem == _awayEmblem && _awaySwap);
++            // 確認画面では、出る順番を名前の代わりにして装飾を決める
++            a.Character.SetAccessory(accessory ?? AdvAccessory.PickFor("見本" + _acting.Count, SoccerMotionData.HairIds[hair].StartsWith("m")));
+             a.Character.SetVisible(true);
+             if (a.Shadow != null) a.Shadow.gameObject.SetActive(true);
+             return a;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs
+index d4f8531..a11fa97 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs
+@@ -62,6 +62,8 @@ namespace SoccerLife.Match3D
+         readonly List<Transform> _castShadows = new List<Transform>();
+         readonly int _homeEmblem;
+         readonly int _awayEmblem;
++        readonly bool _awaySwap;      // 両クラブの色が近いので、アウェイはシャツとパンツの色を入れ替える
++        readonly bool _samplePlayers;
+ 
+         GameObject _root;
+         Camera _cam;
+@@ -84,11 +86,15 @@ namespace SoccerLife.Match3D
+         bool AttackLeft => _view == View.AttackLeft;
+ 
+         /// <summary>awayEmblem が 0 のときは、確認用に色が離れたクラブを選ぶ。</summary>
+-        public MatchPitchStage(int homeEmblem, int awayEmblem = 0)
++        /// <param name="samplePlayers">確認画面で立たせる見本の選手 6 人を作るか。本番の試合では作らない。</param>
++        public MatchPitchStage(int homeEmblem, int awayEmblem = 0, bool samplePlayers = true)
+         {
+             _homeEmblem = homeEmblem;
+             _awayEmblem = awayEmblem > 0 ? awayEmblem : FindContrastingClub(homeEmblem);
+ 
++            _awaySwap = NeedsAwaySwap(_homeEmblem, _awayEmblem);
++            _samplePlayers = samplePlayers;
++
+             _root = new GameObject("MatchPitchStageRoot");
+             UnityEngine.Object.DontDestroyOnLoad(_root);
+             // メイン画面の 3D（原点付近）と劇（x=1000）から離して置く
+@@ -264,11 +270,23 @@ namespace SoccerLife.Match3D
+                 _owned.Add(shadow);
+             }
+ 
++            if (!_samplePlayers)
++            {
++                // 影の形と材質の見本（NewBlobShadow が写す）だけ作っておく
++                if (shadow == null) return;
++                var template = NewMeshObject("cast_shadow", quad, shadow, false);
++                template.localScale = new Vector3(0.72f, 1f, 0.52f);
++                template.gameObject.SetActive(false);
++                _castShadows.Add(template);
++                return;
++            }
++
+             for (int i = 0; i < CastSpots.GetLength(0); i++)
+             {
+                 var ch = new AdvCharacter(Layer, _root.transform, CastHair[i]);
+                 ch.SetHairColor(AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length]);
+-                ch.ApplyClubColor(CastSpots[i, 4] < 0.5f ? _homeEmblem : _awayEmblem);
++                bool home = CastSpots[i, 4] < 0.5f;
++                ch.ApplyClubColor(home ? _homeEmblem : _awayEmblem, !home && _awaySwap);
+                 _cast.Add(ch);
+                 if (shadow == null) continue;
+                 var s = NewMeshObject("cast_shadow", quad, shadow, false);
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs b/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
+new file mode 100644
+index 0000000..0ee7343
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
+@@ -0,0 +1,126 @@
++using System.Collections.Generic;
++using SoccerClub.Core;
++using SoccerClub.Data;
++using SoccerClub.Match;
++using SoccerClub.UI;
++using SoccerLife.Adv;
++using UnityEngine;
++
++namespace SoccerLife.Match3D
++{
++    /// <summary>
++    /// 本番の試合画面（MatchScreenView.Scene3D.cs）に 3D の絵を渡す。通常のビルドでも動く。
++    /// 試合の前の画面で少しずつ用意し、3 秒使われなかったら片づける。
++    /// </summary>
++    public sealed class MatchScene3D : MonoBehaviour, IMatchScene3D
++    {
++        const float IdleCloseSeconds = 3f;
++
++        MatchPitchStage _stage;
++        int _homeEmblem;
++        int _awayEmblem;
++        MatchResult _result;
++        int _round = -1;
++        float _lastUse;
++        int _renderedFrame = -1;
++
++        // 長さは soccer_motion.bytes と同じ。舞台を作る前（試合の長さの計算）に要るので、ここにも持つ。
++        static readonly Dictionary<string, Vector2> Times = new Dictionary<string, Vector2>
++        {
++            // 場面の長さ、決着の時刻（秒）
++            { "goal", new Vector2(7.17f, 3.21f) },
++            { "header", new Vector2(5.57f, 2.33f) },
++            { "save", new Vector2(4.80f, 3.25f) },
++            { "post", new Vector2(4.80f, 3.25f) },
++            { "miss", new Vector2(4.80f, 3.25f) },
++            { "tackle_s", new Vector2(2.17f, 0.77f) },
++            { "cut_s", new Vector2(2.07f, 0.92f) },
++        };
++
++        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
++        static void Boot()
++        {
++            if (Application.isBatchMode) return;
++            var go = new GameObject("MatchScene3D");
++            DontDestroyOnLoad(go);
++            Main3DHook.MatchScene = go.AddComponent<MatchScene3D>();
++        }
++
++        void OnDestroy()
++        {
++            Close();
++            if (ReferenceEquals(Main3DHook.MatchScene, this)) Main3DHook.MatchScene = null;
++        }
++
++        void Update()
++        {
++            if (_stage != null && Time.unscaledTime - _lastUse > IdleCloseSeconds) Close();
++        }
++
++        void Close()
++        {
++            if (_stage != null) _stage.Dispose();
++            _stage = null;
++            _result = null;
++            _round = -1;
++        }
++
++        public string[] Plan(IList<DuelEvent> events) { return MatchScenePlan.Build(events); }
++
++        public float SceneSeconds(string id)
++        {
++            Vector2 t;
++            return Times.TryGetValue(id, out t) ? t.x : 0f;
++        }
++
++        public float EventSeconds(string id)
++        {
++            Vector2 t;
++            return Times.TryGetValue(id, out t) ? t.y : 0f;
++        }
++
++        bool Open(Club home, Club away)
++        {
++            _lastUse = Time.unscaledTime;
++            if (_stage != null && _stage.IsOpen && _homeEmblem == home.EmblemIndex && _awayEmblem == away.EmblemIndex) return false;
++            Close();
++            _homeEmblem = home.EmblemIndex;
++            _awayEmblem = away.EmblemIndex;
++            _stage = new MatchPitchStage(_homeEmblem, _awayEmblem, false);
++            return true;
++        }
++
++        public bool Prepare(Club home, Club away)
++        {
++            // デバッグのピッチの確認画面と同時には開かない
++            if (Main3DHook.IsMatchPitchOpen != null && Main3DHook.IsMatchPitchOpen()) return false;
++            if (Open(home, away)) return true;
++            return _stage.PrepareNextActor();
++        }
++
++        public Texture Render(MatchResult result, int round, string id, float seconds)
++        {
++            if (result == null || result.Home == null || result.Away == null) return null;
++            Open(result.Home, result.Away);
++            if (!ReferenceEquals(_result, result) || _round != round)
++            {
++                var duel = result.Events[round];
++                bool homeAttacks = duel.AttackClub == result.Home;
++                if (!_stage.ShowMatchScene(id, homeAttacks, MatchSceneCast.Build(_stage, id, result, duel, homeAttacks))) return null;
++                _result = result;
++                _round = round;
++                _renderedFrame = -1;
++            }
++
++            _stage.SeekMatchScene(seconds);
++            // OnGUI は 1 コマに何度も呼ばれるので、描くのは 1 回だけ
++            if (_renderedFrame != Time.frameCount && (Event.current == null || Event.current.type == EventType.Repaint))
++            {
++                _renderedFrame = Time.frameCount;
++                _stage.TickAndRender(Time.deltaTime);
++            }
++
++            return _stage.Texture;
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs b/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs
+new file mode 100644
+index 0000000..f1c5e6d
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs
+@@ -0,0 +1,150 @@
++using System.Collections.Generic;
++using SoccerClub.Core;
++using SoccerClub.Data;
++using SoccerClub.Match;
++using SoccerLife.Adv;
++
++namespace SoccerLife.Match3D
++{
++    /// <summary>
++    /// 試合の回に出た選手を、3D の場面の役に当てる。打った人・パスを出した人・奪った人・キーパーは本人の髪型と髪の色と装飾にし、
++    /// ほかの役は、同じクラブの先発から髪型の合う人を探して入れる。作っておいた体の数（髪型ごと）を超えないようにする。
++    /// </summary>
++    public static class MatchSceneCast
++    {
++        const int KitAttack = 0, KitDefense = 1, KitKeeper = 2;
++
++        public static MatchPitchStage.ActorLook[] Build(MatchPitchStage stage, string id, MatchResult result, DuelEvent duel, bool homeAttacks)
++        {
++            var actors = stage.SceneActors(id);
++            if (actors == null) return null;
++            var capacity = new int[SoccerMotionData.HairIds.Length];
++            for (int i = 0; i < capacity.Length; i++) capacity[i] = stage.HairCapacity(i);
++            return Build(actors, capacity, result, duel, homeAttacks);
++        }
++
++        public static MatchPitchStage.ActorLook[] Build(SceneActorInfo[] actors, int[] capacity, MatchResult result, DuelEvent duel, bool homeAttacks)
++        {
++            int n = actors.Length;
++            var hair = new int[n];
++            var players = new Player[n];
++            for (int i = 0; i < n; i++) hair[i] = actors[i].Hair;
++
++            // 主役：攻撃の 1 人目と 2 人目、守備の 1 人目、キーパー（場面の並びは export2.py と同じ）
++            int firstAttack = Find(actors, KitAttack, 0), secondAttack = Find(actors, KitAttack, firstAttack + 1);
++            int keeper = Find(actors, KitKeeper, 0), firstDefense = Find(actors, KitDefense, 0);
++            var heroes = new List<int>();
++            if (duel.Breakthrough)
++            {
++                // 1 人目＝パスを出した人、2 人目＝打った人
++                Put(players, heroes, secondAttack, duel.Attacker);
++                Put(players, heroes, firstAttack, duel.Assister != null ? duel.Assister : PasserOf(duel));
++                Put(players, heroes, keeper, duel.Goalkeeper);
++            }
++            else
++            {
++                Put(players, heroes, firstAttack, duel.Attacker);
++                Put(players, heroes, firstDefense, StopperOf(duel));
++            }
++
++            foreach (int i in heroes)
++            {
++                int want = System.Array.IndexOf(SoccerMotionData.HairIds, AdvLook.HairStyleFor(players[i].Name, players[i].Gender == Gender.Male));
++                if (want < 0 || hair[i] == want) continue;
++                // 主役でない人が、その髪型を持っていれば取りかえる。いなければ、余っている体を使う
++                int other = -1;
++                for (int k = 0; k < n && other < 0; k++)
++                    if (hair[k] == want && !heroes.Contains(k)) other = k;
++                if (other >= 0) hair[other] = hair[i];
++                else if (Count(hair, want) >= capacity[want]) continue;
++                hair[i] = want;
++            }
++
++            var used = new HashSet<Player>();
++            foreach (int i in heroes) used.Add(players[i]);
++            var attackXi = homeAttacks ? result.HomeXi : result.AwayXi;
++            var defenseXi = homeAttacks ? result.AwayXi : result.HomeXi;
++            var looks = new MatchPitchStage.ActorLook[n];
++            for (int i = 0; i < n; i++)
++            {
++                if (players[i] == null && actors[i].Kit != KitKeeper)
++                    players[i] = Fitting(actors[i].Kit == KitAttack ? attackXi : defenseXi, SoccerMotionData.HairIds[hair[i]], used);
++                looks[i].Hair = hair[i];
++                var p = players[i];
++                if (p == null)
++                {
++                    looks[i].HairColor = actors[i].HairColor;
++                    looks[i].Accessory = "";
++                    continue;
++                }
++
++                used.Add(p);
++                looks[i].HairColor = AdvLook.HairColorIndexFor(p.Name);
++                looks[i].Accessory = AdvAccessory.PickFor(p.Name, p.Gender == Gender.Male);
++            }
++
++            return looks;
++        }
++
++        static int Find(SceneActorInfo[] actors, int kit, int from)
++        {
++            for (int i = from < 0 ? 0 : from; i < actors.Length; i++)
++                if (actors[i].Kit == kit) return i;
++            return -1;
++        }
++
++        static void Put(Player[] players, List<int> heroes, int slot, Player player)
++        {
++            if (slot < 0 || player == null || System.Array.IndexOf(players, player) >= 0) return;
++            players[slot] = player;
++            heroes.Add(slot);
++        }
++
++        static int Count(int[] values, int value)
++        {
++            int n = 0;
++            foreach (int v in values) if (v == value) n++;
++            return n;
++        }
++
++        /// <summary>最後にボールを持った人の、1 つ前に持っていた人。</summary>
++        static Player PasserOf(DuelEvent duel)
++        {
++            if (duel.StepHolder == null || duel.Attackers == null) return null;
++            for (int s = duel.StepHolder.Length - 1; s >= 0; s--)
++            {
++                int h = duel.StepHolder[s];
++                if (h >= 0 && h < duel.Attackers.Length && duel.Attackers[h] != duel.Attacker) return duel.Attackers[h];
++            }
++            foreach (var a in duel.Attackers) if (a != null && a != duel.Attacker) return a;
++            return null;
++        }
++
++        /// <summary>ボールを奪った人：まだ抜かれていない最初の守備の人（試合画面の勝負テロップと同じ）。</summary>
++        static Player StopperOf(DuelEvent duel)
++        {
++            if (duel.DefenseLine == null) return null;
++            int last = duel.StepAttackerLost != null ? duel.StepAttackerLost.Length - 1 : 0;
++            for (int i = 0; i < duel.DefenseLine.Length; i++)
++            {
++                bool beaten = false;
++                for (int s = 0; s < last; s++)
++                    if (!duel.StepAttackerLost[s] && s < duel.StepIndex.Length && duel.StepIndex[s] == i) beaten = true;
++                if (!beaten) return duel.DefenseLine[i];
++            }
++            return null;
++        }
++
++        /// <summary>先発から、髪型が合う人を探す。いなければ null（場面の見本の見た目になる）。</summary>
++        static Player Fitting(LineupSlot[] xi, string hairStyle, HashSet<Player> used)
++        {
++            if (xi == null) return null;
++            foreach (var slot in xi)
++            {
++                if (slot == null || slot.Player == null || slot.Slot == Position.GK || used.Contains(slot.Player)) continue;
++                if (AdvLook.HairStyleFor(slot.Player.Name, slot.Player.Gender == Gender.Male) == hairStyle) return slot.Player;
++            }
++            return null;
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+index fdac02c..a1d2667 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+@@ -187,7 +187,7 @@ namespace SoccerLife.Theater
+                     string name = !string.IsNullOrEmpty(info.DisplayName) ? info.DisplayName : ("選手" + role);
+                     Color hair = info.HairColor.a > 0.001f
+                         ? info.HairColor
+-                        : AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length];
++                        : AdvLook.HairColorFor(name); // 試合の 3D と同じ人は同じ髪の色
+                     CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle, info.Accessory);
+                 }
+             }

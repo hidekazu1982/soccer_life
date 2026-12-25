@@ -1,0 +1,338 @@
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+new file mode 100644
+index 0000000..6f6aa15
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+@@ -0,0 +1,107 @@
++using UnityEngine;
++
++namespace SoccerLife.Match3D
++{
++    /// <summary>MatchPitchStage のうち、本番の試合画面から使う部分。時刻は試合画面が決める。</summary>
++    public sealed partial class MatchPitchStage
++    {
++        bool _mirror;            // 左へ攻める（アウェイの攻撃）
++        bool _homeAttacks = true;
++        float _matchTime = -1f;  // 0 以上なら、この時刻の絵を出す
++
++        /// <summary>場面の id（goal・save など）の番号。無ければ -1。</summary>
++        public int FindScene(string id)
++        {
++            if (!LoadMotion()) return -1;
++            for (int i = 0; i < _motion.Scenes.Count; i++)
++                if (_motion.Scenes[i].Id == id) return i;
++            return -1;
++        }
++
++        /// <summary>場面の長さ（秒）。無ければ 0。</summary>
++        public float SceneSeconds(string id)
++        {
++            int i = FindScene(id);
++            return i < 0 ? 0f : _motion.Scenes[i].Duration;
++        }
++
++        /// <summary>試合の前に、場面に出る選手を先に作っておく（1回に1人）。まだ残っていれば true。</summary>
++        public bool PrepareNextActor()
++        {
++            if (!LoadMotion()) return false;
++            for (int hair = 0; hair < SoccerMotionData.HairIds.Length; hair++)
++            {
++                int need = 0;
++                foreach (var s in _motion.Scenes)
++                {
++                    int n = 0;
++                    foreach (var a in s.Actors) if (a.Hair == hair) n++;
++                    need = Mathf.Max(need, n);
++                }
++                int have = 0;
++                foreach (var p in _pool) if (p.Hair == hair) have++;
++                if (have >= need) continue;
++                var made = NewActor(hair);
++                made.Character.SetVisible(false);
++                if (made.Shadow != null) made.Shadow.gameObject.SetActive(false);
++                return true;
++            }
++            return false;
++        }
++
++        /// <summary>
++        /// 試合の場面を出す。homeAttacks＝ホームの攻撃（右へ攻める）。アウェイの攻撃は左右を入れ替えて左へ攻める。
++        /// このあと SeekMatchScene で時刻を渡し、TickAndRender で描く。
++        /// </summary>
++        public bool ShowMatchScene(string id, bool homeAttacks)
++        {
++            int index = FindScene(id);
++            if (index < 0)
++            {
++                Debug.LogError("[Match3D] 場面 " + id + " が soccer_motion にありません");
++                return false;
++            }
++            StartMotion();
++            _homeAttacks = homeAttacks;
++            _mirror = !homeAttacks;
++            _matchTime = 0f;
++            _scene = _motion.Scenes[index];
++            int attack = homeAttacks ? _homeEmblem : _awayEmblem;
++            int defense = homeAttacks ? _awayEmblem : _homeEmblem;
++            int keeper = FindKeeperClub();
++            foreach (var a in _scene.Actors)
++                _acting.Add(Acquire(a.Hair, a.HairColor, a.Kit == 0 ? attack : a.Kit == 1 ? defense : keeper));
++            PlaceCast();
++            ApplyMotion();
++            return true;
++        }
++
++        /// <summary>場面の時刻（秒）を決める。終わりを過ぎたら最後の絵のまま。</summary>
++        public void SeekMatchScene(float seconds)
++        {
++            if (_scene == null) return;
++            _matchTime = Mathf.Max(0f, seconds);
++        }
++
++        /// <summary>姿勢の左右を入れ替える。</summary>
++        public static void MirrorPose(float[] p)
++        {
++            for (int i = 0; i < 3; i++) Swap(p, SoccerPoseMath.ArmL + i, SoccerPoseMath.ArmR + i);
++            for (int i = 0; i < 5; i++) Swap(p, SoccerPoseMath.LegL + i, SoccerPoseMath.LegR + i);
++            p[SoccerPoseMath.Px] = -p[SoccerPoseMath.Px];
++            p[SoccerPoseMath.HipRoll] = -p[SoccerPoseMath.HipRoll];
++            p[SoccerPoseMath.HipYaw] = -p[SoccerPoseMath.HipYaw];
++            p[SoccerPoseMath.SpineRoll] = -p[SoccerPoseMath.SpineRoll];
++            p[SoccerPoseMath.SpineYaw] = -p[SoccerPoseMath.SpineYaw];
++            p[SoccerPoseMath.HeadRoll] = -p[SoccerPoseMath.HeadRoll];
++            p[SoccerPoseMath.HeadYaw] = -p[SoccerPoseMath.HeadYaw];
++        }
++
++        static void Swap(float[] p, int a, int b)
++        {
++            float t = p[a];
++            p[a] = p[b];
++            p[b] = t;
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+index 34dabee..e58065c 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+@@ -96,6 +96,9 @@ namespace SoccerLife.Match3D
+         /// <summary>再生をやめて、見本の選手が立つ画面に戻す準備をする（SetView から呼ぶ）。</summary>
+         void StopMotion()
+         {
++            _mirror = false;
++            _matchTime = -1f;
++            _homeAttacks = true;
+             _scene = null;
+             _clip = null;
+             foreach (var a in _acting)
+@@ -109,19 +112,22 @@ namespace SoccerLife.Match3D
+             if (_ball != null) _ball.gameObject.SetActive(true);
+         }
+ 
++        MotionActor NewActor(int hair)
++        {
++            var a = new MotionActor { Hair = hair, Character = new AdvCharacter(Layer, _root.transform, SoccerMotionData.HairIds[hair]) };
++            a.Rig = new SoccerPoseRig(a.Character);
++            a.Shadow = NewBlobShadow();
++            if (a.Shadow != null) a.ShadowScale = a.Shadow.localScale;
++            _pool.Add(a);
++            return a;
++        }
++
+         MotionActor Acquire(int hair, int hairColor, int emblem)
+         {
+             MotionActor a = null;
+             foreach (var p in _pool)
+                 if (!p.Used && p.Hair == hair) { a = p; break; }
+-            if (a == null)
+-            {
+-                a = new MotionActor { Hair = hair, Character = new AdvCharacter(Layer, _root.transform, SoccerMotionData.HairIds[hair]) };
+-                a.Rig = new SoccerPoseRig(a.Character);
+-                a.Shadow = NewBlobShadow();
+-                if (a.Shadow != null) a.ShadowScale = a.Shadow.localScale;
+-                _pool.Add(a);
+-            }
++            if (a == null) a = NewActor(hair);
+             a.Used = true;
+             a.Face = -1;
+             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
+@@ -170,6 +176,14 @@ namespace SoccerLife.Match3D
+         void TickMotion(float dt)
+         {
+             if (!MotionPlaying) return;
++            if (_matchTime >= 0f)
++            {
++                // 本番の試合では、試合画面が決めた時刻の絵を出す（くり返さない）
++                _motionTime = _matchTime;
++                foreach (var a in _acting) a.Character.Tick(dt);
++                ApplyMotion();
++                return;
++            }
+             _motionTime += dt * MotionSpeed;
+             float end = _scene != null ? _scene.Duration + SceneHoldSeconds : _clip.Loop ? float.MaxValue : _clip.Duration + ClipHoldSeconds;
+             if (_motionTime >= end) _motionTime = 0f;
+@@ -199,17 +213,18 @@ namespace SoccerLife.Match3D
+             float x = Mathf.Clamp(_motionTime * MotionScene.Fps, 0f, _scene.Frames.Length - 1);
+             int i = Mathf.Min((int)x, _scene.Frames.Length - 2);
+             float k = x - i;
++            float sx = _mirror ? -1f : 1f; // 左へ攻めるときは左右を入れ替える
+             var f = _scene.Frames[i];
+             var g = _scene.Frames[i + 1];
+ 
+-            Vector3 eye0 = new Vector3(f.EyeX, f.EyeY, f.EyeZ), eye1 = new Vector3(g.EyeX, g.EyeY, g.EyeZ);
++            Vector3 eye0 = new Vector3(sx * f.EyeX, f.EyeY, f.EyeZ), eye1 = new Vector3(sx * g.EyeX, g.EyeY, g.EyeZ);
+             float ck = (eye1 - eye0).magnitude > CutDistance ? 0f : k;
+             _cam.transform.localPosition = Vector3.Lerp(eye0, eye1, ck);
+-            var look = Vector3.Lerp(new Vector3(f.LookX, f.LookY, f.LookZ), new Vector3(g.LookX, g.LookY, g.LookZ), ck);
++            var look = Vector3.Lerp(new Vector3(sx * f.LookX, f.LookY, f.LookZ), new Vector3(sx * g.LookX, g.LookY, g.LookZ), ck);
+             _cam.transform.LookAt(_root.transform.TransformPoint(look), Vector3.up);
+             _cam.fieldOfView = Mathf.Lerp(f.Fov, g.Fov, ck);
+ 
+-            var ball = Vector3.Lerp(new Vector3(f.BallX, f.BallY, f.BallZ), new Vector3(g.BallX, g.BallY, g.BallZ), k);
++            var ball = Vector3.Lerp(new Vector3(sx * f.BallX, f.BallY, f.BallZ), new Vector3(sx * g.BallX, g.BallY, g.BallZ), k);
+             if (_motionTime > 0f)
+             {
+                 var move = ball - _lastBall;
+@@ -225,10 +240,11 @@ namespace SoccerLife.Match3D
+                 var a = _acting[n];
+                 var p = f.Actors[n];
+                 var q = g.Actors[n];
+-                a.Character.SetLocalPosition(Vector3.Lerp(new Vector3(p.X, p.Y, p.Z), new Vector3(q.X, q.Y, q.Z), k));
+-                a.Character.SetYaw(Mathf.LerpAngle(p.Yaw, q.Yaw, k));
++                a.Character.SetLocalPosition(Vector3.Lerp(new Vector3(sx * p.X, p.Y, p.Z), new Vector3(sx * q.X, q.Y, q.Z), k));
++                a.Character.SetYaw(sx * Mathf.LerpAngle(p.Yaw, q.Yaw, k));
+                 SetFace(a, p.Face);
+                 for (int j = 0; j < _poseBuf.Length; j++) _poseBuf[j] = p.Pose[j] + (q.Pose[j] - p.Pose[j]) * k;
++                if (_mirror) MirrorPose(_poseBuf);
+                 a.Rig.Apply(_poseBuf);
+                 PlaceMotionShadow(a);
+             }
+@@ -273,7 +289,7 @@ namespace SoccerLife.Match3D
+                 bool on = i < puffs.Length;
+                 if (_puffs[i].gameObject.activeSelf != on) _puffs[i].gameObject.SetActive(on);
+                 if (!on) continue;
+-                _puffs[i].localPosition = new Vector3(puffs[i].X, puffs[i].Y, puffs[i].Z);
++                _puffs[i].localPosition = new Vector3(_mirror ? -puffs[i].X : puffs[i].X, puffs[i].Y, puffs[i].Z);
+                 _puffs[i].localScale = Vector3.one * puffs[i].Radius;
+                 _puffs[i].GetComponent<MeshRenderer>().sharedMaterial = puffs[i].Grass ? _puffGrass : _puffWhite;
+             }
+@@ -284,13 +300,14 @@ namespace SoccerLife.Match3D
+             if (_scene.GoalTime < 0f) return;
+             float s = _motionTime - _scene.GoalTime;
+             float push = s <= 0f ? 0f : Mathf.Clamp01(s / 0.07f) * Mathf.Exp(-2.4f * s) * (0.68f + 0.32f * Mathf.Cos(13f * s));
+-            if (_netRight != null && _netRight.sharedMesh != null)
++            var net = _mirror ? _netLeft : _netRight;
++            if (net != null && net.sharedMesh != null)
+             {
+                 string shape = _scene.GoalSide > 0 ? "bulge_far" : "bulge_near";
+-                for (int i = 0; i < _netRight.sharedMesh.blendShapeCount; i++)
+-                    _netRight.SetBlendShapeWeight(i, _netRight.sharedMesh.GetBlendShapeName(i).EndsWith(shape) ? 100f * push : 0f);
++                for (int i = 0; i < net.sharedMesh.blendShapeCount; i++)
++                    net.SetBlendShapeWeight(i, net.sharedMesh.GetBlendShapeName(i).EndsWith(shape) ? 100f * push : 0f);
+             }
+-            SetCheer(s <= 0f ? 0f : 0.85f * Mathf.Clamp01(s / 0.25f));
++            if (_homeAttacks) SetCheer(s <= 0f ? 0f : 0.85f * Mathf.Clamp01(s / 0.25f));
+         }
+ 
+         /// <summary>ボールに黒い五角形12個を付ける（転がるのが見えるように）。</summary>
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs
+index 8e2fc60..d4f8531 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs
+@@ -83,10 +83,11 @@ namespace SoccerLife.Match3D
+         public float Fill { get; private set; } = 0.95f;
+         bool AttackLeft => _view == View.AttackLeft;
+ 
+-        public MatchPitchStage(int homeEmblem)
++        /// <summary>awayEmblem が 0 のときは、確認用に色が離れたクラブを選ぶ。</summary>
++        public MatchPitchStage(int homeEmblem, int awayEmblem = 0)
+         {
+             _homeEmblem = homeEmblem;
+-            _awayEmblem = FindContrastingClub(homeEmblem);
++            _awayEmblem = awayEmblem > 0 ? awayEmblem : FindContrastingClub(homeEmblem);
+ 
+             _root = new GameObject("MatchPitchStageRoot");
+             UnityEngine.Object.DontDestroyOnLoad(_root);
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchScenePlan.cs b/Assets/SoccerLife/Scripts/Match3D/MatchScenePlan.cs
+new file mode 100644
+index 0000000..f6907d3
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchScenePlan.cs
+@@ -0,0 +1,77 @@
++using System.Collections.Generic;
++using SoccerClub.Match;
++
++namespace SoccerLife.Match3D
++{
++    /// <summary>
++    /// 試合の 10 回の抽選を、3D のどの場面で見せるかを決める。試合の計算は変えない。
++    /// シュートまで行った回（ゴール・セーブ・ポスト・枠外）は必ず見せる。
++    /// 途中で奪われた回は 5 回なら 3 回を出さず、残りを短い場面で見せる（2026-12-25 ユーザー決定）。
++    /// </summary>
++    public static class MatchScenePlan
++    {
++        /// <summary>奪われた回のうち、出さない割合（5 回なら 3 回）。</summary>
++        public const float CutShare = 0.6f;
++
++        /// <summary>回ごとの場面の id。出さない回は空文字。</summary>
++        public static string[] Build(IList<DuelEvent> events)
++        {
++            int count = events != null ? events.Count : 0;
++            var plan = new string[count];
++            var lost = new List<int>();
++            for (int i = 0; i < count; i++)
++            {
++                plan[i] = SceneFor(events[i]);
++                if (events[i] == null || !events[i].Breakthrough) lost.Add(i);
++            }
++            var shown = PickShown(events, lost);
++            foreach (int i in lost)
++                if (!shown.Contains(i)) plan[i] = "";
++            return plan;
++        }
++
++        /// <summary>奪われた回が n 回のとき、見せる数。1 回だけなら見せる。</summary>
++        public static int ShownCount(int n)
++        {
++            if (n <= 0) return 0;
++            int cut = (int)(n * CutShare + 0.5f);
++            return n - cut < 1 ? 1 : n - cut;
++        }
++
++        /// <summary>
++        /// 見せる回を選ぶ。奪われた回を順に同じ数ずつに分け、その中でいちばん攻めが続いた回を見せる
++        /// （前半や後半だけにかたよらないように）。乱数は使わないので、同じ試合はいつも同じになる。
++        /// </summary>
++        static HashSet<int> PickShown(IList<DuelEvent> events, List<int> lost)
++        {
++            var shown = new HashSet<int>();
++            int n = ShownCount(lost.Count);
++            for (int g = 0; g < n; g++)
++            {
++                int from = g * lost.Count / n, to = (g + 1) * lost.Count / n;
++                int best = lost[from];
++                for (int k = from + 1; k < to; k++)
++                    if (Steps(events[lost[k]]) > Steps(events[best])) best = lost[k];
++                shown.Add(best);
++            }
++            return shown;
++        }
++
++        static int Steps(DuelEvent e)
++        {
++            return e == null || e.StepAttackerLost == null ? 0 : e.StepAttackerLost.Length;
++        }
++
++        static string SceneFor(DuelEvent e)
++        {
++            if (e == null) return "";
++            if (e.Goal) return e.Assister != null && e.Round % 3 == 2 ? "header" : "goal";
++            if (e.Saved) return "save";
++            if (e.HitPost) return "post";
++            if (e.Breakthrough) return "miss";
++            int last = Steps(e) - 1;
++            bool pass = last >= 0 && e.StepPass != null && last < e.StepPass.Length && e.StepPass[last];
++            return pass ? "cut_s" : "tackle_s";
++        }
++    }
++}

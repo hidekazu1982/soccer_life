@@ -1,0 +1,417 @@
+diff --git a/Assets/Scripts/UI/AvatarPhotos.cs b/Assets/Scripts/UI/AvatarPhotos.cs
+index 340f3ce..9a3d49b 100644
+--- a/Assets/Scripts/UI/AvatarPhotos.cs
++++ b/Assets/Scripts/UI/AvatarPhotos.cs
+@@ -31,7 +31,7 @@ namespace SoccerClub.UI
+         public bool Male;
+         public int EmblemIndex;     // スーツのときは、クラブの 1 色目がネクタイの色になる
+         public Color32 Hair;
+-        public bool Suit;
++        public bool Suit;           // false なら現場のスタッフのジャージ（クラブの色）
+         public Color32 SuitColor;
+         public Color32 ShoeColor;
+     }
+diff --git a/Assets/Scripts/UI/ClubDialogView.MainDetail.cs b/Assets/Scripts/UI/ClubDialogView.MainDetail.cs
+index 27f228d..b5eecc2 100644
+--- a/Assets/Scripts/UI/ClubDialogView.MainDetail.cs
++++ b/Assets/Scripts/UI/ClubDialogView.MainDetail.cs
+@@ -83,9 +83,11 @@ namespace SoccerClub.UI
+                 null,
+                 staff.Gender,
+                 staff.Age,
+-                NcStaffStand(staff, club),
++                AvatarPhotos.Enabled ? null : NcStaffStand(staff, club),
+                 MoneyText.Format(staff.AnnualSalary),
+-                subtitle: FrontRoleLabel(staff.FrontRole));
++                subtitle: FrontRoleLabel(staff.FrontRole),
++                photoClub: club,
++                staffPhoto: AvatarPhotos.Enabled ? staff : null);
+             _ncShift = 0f;
+             DrawNcVoiceArea(session, staff.Id, NcStaffVoiceFor(session, staff, NcFrontCode(staff.FrontRole), true));
+             NcLevelCell(NcGridCell(0, 0, 2), staff.Level);
+diff --git a/Assets/Scripts/UI/ClubDialogView.NewFront.cs b/Assets/Scripts/UI/ClubDialogView.NewFront.cs
+index c5bab1f..1e3bb40 100644
+--- a/Assets/Scripts/UI/ClubDialogView.NewFront.cs
++++ b/Assets/Scripts/UI/ClubDialogView.NewFront.cs
+@@ -111,9 +111,11 @@ namespace SoccerClub.UI
+                 null,
+                 staff.Gender,
+                 staff.Age,
+-                NcStaffStand(staff, club),
++                AvatarPhotos.Enabled ? null : NcStaffStand(staff, club),
+                 MoneyText.Format(staff.AnnualSalary),
+-                subtitle: FrontRoleLabel(staff.FrontRole));
++                subtitle: FrontRoleLabel(staff.FrontRole),
++                photoClub: club,
++                staffPhoto: AvatarPhotos.Enabled ? staff : null);
+             _ncShift = 0f;
+ 
+             // 版 1.78：ひとことは顔の右。顔の下に LV・部署人数・在籍・上限を 2 つずつ 2 行。
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 2d6b603..b3d0e2e 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -36,8 +36,7 @@ namespace SoccerLife.Adv
+         const string DefaultHairStyle = "w05";
+         const string ModelPathPrefix = "Adv/adv_";
+         const string BodyTexPath = "Adv/adv_body";
+-        const string SuitModelPath = "Adv/adv_suit";
+-        const string SuitTexPath = "Adv/adv_body_suit";
++        const string OutfitTexPathPrefix = "Adv/adv_body_"; // 体は adv_〈服の番号〉.fbx
+         const string HairTexPathPrefix = "Adv/adv_hair_";
+ 
+         /// <summary>劇のキャラの髪型。adv_〈番号〉.fbx と adv_hair_〈番号〉.png の組。</summary>
+@@ -97,16 +96,21 @@ namespace SoccerLife.Adv
+         Texture2D _accessoryTex;
+         string _accessoryId = "";
+ 
+-        // スーツ（体の形・骨の並び・絵を差し替える）
++        // 服（体の形・骨の並び・絵を差し替える）
+         SkinnedMeshRenderer _bodyRenderer;
+         Mesh _uniformMesh;
+         Transform[] _uniformBones;
+         Texture _uniformTex;
+-        bool _suit;
++        AdvOutfit _outfit = AdvOutfit.Uniform;
+ 
+-        // スーツの形は 1 つだけ作り、全キャラで使い回す
+-        static Mesh _suitMesh;
+-        static string[] _suitBoneNames;
++        sealed class OutfitShape
++        {
++            public Mesh Mesh;
++            public string[] BoneNames;
++        }
++
++        // 服の形は種類ごとに 1 つだけ作り、全キャラで使い回す
++        static readonly Dictionary<string, OutfitShape> OutfitShapes = new Dictionary<string, OutfitShape>();
+ 
+         Material _bodyMat;
+         Material _hairMat;
+@@ -766,76 +770,116 @@ namespace SoccerLife.Adv
+             return RgbToColor(clubs[Mathf.Clamp(emblemIndex - 1, 0, clubs.Length - 1)].Color1st);
+         }
+ 
+-        public bool IsSuit => _suit;
++        /// <summary>クラブの 2 色目（ジャージの肩の色）。</summary>
++        public static Color ClubSecondColor(int emblemIndex)
++        {
++            var clubs = WorldFactory.Clubs;
++            if (clubs == null || clubs.Length == 0) return Color.white;
++            return RgbToColor(clubs[Mathf.Clamp(emblemIndex - 1, 0, clubs.Length - 1)].Color2nd);
++        }
++
++        public AdvOutfit Outfit => _outfit;
++        public bool IsSuit => _outfit == AdvOutfit.Suit;
++
++        /// <summary>体をスーツに替える（false でユニフォームに戻す）。</summary>
++        public bool SetSuit(bool on)
++        {
++            return SetOutfit(on ? AdvOutfit.Suit : AdvOutfit.Uniform);
++        }
+ 
+         /// <summary>
+-        /// 体をスーツに替える（false でユニフォームに戻す）。頭・顔・髪・装飾・骨はそのまま。
+-        /// 色は、スーツなら SetSuitColors、ユニフォームなら ApplyClubColor で付け直す。
++        /// 服を替える。頭・顔・髪・装飾・骨はそのまま、体の形と絵だけを差し替える。素材が使えなければ false で、今の服のまま。
++        /// 色は、ユニフォームなら ApplyClubColor、ほかは SetOutfitColors で付け直す。
+         /// </summary>
+-        public bool SetSuit(bool on)
++        public bool SetOutfit(AdvOutfit outfit)
+         {
+-            if (on == _suit) return true;
++            if (outfit == _outfit) return true;
+             if (_bodyRenderer == null || _bodyMat == null) return false;
+-            if (!on)
++            if (outfit == AdvOutfit.Uniform)
+             {
+                 _bodyRenderer.sharedMesh = _uniformMesh;
+                 _bodyRenderer.bones = _uniformBones;
+                 _bodyMat.mainTexture = _uniformTex;
+-                _suit = false;
++                _outfit = outfit;
+                 return true;
+             }
+ 
+-            var texture = Resources.Load<Texture2D>(SuitTexPath);
+-            if (texture == null || !LoadSuitMesh())
++            string id = OutfitId(outfit);
++            var texture = Resources.Load<Texture2D>(OutfitTexPathPrefix + id);
++            var shape = LoadOutfit(id);
++            if (texture == null || shape == null)
+             {
+-                Debug.LogWarning("[Adv] スーツの体（" + SuitModelPath + "・" + SuitTexPath + "）が使えないので、ユニフォームのままにします");
++                Debug.LogWarning("[Adv] 服 " + id + " の体が使えないので、今の服のままにします");
+                 return false;
+             }
+ 
+-            var bones = new Transform[_suitBoneNames.Length];
++            var bones = new Transform[shape.BoneNames.Length];
+             for (int i = 0; i < bones.Length; i++)
+             {
+-                bones[i] = FindUnder(_model.transform, _suitBoneNames[i]);
++                bones[i] = FindUnder(_model.transform, shape.BoneNames[i]);
+                 if (bones[i] != null) continue;
+-                Debug.LogWarning("[Adv] スーツの骨 " + _suitBoneNames[i] + " が体にありません");
++                Debug.LogWarning("[Adv] 服 " + id + " の骨 " + shape.BoneNames[i] + " が体にありません");
+                 return false;
+             }
+ 
+-            _uniformMesh = _bodyRenderer.sharedMesh;
+-            _uniformBones = _bodyRenderer.bones;
+-            _uniformTex = _bodyMat.mainTexture;
+-            _bodyRenderer.sharedMesh = _suitMesh;
++            // 元に戻すための控えは、ユニフォームのときだけ取る（服から服へ続けて替えても失わない）
++            if (_outfit == AdvOutfit.Uniform)
++            {
++                _uniformMesh = _bodyRenderer.sharedMesh;
++                _uniformBones = _bodyRenderer.bones;
++                _uniformTex = _bodyMat.mainTexture;
++            }
++
++            _bodyRenderer.sharedMesh = shape.Mesh;
+             _bodyRenderer.bones = bones;
+             _bodyMat.mainTexture = texture;
+-            _suit = true;
++            _outfit = outfit;
+             return true;
+         }
+ 
+         /// <summary>スーツ（上着とズボン）・ネクタイ・靴の色。</summary>
+         public void SetSuitColors(Color suit, Color tie, Color shoes)
+         {
+-            if (_bodyMat == null || !_suit) return;
++            SetOutfitColors(new AdvOutfitColors { Top = suit, Bottom = suit, Accent = tie, Shoes = shoes });
++        }
++
++        /// <summary>服の 4 つの色。ユニフォームのときは何もしない（ApplyClubColor を使う）。</summary>
++        public void SetOutfitColors(AdvOutfitColors colors)
++        {
++            if (_bodyMat == null || _outfit == AdvOutfit.Uniform) return;
+             _bodyMat.SetFloat("_KeyColorOn", 1f);
+-            _bodyMat.SetColor("_ShirtColor", suit);
+-            _bodyMat.SetColor("_ShortsColor", suit);
+-            _bodyMat.SetColor("_SocksColor", tie);
+-            _bodyMat.SetColor("_CleatColor", shoes);
++            _bodyMat.SetColor("_ShirtColor", colors.Top);
++            _bodyMat.SetColor("_ShortsColor", colors.Bottom);
++            _bodyMat.SetColor("_SocksColor", colors.Accent);
++            _bodyMat.SetColor("_CleatColor", colors.Shoes);
++        }
++
++        static string OutfitId(AdvOutfit outfit)
++        {
++            switch (outfit)
++            {
++                case AdvOutfit.Track: return "track";
++                case AdvOutfit.CasualMale: return "hoodie";
++                case AdvOutfit.CasualFemale: return "knit";
++                default: return "suit";
++            }
+         }
+ 
+-        /// <summary>スーツの形を読み、骨の元の姿勢を今の体に合わせ直す（書き出しごとの骨の向きや大きさの違いを消す）。</summary>
+-        bool LoadSuitMesh()
++        /// <summary>服の形を読み、骨の元の姿勢を今の体に合わせ直す（書き出しごとの骨の向きや大きさの違いを消す）。</summary>
++        OutfitShape LoadOutfit(string id)
+         {
+-            if (_suitMesh != null) return true;
+-            var suit = Resources.Load<GameObject>(SuitModelPath);
++            OutfitShape shape;
++            if (OutfitShapes.TryGetValue(id, out shape) && shape.Mesh != null) return shape;
++            var model = Resources.Load<GameObject>(ModelPathPrefix + id);
+             var body = Resources.Load<GameObject>(ModelPathPrefix + _hairStyle);
+-            if (suit == null || body == null) return false;
++            if (model == null || body == null) return null;
+             SkinnedMeshRenderer source = null;
+-            foreach (var r in suit.GetComponentsInChildren<SkinnedMeshRenderer>(true))
++            foreach (var r in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                 if (r.name.StartsWith("adv_body")) source = r;
+-            if (source == null || source.sharedMesh == null) return false;
++            if (source == null || source.sharedMesh == null) return null;
+ 
+             var mesh = UnityEngine.Object.Instantiate(source.sharedMesh);
+-            mesh.name = "adv_suit_shared";
++            mesh.name = "adv_" + id + "_shared";
+             mesh.hideFlags = HideFlags.DontSave;
+             var from = source.bones;
+             var names = new string[from.Length];
+@@ -846,18 +890,18 @@ namespace SoccerLife.Adv
+                 var to = FindUnder(body.transform, names[i]);
+                 if (to == null)
+                 {
+-                    Debug.LogWarning("[Adv] スーツの骨 " + names[i] + " が体にありません");
++                    Debug.LogWarning("[Adv] 服 " + id + " の骨 " + names[i] + " が体にありません");
+                     DestroySafe(mesh);
+-                    return false;
++                    return null;
+                 }
+ 
+-                binds[i] = RestMatrix(body.transform, to).inverse * RestMatrix(suit.transform, from[i]) * binds[i];
++                binds[i] = RestMatrix(body.transform, to).inverse * RestMatrix(model.transform, from[i]) * binds[i];
+             }
+ 
+             mesh.bindposes = binds;
+-            _suitMesh = mesh;
+-            _suitBoneNames = names;
+-            return true;
++            shape = new OutfitShape { Mesh = mesh, BoneNames = names };
++            OutfitShapes[id] = shape;
++            return shape;
+         }
+ 
+         /// <summary>元の姿勢での、骨の座標 → モデルを置いた場所の座標（モデルの大きさを含む）。</summary>
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvLook.cs b/Assets/SoccerLife/Scripts/Adv/AdvLook.cs
+index a00c4e7..23d5744 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvLook.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvLook.cs
+@@ -2,6 +2,28 @@ using UnityEngine;
+ 
+ namespace SoccerLife.Adv
+ {
++    /// <summary>服の種類。ユニフォームのほかは、体の形と絵を差し替える（AdvCharacter.SetOutfit）。</summary>
++    public enum AdvOutfit
++    {
++        Uniform,
++        Suit,
++        /// <summary>ジャージ。監督・コーチなどの現場スタッフ。</summary>
++        Track,
++        /// <summary>男性の私服（パーカーとジーンズ）。</summary>
++        CasualMale,
++        /// <summary>女性の私服（ニットとキュロット）。</summary>
++        CasualFemale
++    }
++
++    /// <summary>服の 4 つの色。Accent は、スーツ＝ネクタイ、ジャージ＝肩、パーカー＝中の T シャツ、ニット＝リボン。</summary>
++    public struct AdvOutfitColors
++    {
++        public Color Top;
++        public Color Bottom;
++        public Color Accent;
++        public Color Shoes;
++    }
++
+     /// <summary>名前から決める選手の見た目（髪型・髪の色）。装飾は AdvAccessory.PickFor。同じ名前はいつも同じで、セーブには持たない。</summary>
+     public static class AdvLook
+     {
+@@ -48,5 +70,57 @@ namespace SoccerLife.Adv
+         {
+             return AdvCharacter.HairPresetColors[HairColorIndexFor(displayName)];
+         }
++
++        static Color Rgb(int r, int g, int b) { return new Color(r / 255f, g / 255f, b / 255f, 1f); }
++
++        static AdvOutfitColors Wear(Color top, Color bottom, Color accent, Color shoes)
++        {
++            return new AdvOutfitColors { Top = top, Bottom = bottom, Accent = accent, Shoes = shoes };
++        }
++
++        static readonly Color White = Rgb(248, 247, 244);
++
++        // 私服の色の組み合わせ（上・下・差し色・靴）
++        static readonly AdvOutfitColors[] CasualMale =
++        {
++            Wear(Rgb(92, 128, 104), Rgb(70, 96, 150), White, Rgb(236, 236, 238)),
++            Wear(Rgb(226, 186, 92), Rgb(58, 66, 92), White, Rgb(176, 60, 52)),
++            Wear(Rgb(120, 126, 138), Rgb(60, 62, 72), White, Rgb(236, 236, 238)),
++            Wear(Rgb(70, 92, 138), Rgb(196, 176, 142), White, Rgb(112, 78, 54)),
++            Wear(Rgb(168, 72, 66), Rgb(70, 96, 150), White, Rgb(60, 60, 70)),
++            Wear(Rgb(232, 226, 212), Rgb(74, 82, 74), Rgb(70, 74, 86), Rgb(112, 78, 54)),
++        };
++
++        static readonly AdvOutfitColors[] CasualFemale =
++        {
++            Wear(Rgb(226, 150, 140), Rgb(92, 80, 120), Rgb(110, 60, 74), Rgb(110, 70, 50)),
++            Wear(Rgb(240, 226, 200), Rgb(150, 96, 72), Rgb(60, 84, 130), Rgb(70, 52, 48)),
++            Wear(Rgb(150, 186, 206), Rgb(72, 86, 126), Rgb(196, 84, 88), Rgb(94, 64, 50)),
++            Wear(Rgb(196, 176, 216), Rgb(98, 96, 112), Rgb(112, 82, 150), Rgb(70, 60, 70)),
++            Wear(Rgb(168, 194, 150), Rgb(124, 92, 70), Rgb(206, 140, 60), Rgb(94, 64, 50)),
++            Wear(Rgb(196, 96, 92), Rgb(66, 66, 82), Rgb(60, 60, 74), Rgb(66, 48, 44)),
++        };
++
++        public static AdvOutfit CasualFor(bool male) { return male ? AdvOutfit.CasualMale : AdvOutfit.CasualFemale; }
++
++        /// <summary>私服の色。名前から決めるので、同じ人はいつも同じ。</summary>
++        public static AdvOutfitColors CasualColorsFor(string displayName, bool male)
++        {
++            var pool = male ? CasualMale : CasualFemale;
++            uint hash = Hash("服" + (displayName ?? ""));
++            unchecked
++            {
++                hash ^= hash >> 16;
++                hash *= 0x85ebca6bu;
++                hash ^= hash >> 13;
++            }
++            return pool[(int)(hash % (uint)pool.Length)];
++        }
++
++        /// <summary>ジャージの色。上はクラブの 1 色目、肩は 2 色目。ズボンと靴はどのクラブも同じ。</summary>
++        public static AdvOutfitColors TrackColorsFor(int emblemIndex)
++        {
++            return Wear(AdvCharacter.ClubFirstColor(emblemIndex), Rgb(30, 36, 54), AdvCharacter.ClubSecondColor(emblemIndex), Rgb(240, 240, 242));
++        }
+     }
+ }
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs b/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
+index 5b30a0c..20ba2c4 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
+@@ -90,7 +90,13 @@ namespace SoccerLife.Adv
+             if (!Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw)) return false;
+             _character.SetHairColor(look.Hair);
+             if (!_character.AccessoryId.StartsWith("glasses")) _character.SetAccessory("");
+-            if (!look.Suit) return true;
++            if (!look.Suit)
++            {
++                // 現場のスタッフはジャージ。素材が使えなければユニフォームのまま
++                if (_character.SetOutfit(AdvOutfit.Track)) _character.SetOutfitColors(AdvLook.TrackColorsFor(look.EmblemIndex));
++                return true;
++            }
++
+             if (!_character.SetSuit(true)) return false; // 2D の絵を使ってもらう
+             _character.SetSuitColors(look.SuitColor, AdvCharacter.ClubFirstColor(look.EmblemIndex), look.ShoeColor);
+             return true;
+@@ -105,7 +111,7 @@ namespace SoccerLife.Adv
+             _character.SetHairStyle(style);
+             _character.SetHairColor(AdvLook.HairColorFor(displayName));
+             _character.SetAccessory(AdvAccessory.PickFor(displayName, male));
+-            _character.SetSuit(false);
++            _character.SetOutfit(AdvOutfit.Uniform);
+             _character.ApplyClubColor(emblemIndex, swapColors);
+             _character.SetYaw(yaw);
+             _character.PoseForPhoto(mouthOpen);
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+index 1a7d1fb..8ffec58 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+@@ -240,12 +240,30 @@ namespace SoccerLife.Theater
+             return pool[start];
+         }
+ 
++        /// <summary>私服で演じる劇か。デートの舞台と、恋人の 2 人の帰り道。</summary>
++        public static bool WearsCasual(TheaterScriptDef script)
++        {
++            if (script == null) return false;
++            switch (script.SetName)
++            {
++                case "公園":
++                case "遊園地":
++                case "水族館":
++                case "ショッピング": return true;
++                case "帰り道": return script.Stage == "恋人";
++                default: return false;
++            }
++        }
++
+         void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex, string hairStyle = null, string accessory = null)
+         {
+             if (string.IsNullOrEmpty(hairStyle)) hairStyle = PickHairStyle(displayName, gender);
+             var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, hairStyle);
+             ch.SetHairColor(hairColor);
+             ch.ApplyClubColor(clubEmblemIndex);
++            bool male = gender == Gender.Male;
++            if (WearsCasual(_script) && ch.SetOutfit(AdvLook.CasualFor(male)))
++                ch.SetOutfitColors(AdvLook.CasualColorsFor(displayName, male));
+             ch.SetAccessory(accessory ?? AdvAccessory.PickFor(displayName, gender == Gender.Male));
+             ch.SetVisible(false);
+ 

@@ -1,0 +1,166 @@
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+index 9aa68d8..34dabee 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+@@ -18,6 +18,7 @@ namespace SoccerLife.Match3D
+             public AdvCharacter Character;
+             public SoccerPoseRig Rig;
+             public Transform Shadow;
++            public Vector3 ShadowScale;
+             public int Hair;
+             public int Face = -1;
+             public bool Used;
+@@ -118,6 +119,7 @@ namespace SoccerLife.Match3D
+                 a = new MotionActor { Hair = hair, Character = new AdvCharacter(Layer, _root.transform, SoccerMotionData.HairIds[hair]) };
+                 a.Rig = new SoccerPoseRig(a.Character);
+                 a.Shadow = NewBlobShadow();
++                if (a.Shadow != null) a.ShadowScale = a.Shadow.localScale;
+                 _pool.Add(a);
+             }
+             a.Used = true;
+@@ -246,10 +248,12 @@ namespace SoccerLife.Match3D
+         void PlaceMotionShadow(MotionActor a)
+         {
+             if (a.Shadow == null) return;
+-            // 跳んだり倒れたりしても、体の真下の地面に出す
+-            var body = _root.transform.InverseTransformPoint(a.Character.HeadWorldPosition);
+-            var foot = a.Character.LocalPosition;
+-            a.Shadow.localPosition = new Vector3((body.x + foot.x) * 0.5f, 0.012f, (body.z + foot.z) * 0.5f);
++            // 跳んだり倒れたりしても、頭と腰の真ん中の真下に出す。横になっているときは大きくする
++            var head = _root.transform.InverseTransformPoint(a.Character.HeadWorldPosition);
++            var hips = _root.transform.InverseTransformPoint(a.Rig.Ready ? a.Rig.HipsWorldPosition : a.Character.HeadWorldPosition);
++            a.Shadow.localPosition = new Vector3((head.x + hips.x) * 0.5f, 0.012f, (head.z + hips.z) * 0.5f);
++            float lying = Mathf.Clamp01(new Vector3(head.x - hips.x, 0f, head.z - hips.z).magnitude / 0.22f);
++            a.Shadow.localScale = a.ShadowScale * (1f + 0.45f * lying * lying);
+         }
+ 
+         void ShowPuffs(ScenePuff[] puffs)
+diff --git a/Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs b/Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs
+index 7e27bc8..0c75bc5 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs
+@@ -27,6 +27,8 @@ namespace SoccerLife.Match3D
+         readonly float _scale = 1f;
+ 
+         public bool Ready { get; }
++        /// <summary>腰の場所（影を体の真下に置くため）</summary>
++        public Vector3 HipsWorldPosition => _bones[0] != null ? _bones[0].position : _model.position;
+ 
+         public SoccerPoseRig(AdvCharacter character)
+         {
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+index 7cea0e1..803ef6d 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+@@ -122,6 +122,8 @@ namespace SoccerLife.Theater
+         const float MarkOffsetSide = 0.40f;
+         const float MarkBasePxPerMeter = 440f; // お花見の基本カメラでの 1m の高さ（1920×1080）
+         const float RecapDisplayDuration = 2.5f;
++        const float FacePartnerMaxYaw = 45f; // 「向く：相手」の最大の角度（0＝正面）
++        const float OpeningPause = 0.5f;
+ 
+         readonly TheaterScriptDef _script;
+         readonly TheaterSet _set;
+@@ -478,8 +480,42 @@ namespace SoccerLife.Theater
+             return false;
+         }
+ 
++        bool _openingDone;
++        bool _placing;
++
++        /// <summary>最初のセリフ（やしるし・カメラなど）より前の「登場・移動・座る・立つ・向く・表情」か。</summary>
++        static bool IsOpeningStep(TheaterStepDef s)
++        {
++            if (s == null || string.IsNullOrEmpty(s.Role)) return false;
++            return s.Cmd == "登場" || s.Cmd == "移動" || s.Cmd == "向く" || s.Cmd == "表情"
++                || (s.Cmd == "動き" && (s.Value == "座る" || s.Value == "立つ"));
++        }
++
++        /// <summary>
++        /// 幕が開いたとき、キャラがもう場面にいるようにする。最初のセリフより前の動きを、画面に出さずに一気に終わらせる。
++        /// 話の途中で入ってくる人は、今までどおり歩いて入る。
++        /// </summary>
++        void PlaceOpeningActors()
++        {
++            _placing = true;
++            while (_script != null && _stepCursor < _script.Steps.Count && IsOpeningStep(_script.Steps[_stepCursor]))
++            {
++                ExecuteStep(_script.Steps[_stepCursor++]);
++                for (int i = 0; i < 400 && IsAnyActionRunning(); i++) StepSimulation(0.05f);
++            }
++            _placing = false;
++            _waitTimer = Mathf.Max(_waitTimer, OpeningPause); // 場面を見せる短い間
++        }
++
+         void BeginNextStep()
+         {
++            if (_placing) return;
++            if (!_openingDone)
++            {
++                _openingDone = true;
++                PlaceOpeningActors();
++                if (IsAnyActionRunning()) return;
++            }
+             int guard = 0;
+             while (_mode == PlayMode.Action && guard < 32)
+             {
+@@ -680,6 +716,8 @@ namespace SoccerLife.Theater
+                 {
+                     Vector3 d = other.Pos - actor.Pos;
+                     targetYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
++                    // 真横を向くと髪で顔が隠れるので、少しカメラ側を向いて止める
++                    targetYaw = Mathf.Clamp(targetYaw, -FacePartnerMaxYaw, FacePartnerMaxYaw);
+                 }
+                 else targetYaw = 0f;
+             }
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs b/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
+index 1d8a887..0a6ec26 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
+@@ -76,6 +76,7 @@ namespace SoccerLife.Theater
+         string _groundAsset = "";
+         float _groundTile = 4f;
+         bool _indoor;
++        string _fixedLight = ""; // light_fixed の行。時間帯を変えても光を変えない（「昼」か「水中」）
+         readonly Dictionary<string, Vector3> _wings = new Dictionary<string, Vector3>();
+         readonly List<Material> _ownedMaterials = new List<Material>();
+         readonly List<Transform> _actorShadows = new List<Transform>();
+@@ -207,6 +208,9 @@ namespace SoccerLife.Theater
+                     case "indoor":
+                         _indoor = true;
+                         break;
++                    case "light_fixed":
++                        _fixedLight = name;
++                        break;
+                     case "wing":
+                         _wings[name] = pos;
+                         break;
+@@ -584,6 +588,14 @@ namespace SoccerLife.Theater
+                 shadeColor = new Color(0.72f, 0.66f, 0.66f, 1f);
+                 shadowTint = new Color(0.14f, 0.10f, 0.10f, 0.45f);
+             }
++            // 窓のない場所（水族館・インタビューなど）は、いつも同じ光にする
++            if (_fixedLight.Length > 0)
++            {
++                bool water = _fixedLight == "水中";
++                lightColor = water ? new Color(0.80f, 0.90f, 1.00f, 1f) : Color.white;
++                shadeColor = water ? new Color(0.46f, 0.58f, 0.86f, 1f) : new Color(0.66f, 0.72f, 0.88f, 1f);
++                shadowTint = water ? new Color(0.04f, 0.08f, 0.22f, 0.50f) : new Color(0.10f, 0.14f, 0.22f, 0.48f);
++            }
+ 
+             if (_light != null) _light.color = lightColor;
+             if (_cam != null) _cam.backgroundColor = camClear;
+@@ -616,6 +628,13 @@ namespace SoccerLife.Theater
+         /// <summary>時間帯に合わせたキャラ用の体・髪ティントと顔ティントを返す（夜も顔が暗くなりすぎないように調整）。</summary>
+         public void GetActorLightingTint(out Color bodyHairTint, out Color faceTint)
+         {
++            if (_fixedLight.Length > 0)
++            {
++                bool water = _fixedLight == "水中";
++                bodyHairTint = water ? new Color(0.88f, 0.94f, 1.00f, 1f) : Color.white;
++                faceTint = water ? new Color(0.95f, 0.98f, 1.00f, 1f) : Color.white;
++                return;
++            }
+             if (_timeOfDay == TheaterTimeOfDay.Evening)
+             {
+                 bodyHairTint = new Color(1.00f, 0.86f, 0.74f, 1f);

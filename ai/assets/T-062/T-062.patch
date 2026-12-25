@@ -1,0 +1,819 @@
+diff --git a/Assets/Scripts/Core/GameRunner.cs b/Assets/Scripts/Core/GameRunner.cs
+index 5f66a51..e6e9cb7 100644
+--- a/Assets/Scripts/Core/GameRunner.cs
++++ b/Assets/Scripts/Core/GameRunner.cs
+@@ -22,7 +22,7 @@ namespace SoccerClub.Core
+         const float ClosedPeriodAdvanceSeconds = 1f;
+         const float ReviewSeconds = 5f;
+         const float FullAutoNextSeconds = 0.45f;
+-        const string MainView3DPrefKey = "main_view_3d";
++        const string MainView3DPrefKey = AvatarPhotos.MainView3DPrefKey;
+         /// <summary>オート中にシーズンのお知らせ（優勝・リーグLV）を見せてから次の日へ進むまでの秒数。</summary>
+         const float SeasonNoticeAutoSeconds = 5f;
+ 
+@@ -424,7 +424,7 @@ namespace SoccerClub.Core
+ 
+         static IMainCrowd CreateMainCrowd()
+         {
+-            if (PlayerPrefs.GetInt(MainView3DPrefKey, 0) != 0 && Main3DHook.CreateCrowd != null)
++            if (AvatarPhotos.WantsMain3D() && Main3DHook.CreateCrowd != null)
+             {
+                 Main3DHook.UseMain3D = true;
+                 return Main3DHook.CreateCrowd();
+diff --git a/Assets/Scripts/UI/AvatarLibrary.cs b/Assets/Scripts/UI/AvatarLibrary.cs
+index e4fd662..5caa592 100644
+--- a/Assets/Scripts/UI/AvatarLibrary.cs
++++ b/Assets/Scripts/UI/AvatarLibrary.cs
+@@ -404,7 +404,8 @@ namespace SoccerClub.UI
+             return TalkFaces.TryGetValue(stand, out open) && open != null ? open : stand;
+         }
+ 
+-        static void RegisterTalkFace(Texture2D stand, Texture2D open)
++        /// <summary>立ち絵に、口を開いたコマを組にして覚える（3D の写真も AvatarPhotos から使う）。</summary>
++        internal static void RegisterTalkFace(Texture2D stand, Texture2D open)
+         {
+             PruneTalkFaces();
+             if (open == null) return;
+diff --git a/Assets/Scripts/UI/AvatarPhotos.cs b/Assets/Scripts/UI/AvatarPhotos.cs
+new file mode 100644
+index 0000000..3458b7b
+--- /dev/null
++++ b/Assets/Scripts/UI/AvatarPhotos.cs
+@@ -0,0 +1,116 @@
++using System.Collections.Generic;
++using SoccerClub.Core;
++using SoccerClub.Data;
++using UnityEngine;
++
++namespace SoccerClub.UI
++{
++    /// <summary>
++    /// 3D のキャラを撮る写真屋。3D 側（SoccerLife.Adv.AdvPortraitStudio）が起動時に AvatarPhotos.Studio へ登録する。
++    /// 髪型・髪の色・装飾は名前から決まるので、試合や劇の 3D と同じ見た目になる。
++    /// </summary>
++    public interface IPortraitStudio
++    {
++        /// <summary>立ち絵。枠は 2D の立ち絵（AvatarLibrary.SheetWidth×SheetHeight）と同じ比率で、足元は下、頭は上に入る。使い終わったら Destroy する。</summary>
++        Texture2D Stand(string name, bool male, int emblemIndex, int pixelHeight, bool mouthOpen);
++
++        /// <summary>頭から肩までの正方形の絵。swapColors＝シャツとパンツの色を入れ替える。使い終わったら Destroy する。</summary>
++        Texture2D Bust(string name, bool male, int emblemIndex, bool swapColors, int size);
++    }
++
++    /// <summary>選手の顔と立ち絵を、3D のキャラの写真で出す。設定が 2D のときや、用意が無いときは使わない（今までの 2D の絵のまま）。</summary>
++    public static class AvatarPhotos
++    {
++        /// <summary>メイン画面を 3D で見せるか（表示の設定）。初めは 3D。</summary>
++        public const string MainView3DPrefKey = "main_view_3d";
++
++        const int BustSize = 256;
++        const int BustCacheMax = 80;    // 256×256 の絵 80 枚で約 20MB
++        const int BustsPerFrame = 2;    // 1 コマに撮る数。一覧を開いた瞬間に止まらないようにする
++
++        public static IPortraitStudio Studio;
++
++        static readonly Dictionary<string, Texture2D> Busts = new Dictionary<string, Texture2D>();
++        static readonly List<string> BustOrder = new List<string>(); // 前ほど、使っていない時間が長い
++        static int _bustFrame = -1;
++        static int _bustCount;
++
++        public static bool WantsMain3D()
++        {
++            return PlayerPrefs.GetInt(MainView3DPrefKey, 1) != 0;
++        }
++
++        /// <summary>クラブハウス・会話などで写真を使うか。</summary>
++        public static bool Enabled { get { return Studio != null && WantsMain3D(); } }
++
++        /// <summary>試合の中継・テロップ・試合後の画面で写真を使うか（試合画面の設定に合わせる）。</summary>
++        public static bool EnabledInMatch { get { return Studio != null && MatchScreenView.Wants3D(); } }
++
++        /// <summary>立ち絵。talkFace なら口を開いた絵も撮り、AvatarLibrary.Face で交互に出せるようにする。撮れなければ null。</summary>
++        public static Texture2D Stand(string name, Gender gender, int emblemIndex, int pixelHeight, bool talkFace)
++        {
++            if (Studio == null || string.IsNullOrEmpty(name)) return null;
++            bool male = gender == Gender.Male;
++            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false);
++            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, true));
++            return stand;
++        }
++
++        /// <summary>
++        /// 顔の絵（正方形）。同じ人は撮り直さず使い回すので、呼んだ側で Destroy しない。
++        /// 1 コマに撮る数を決めてあるので、まだ撮れていない間は null（枠だけを描いて、次のコマを待つ）。
++        /// </summary>
++        public static Texture2D Bust(Player player, Club club, bool swapColors = false)
++        {
++            if (Studio == null || player == null || club == null) return null;
++            string key = (player.Name ?? "") + ":" + (int)player.Gender + ":" + club.EmblemIndex + (swapColors ? ":s" : "");
++            Texture2D texture;
++            if (Busts.TryGetValue(key, out texture) && texture != null)
++            {
++                if (BustOrder[BustOrder.Count - 1] != key)
++                {
++                    BustOrder.Remove(key);
++                    BustOrder.Add(key);
++                }
++
++                return texture;
++            }
++
++            if (_bustFrame != Time.frameCount)
++            {
++                _bustFrame = Time.frameCount;
++                _bustCount = 0;
++            }
++
++            if (_bustCount >= BustsPerFrame) return null;
++            _bustCount++;
++            texture = Studio.Bust(player.Name ?? "", player.Gender == Gender.Male, club.EmblemIndex, swapColors, BustSize);
++            if (texture == null) return null;
++            BustOrder.Remove(key);
++            BustOrder.Add(key);
++            Busts[key] = texture;
++            while (BustOrder.Count > BustCacheMax)
++            {
++                Texture2D old;
++                if (Busts.TryGetValue(BustOrder[0], out old) && old != null) Object.Destroy(old);
++                Busts.Remove(BustOrder[0]);
++                BustOrder.RemoveAt(0);
++            }
++
++            return texture;
++        }
++
++        /// <summary>顔の絵を枠いっぱいに描く。まだ撮れていなければ何も描かない。</summary>
++        public static void DrawBust(Rect area, Player player, Club club, float alpha = 1f, bool swapColors = false)
++        {
++            var texture = Bust(player, club, swapColors);
++            if (texture == null) return;
++            // 横長・縦長の枠では、幅と高さの小さいほうに合わせて下にそろえる
++            float size = Mathf.Min(area.width, area.height);
++            var color = GUI.color;
++            GUI.color = new Color(1f, 1f, 1f, alpha);
++            GUI.DrawTexture(new Rect(area.center.x - size * 0.5f, area.yMax - size, size, size), texture, ScaleMode.StretchToFill, true);
++            GUI.color = color;
++        }
++    }
++}
+diff --git a/Assets/Scripts/UI/ClubDialogView.ClubSelect.cs b/Assets/Scripts/UI/ClubDialogView.ClubSelect.cs
+index 8b52928..afb0302 100644
+--- a/Assets/Scripts/UI/ClubDialogView.ClubSelect.cs
++++ b/Assets/Scripts/UI/ClubDialogView.ClubSelect.cs
+@@ -54,6 +54,8 @@ namespace SoccerClub.UI
+         static readonly Color CsNoteText = Hex(0x5A4632);
+         static readonly Color32 CsModelHair = new Color32(0x4F, 0x9A, 0x6A, 255);
+         const string CsModelId = "clubselect_model";
++        /// <summary>3D の見本の人の名前（髪型・髪の色・装飾が決まる）。</summary>
++        const string CsModelName = "見本のさくら";
+ 
+         int _csSelected;
+         Texture2D _csStand;
+@@ -315,6 +317,13 @@ namespace SoccerClub.UI
+         {
+             if (_csStand != null && _csStandClub == clubIndex) return _csStand;
+             ReleaseCsStand();
++            if (AvatarPhotos.Enabled)
++            {
++                _csStand = AvatarPhotos.Stand(CsModelName, SoccerClub.Core.Gender.Female, clubIndex + 1, AvatarLibrary.SheetHeight, false);
++                _csStandClub = clubIndex;
++                if (_csStand != null) return _csStand;
++            }
++
+             if (!_avatars.Ready) _avatars.Load();
+             if (!_avatars.Ready) return null;
+             _csStand = _avatars.CreateStand(CsModelId, AvatarLibrary.Kit(clubIndex + 1), CsModelHair, AvatarLibrary.SheetHeight / 2);
+diff --git a/Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs b/Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs
+index 518c73a..3732e73 100644
+--- a/Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs
++++ b/Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs
+@@ -695,7 +695,7 @@ namespace SoccerClub.UI
+ 
+         /// <summary>名前の枠（略号・名前・背番号と、2 行目の subtitle）、性別・誕生日・年齢、年俸、顔。</summary>
+         /// appearances は選手の今シーズンの出場数。スタッフとフロントは -1（出さない）。posSub は略号の 2 行目（選手の CF など）。
+-        void DrawNcDetailCommon(string id, string pos, Color posFill, Color posText, string name, string number, Gender gender, int age, Texture2D portrait, string salary, int appearances = -1, string posSub = null, string subtitle = null)
++        void DrawNcDetailCommon(string id, string pos, Color posFill, Color posText, string name, string number, Gender gender, int age, Texture2D portrait, string salary, int appearances = -1, string posSub = null, string subtitle = null, Player photo = null, Club photoClub = null)
+         {
+             // 版 1.78：顔は 539〜699。
+             _ncShift = NcPlayerShift;
+@@ -711,6 +711,10 @@ namespace SoccerClub.UI
+                 GUI.DrawTexture(sheet, portrait, ScaleMode.StretchToFill, true);
+                 GUI.EndGroup();
+             }
++            else if (photo != null)
++            {
++                AvatarPhotos.DrawBust(portraitBox, photo, photoClub);
++            }
+ 
+             NcOutline(new Rect(portraitBox.x - 20f, portraitBox.y - 20f, portraitBox.width + 40f, portraitBox.height + 40f), NcPanel, 20f, 40f);
+             NcOutline(portraitBox, NcPanelLine, 3f, 20f);
+@@ -824,11 +828,13 @@ namespace SoccerClub.UI
+                 player.ShirtNumber > 0 ? player.ShirtNumber.ToString(CultureInfo.InvariantCulture) : null,
+                 player.Gender,
+                 player.Age,
+-                PortraitOf(player, club),
++                AvatarPhotos.Enabled ? null : PortraitOf(player, club),
+                 MoneyText.Format(player.AnnualSalary),
+                 player.SeasonRatedMatches,
+                 keeper ? null : player.BestPosition().ToString(),
+-                PlayerTypeCatalog.Label(player.Type));
++                PlayerTypeCatalog.Label(player.Type),
++                AvatarPhotos.Enabled ? player : null,
++                club);
+             _ncShift = 0f;
+ 
+             // 版 1.78：本人のひとことは顔の右。
+diff --git a/Assets/Scripts/UI/ClubDialogView.cs b/Assets/Scripts/UI/ClubDialogView.cs
+index af79596..e5117fa 100644
+--- a/Assets/Scripts/UI/ClubDialogView.cs
++++ b/Assets/Scripts/UI/ClubDialogView.cs
+@@ -438,9 +438,15 @@ namespace SoccerClub.UI
+             y += 30f;
+             float w2 = (area.width - 12f) * 0.5f;
+             if (DrawSettingButton(new Rect(area.x, y, w2, btnH), "2D", !is3d, true))
++            {
++                ReleasePortrait();
+                 OnSetMainView3D?.Invoke(false);
++            }
+             if (DrawSettingButton(new Rect(area.x + w2 + 12f, y, w2, btnH), "3D", is3d, has3d))
++            {
++                ReleasePortrait();
+                 OnSetMainView3D?.Invoke(true);
++            }
+             y += btnH + 14f;
+ 
+             // 2. カメラの距離：近い（70）／ ふつう（100）／ 遠い（140）
+@@ -1569,10 +1575,15 @@ namespace SoccerClub.UI
+             if (_portrait != null && _portraitId == player.Id && _portraitEmblem == club.EmblemIndex && _portraitGroup == group)
+                 return _portrait;
+             ReleasePortrait();
+-            if (!_avatars.Ready) _avatars.Load();
+-            if (!_avatars.Ready) return null;
+-            var hair = PositionUtility.GroupColor((PositionGroup)group);
+-            var stand = _avatars.CreateStand(player.Id, AvatarLibrary.Kit(club.EmblemIndex), hair, PortraitPixels, gender: player.Gender);
++            var stand = AvatarPhotos.Enabled ? AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, PortraitPixels, false) : null;
++            if (stand == null)
++            {
++                if (!_avatars.Ready) _avatars.Load();
++                if (!_avatars.Ready) return null;
++                var hair = PositionUtility.GroupColor((PositionGroup)group);
++                stand = _avatars.CreateStand(player.Id, AvatarLibrary.Kit(club.EmblemIndex), hair, PortraitPixels, gender: player.Gender);
++            }
++
+             if (stand == null) return null;
+ 
+             _portrait = stand;
+diff --git a/Assets/Scripts/UI/ClubEventView.cs b/Assets/Scripts/UI/ClubEventView.cs
+index b8dc9e3..d8e71a2 100644
+--- a/Assets/Scripts/UI/ClubEventView.cs
++++ b/Assets/Scripts/UI/ClubEventView.cs
+@@ -457,6 +457,12 @@ namespace SoccerClub.UI
+         /// </summary>
+         void DrawPortrait(Rect box, float size, Vector2 offset, Player p, Club club)
+         {
++            if (AvatarPhotos.Enabled)
++            {
++                AvatarPhotos.DrawBust(box, p, club);
++                return;
++            }
++
+             var texture = PortraitOf(p, club);
+             if (texture == null) return;
+             float k = size / 160f;
+diff --git a/Assets/Scripts/UI/IMatchScene3D.cs b/Assets/Scripts/UI/IMatchScene3D.cs
+index 7923ffa..eac4a62 100644
+--- a/Assets/Scripts/UI/IMatchScene3D.cs
++++ b/Assets/Scripts/UI/IMatchScene3D.cs
+@@ -23,6 +23,9 @@ namespace SoccerClub.UI
+         /// <summary>試合の前に、ピッチと選手を少しずつ用意する（1回に1つ）。まだ残っていれば true。</summary>
+         bool Prepare(Club home, Club away);
+ 
++        /// <summary>両クラブの色が近いので、アウェイのシャツとパンツの色を入れ替えるか。</summary>
++        bool AwaySwapped(Club home, Club away);
++
+         /// <summary>round の回の場面 id の、seconds 秒目を描いた絵。用意できなければ null。</summary>
+         Texture Render(MatchResult result, int round, string id, float seconds);
+     }
+diff --git a/Assets/Scripts/UI/MatchScreenView.Broadcast.cs b/Assets/Scripts/UI/MatchScreenView.Broadcast.cs
+index 3f23432..5fac3c6 100644
+--- a/Assets/Scripts/UI/MatchScreenView.Broadcast.cs
++++ b/Assets/Scripts/UI/MatchScreenView.Broadcast.cs
+@@ -53,7 +53,7 @@ namespace SoccerClub.UI
+         const float BcSaveLength = 0.30f;
+         const float BcSaveIn = 0.08f;
+         const float BcSaveOut = 0.08f;
+-        const float BcSaveCenterX = 960f;
++        const float BcSaveCenterX = 860f; // 右の勝負の札（x 1056 から）に重ならない所
+         const float BcSaveCenterY = 300f;
+         const float BcSaveShadow = 4f;
+         const int BcSaveFontSize = 140;
+@@ -348,6 +348,7 @@ namespace SoccerClub.UI
+         /// <summary>顔の枠に、横歩きの 1 コマを頭と上半身が入るように描く（上部の 11 人のカードと同じ切り方）。</summary>
+         void BcDrawFace(Rect area, Player player, Position position, Club club, float alpha, float scale = 0.8f)
+         {
++            if (DrawMatchPhoto(area, player, club, alpha)) return;
+             var frames = Frames(player, position, club);
+             var walk = frames != null ? frames.WalkSide : null;
+             if (walk == null || walk.Length == 0) return;
+diff --git a/Assets/Scripts/UI/MatchScreenView.Opening.cs b/Assets/Scripts/UI/MatchScreenView.Opening.cs
+index 979fa12..3f495d5 100644
+--- a/Assets/Scripts/UI/MatchScreenView.Opening.cs
++++ b/Assets/Scripts/UI/MatchScreenView.Opening.cs
+@@ -376,6 +376,7 @@ namespace SoccerClub.UI
+             var inner = new Rect(face.x + 4f, face.y + 4f, face.width - 8f, face.height - 8f);
+             RoundRect(inner, BcAlpha(BcFace, alpha), 9f);
+             if (player == null) return;
++            if (DrawMatchPhoto(inner, player, club, alpha)) return;
+             var texture = crowd != null ? crowd.WalkSide(player.Id) : null;
+             if (texture != null)
+             {
+@@ -413,7 +414,9 @@ namespace SoccerClub.UI
+         {
+             Position position;
+             var player = FocusPlayer(sheet, out position);
+-            if (player != null) PsStand(player, position, null, club);
++            if (player == null) return;
++            if (AvatarPhotos.EnabledInMatch) AvatarPhotos.Bust(player, club, club == _photoAway);
++            else PsStand(player, position, null, club);
+         }
+ 
+         static Player FocusPlayer(TeamSheet sheet, out Position position)
+@@ -457,8 +460,9 @@ namespace SoccerClub.UI
+             GUI.color = Color.white;
+             // 版 2.10：メイン画面の歩きの絵（168 の高さ）を 2.5 倍に伸ばしていて荒かったので、
+             // インタビューと同じ正面の立ち絵（999 の高さ）を使う。作れないときだけ歩きの絵。
+-            var texture = PsStand(player, position, null, club);
+-            if (texture == null && crowd != null) texture = crowd.WalkSide(player.Id);
++            bool photo = DrawMatchPhoto(inner, player, club, alpha);
++            var texture = photo ? null : PsStand(player, position, null, club);
++            if (!photo && texture == null && crowd != null) texture = crowd.WalkSide(player.Id);
+             if (texture != null)
+             {
+                 float h = inner.height * 1.8f;
+@@ -469,7 +473,7 @@ namespace SoccerClub.UI
+                 GUI.EndGroup();
+                 GUI.color = Color.white;
+             }
+-            else
++            else if (!photo)
+             {
+                 BcDrawFace(inner, player, position, club, alpha, 0.8f * inner.height / 130f);
+             }
+diff --git a/Assets/Scripts/UI/MatchScreenView.Overlay.cs b/Assets/Scripts/UI/MatchScreenView.Overlay.cs
+index f624f43..34c2ce3 100644
+--- a/Assets/Scripts/UI/MatchScreenView.Overlay.cs
++++ b/Assets/Scripts/UI/MatchScreenView.Overlay.cs
+@@ -406,7 +406,8 @@ namespace SoccerClub.UI
+             else RoundOutline(card, CardLine, 2f, 16f);
+             if (slot == null || slot.Player == null) return;
+ 
+-            var frames = Frames(slot.Player, slot.Slot, club);
++            bool photo = DrawMatchPhoto(avatarArea, slot.Player, club, 1f);
++            var frames = photo ? null : Frames(slot.Player, slot.Slot, club);
+             var walk = frames != null ? frames.WalkSide : null;
+             if (walk != null && walk.Length > 0)
+             {
+diff --git a/Assets/Scripts/UI/MatchScreenView.PostShow.cs b/Assets/Scripts/UI/MatchScreenView.PostShow.cs
+index 9089000..4eade4a 100644
+--- a/Assets/Scripts/UI/MatchScreenView.PostShow.cs
++++ b/Assets/Scripts/UI/MatchScreenView.PostShow.cs
+@@ -173,6 +173,7 @@ namespace SoccerClub.UI
+             GUI.DrawTexture(inner, Texture2D.whiteTexture);
+             GUI.color = Color.white;
+             if (player == null) return;
++            if (DrawMatchPhoto(inner, player, club, alpha)) return;
+             var texture = crowd != null ? crowd.WalkSide(player.Id) : null;
+             if (texture != null)
+             {
+@@ -292,7 +293,21 @@ namespace SoccerClub.UI
+             string id = player != null ? player.Id : staff != null ? staff.Id : null;
+             if (string.IsNullOrEmpty(id) || club == null) return null;
+             string key = id + ":" + club.EmblemIndex + ":" + (player != null ? ((int)PositionUtility.GroupOf(position)).ToString() : "suit");
++            bool photo = player != null && AvatarPhotos.EnabledInMatch;
++            if (photo) key += ":3d";
+             if (_psStand != null && _psStandKey == key) return _psStand;
++            if (photo)
++            {
++                var shot = AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true);
++                if (shot != null)
++                {
++                    if (_psStand != null) UnityEngine.Object.Destroy(_psStand);
++                    _psStand = shot;
++                    _psStandKey = key;
++                    return _psStand;
++                }
++            }
++
+             if (!_avatars.Ready) _avatars.Load();
+             if (!_avatars.Ready) return null;
+             if (_psStand != null) UnityEngine.Object.Destroy(_psStand);
+diff --git a/Assets/Scripts/UI/MatchScreenView.cs b/Assets/Scripts/UI/MatchScreenView.cs
+index aa349d6..8ec40e5 100644
+--- a/Assets/Scripts/UI/MatchScreenView.cs
++++ b/Assets/Scripts/UI/MatchScreenView.cs
+@@ -1199,6 +1199,17 @@ namespace SoccerClub.UI
+ 
+         // ---- 素材 ----
+ 
++        /// <summary>アウェイの色を入れ替えている試合の、アウェイのクラブ（顔の写真も同じ色で撮る）。</summary>
++        Club _photoAway;
++
++        /// <summary>試合画面が 3D のとき、顔の枠に 3D の写真を描く。2D のときは何もせず false。</summary>
++        bool DrawMatchPhoto(Rect area, Player player, Club club, float alpha)
++        {
++            if (!AvatarPhotos.EnabledInMatch || player == null || club == null) return false;
++            AvatarPhotos.DrawBust(area, player, club, alpha, club == _photoAway);
++            return true;
++        }
++
+         void RememberFixture(Fixture fixture)
+         {
+             string key = fixture.Id ?? "";
+@@ -1209,6 +1220,8 @@ namespace SoccerClub.UI
+             foreach (var pair in _shootFrames)
+                 DestroyAll(pair.Value);
+             _shootFrames.Clear();
++            _photoAway = null;
++            if (AvatarPhotos.EnabledInMatch && Main3DHook.MatchScene.AwaySwapped(fixture.Home, fixture.Away)) _photoAway = fixture.Away;
+             _figureKey = key;
+         }
+ 
+diff --git a/Assets/Scripts/UI/MiniEventSpotlight.cs b/Assets/Scripts/UI/MiniEventSpotlight.cs
+index a328d2d..7cfc2c0 100644
+--- a/Assets/Scripts/UI/MiniEventSpotlight.cs
++++ b/Assets/Scripts/UI/MiniEventSpotlight.cs
+@@ -75,8 +75,10 @@ namespace SoccerClub.UI
+             StaffMember unused;
+             session.TryClubPerson(cue.LeftId, out left, out unused);
+             session.TryClubPerson(cue.RightId, out right, out unused);
+-            EnsurePortrait(ref _left, ref _leftKey, cue.LeftId, left, club);
+-            EnsurePortrait(ref _right, ref _rightKey, cue.RightId, right, club);
++            // 3D の写真は、2 人とも選手のときだけ（スタッフの 3D がまだ無いので、絵の種類が混ざらないようにする）。
++            bool photo = AvatarPhotos.Enabled && left != null && right != null;
++            EnsurePortrait(ref _left, ref _leftKey, cue.LeftId, left, club, photo);
++            EnsurePortrait(ref _right, ref _rightKey, cue.RightId, right, club, photo);
+ 
+             var previous = GUI.color;
+             GUI.color = Color.white;
+@@ -149,13 +151,19 @@ namespace SoccerClub.UI
+             return player != null ? player.BestPosition().ToString() : "選手";
+         }
+ 
+-        void EnsurePortrait(ref Texture2D texture, ref string key, string id, Player player, Club club)
++        void EnsurePortrait(ref Texture2D texture, ref string key, string id, Player player, Club club, bool photo)
+         {
+-            string want = (id ?? "") + ":" + (club != null ? club.EmblemIndex : -1);
++            string want = (id ?? "") + ":" + (club != null ? club.EmblemIndex : -1) + (photo ? ":3d" : "");
+             if (key == want) return;
+             Release(ref texture, ref key);
+             key = want;
+             if (string.IsNullOrEmpty(id) || club == null) return;
++            if (photo)
++            {
++                texture = AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true);
++                if (texture != null) return;
++            }
++
+             if (!_loaded)
+             {
+                 _loaded = true;
+diff --git a/Assets/Scripts/UI/SkillTrainingView.cs b/Assets/Scripts/UI/SkillTrainingView.cs
+index 61fb66c..872e848 100644
+--- a/Assets/Scripts/UI/SkillTrainingView.cs
++++ b/Assets/Scripts/UI/SkillTrainingView.cs
+@@ -416,6 +416,12 @@ namespace SoccerClub.UI
+ 
+             _standKey = key;
+             if (string.IsNullOrEmpty(id) || club == null) return;
++            if (staff == null && player != null && AvatarPhotos.Enabled)
++            {
++                _stand = AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true);
++                if (_stand != null) return;
++            }
++
+             if (!_libraryLoaded)
+             {
+                 _libraryLoaded = true;
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 6bc6480..2dc89b4 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -458,6 +458,27 @@ namespace SoccerLife.Adv
+             return true;
+         }
+ 
++        /// <summary>写真用の決まった姿：立って正面を向き、ふつうの顔。mouthOpen なら話している口にする。まばたきはしない。</summary>
++        public void PoseForPhoto(bool mouthOpen)
++        {
++            _posture = PostureMode.Stand;
++            _walkBlend = 0f;
++            _sitBlend = 0f;
++            _animTime = 0f;
++            ClearGesture();
++            _talkBounceAmp = 0f;
++            _sayText = "";
++            SetExpression("normal");
++            if (mouthOpen)
++            {
++                _saying = true;
++                _sayMouthStep = 3;
++                RefreshFace();
++                _saying = false;
++            }
++            ApplyPose(0f);
++        }
++
+         static Vector3 SafeNormalize(Vector3 v)
+         {
+             float m = v.magnitude;
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs b/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
+new file mode 100644
+index 0000000..5eae655
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
+@@ -0,0 +1,220 @@
++using System.Collections.Generic;
++using SoccerClub.UI;
++using UnityEngine;
++
++namespace SoccerLife.Adv
++{
++    /// <summary>
++    /// 劇・試合と同じ 3D のキャラを写真に撮り、2D の画面（顔の枠・立ち絵）に渡す。通常のビルドでも動く。
++    /// 体は 1 人分だけ作り、髪型・髪の色・装飾・ユニフォームを付け替えて撮る。20 秒使われなかったら片づける。
++    /// 劇・試合の舞台と同じレイヤーを使うが、離れた場所に置き、光は撮る間だけつける。
++    /// </summary>
++    public sealed class AdvPortraitStudio : MonoBehaviour, IPortraitStudio
++    {
++        const int Layer = AdvStage.AdvLayer;
++        const float IdleCloseSeconds = 20f;
++        const float Fov = 14f;
++        const float FootMargin = 0.0165f;       // 足元の下の余白（1＝背の高さ）
++        const float StandHeight = 1.175f;       // 立ち絵の枠の高さ
++        const float BustBottom = 0.30f;
++        const float BustTopMin = 1.10f;
++        const float BustTopMax = 1.34f;         // ウサ耳の先は切れてよい
++        const float BustYaw = 18f;
++        const float TopMargin = 0.02f;
++        static readonly Vector3 Place = new Vector3(1000f, 0f, 400f);
++        static readonly Vector3 SunTravelDir = new Vector3(-0.627f, -0.643f, -0.439f).normalized; // 劇のキャラ確認（AdvStage）と同じ光
++
++        GameObject _root;
++        Camera _cam;
++        Light _light;
++        AdvCharacter _character;
++        float _lastUse;
++        readonly List<Light> _dimmed = new List<Light>();
++
++        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
++        static void Boot()
++        {
++            if (Application.isBatchMode) return;
++            var go = new GameObject("AdvPortraitStudio");
++            DontDestroyOnLoad(go);
++            AvatarPhotos.Studio = go.AddComponent<AdvPortraitStudio>();
++        }
++
++        void OnDestroy()
++        {
++            Close();
++            if (ReferenceEquals(AvatarPhotos.Studio, this)) AvatarPhotos.Studio = null;
++        }
++
++        void Update()
++        {
++            if (_root != null && Time.unscaledTime - _lastUse > IdleCloseSeconds) Close();
++        }
++
++        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen)
++        {
++            if (!Dress(displayName, male, emblemIndex, false, mouthOpen, 0f)) return null;
++            int height = pixelHeight > 0 ? pixelHeight : AvatarLibrary.SheetHeight;
++            int width = Mathf.RoundToInt(height * AvatarLibrary.SheetWidth / (float)AvatarLibrary.SheetHeight);
++            // とがった髪やウサ耳で枠から出る人は、全体を小さくして入れる
++            float tall = Mathf.Max(StandHeight, Top() + TopMargin + FootMargin);
++            return Shoot(-FootMargin, tall, width, height);
++        }
++
++        public Texture2D Bust(string displayName, bool male, int emblemIndex, bool swapColors, int size)
++        {
++            if (!Dress(displayName, male, emblemIndex, swapColors, false, BustYaw)) return null;
++            float top = Mathf.Clamp(Top() + TopMargin, BustTopMin, BustTopMax);
++            return Shoot(BustBottom, top - BustBottom, size, size);
++        }
++
++        bool Dress(string displayName, bool male, int emblemIndex, bool swapColors, bool mouthOpen, float yaw)
++        {
++            _lastUse = Time.unscaledTime;
++            string style = AdvLook.HairStyleFor(displayName, male);
++            if (_root == null) Open(style);
++            if (_character == null || _character.Root == null) return false;
++            _character.SetHairStyle(style);
++            _character.SetHairColor(AdvLook.HairColorFor(displayName));
++            _character.SetAccessory(AdvAccessory.PickFor(displayName, male));
++            _character.ApplyClubColor(emblemIndex, swapColors);
++            _character.SetYaw(yaw);
++            _character.PoseForPhoto(mouthOpen);
++            return true;
++        }
++
++        void Open(string style)
++        {
++            _root = new GameObject("AdvPortraitStudioRoot");
++            DontDestroyOnLoad(_root);
++            _root.transform.position = Place;
++
++            var cgo = new GameObject("AdvPortraitCamera");
++            cgo.transform.SetParent(_root.transform, false);
++            _cam = cgo.AddComponent<Camera>();
++            _cam.enabled = false;
++            _cam.orthographic = false;
++            _cam.fieldOfView = Fov;
++            _cam.nearClipPlane = 0.5f;
++            _cam.farClipPlane = 20f;
++            _cam.clearFlags = CameraClearFlags.SolidColor;
++            _cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
++            _cam.allowHDR = false;
++            _cam.allowMSAA = true;
++            // キャラは +Z を向いて立つ。カメラは正面から見る
++            cgo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
++
++            var lgo = new GameObject("AdvPortraitLight");
++            lgo.transform.SetParent(_root.transform, false);
++            _light = lgo.AddComponent<Light>();
++            _light.enabled = false;
++            _light.type = LightType.Directional;
++            _light.shadows = LightShadows.None;
++            _light.intensity = 1f;
++            _light.color = Color.white;
++            lgo.transform.rotation = Quaternion.LookRotation(SunTravelDir, Vector3.up);
++
++            _character = new AdvCharacter(Layer, _root.transform, style);
++            _character.SetVisible(false);
++        }
++
++        /// <summary>髪と装飾のいちばん高い所（足元から。1＝背の高さ）。</summary>
++        float Top()
++        {
++            float top = 1f;
++            foreach (var filter in _character.Root.GetComponentsInChildren<MeshFilter>(true))
++            {
++                if (filter.sharedMesh == null || !filter.gameObject.activeSelf || (!filter.name.StartsWith("adv_hair") && filter.name != "adv_accessory")) continue;
++                // 隠している間は Renderer.bounds が古いことがあるので、形の箱の 8 つの角から求める
++                var box = filter.sharedMesh.bounds;
++                var toWorld = filter.transform.localToWorldMatrix;
++                for (int i = 0; i < 8; i++)
++                {
++                    var side = new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f);
++                    top = Mathf.Max(top, toWorld.MultiplyPoint3x4(box.center + Vector3.Scale(box.extents, side)).y - _root.transform.position.y);
++                }
++            }
++
++            return top;
++        }
++
++        Texture2D Shoot(float bottom, float worldHeight, int width, int height)
++        {
++            float distance = worldHeight * 0.5f / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
++            _cam.transform.localPosition = new Vector3(0f, bottom + worldHeight * 0.5f, distance);
++            // ほかの舞台（劇・試合）が作られるとき、カメラと光からこのレイヤーを外すので、撮るたびに付け直す
++            _cam.cullingMask = 1 << Layer;
++            _light.cullingMask = 1 << Layer;
++
++            // 試合の舞台の光が写らないように、撮る間だけ消す
++            _dimmed.Clear();
++            foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
++            {
++                if (l == _light || !l.enabled || (l.cullingMask & (1 << Layer)) == 0) continue;
++                l.enabled = false;
++                _dimmed.Add(l);
++            }
++
++            var active = RenderTexture.active;
++            var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 4);
++            var flat = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 1);
++            Texture2D photo = null;
++            try
++            {
++                _light.enabled = true;
++                _character.SetVisible(true);
++                _cam.targetTexture = target;
++                _cam.aspect = width / (float)height;
++                _cam.Render();
++                Graphics.Blit(target, flat);
++                RenderTexture.active = flat;
++                photo = new Texture2D(width, height, TextureFormat.RGBA32, false)
++                {
++                    name = "adv_photo", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
++                };
++                photo.ReadPixels(new Rect(0f, 0f, width, height), 0, 0, false);
++                CleanEdges(photo);
++            }
++            finally
++            {
++                _cam.targetTexture = null;
++                _character.SetVisible(false);
++                _light.enabled = false;
++                foreach (var l in _dimmed) if (l != null) l.enabled = true;
++                _dimmed.Clear();
++                RenderTexture.active = active;
++                RenderTexture.ReleaseTemporary(target);
++                RenderTexture.ReleaseTemporary(flat);
++            }
++
++            return photo;
++        }
++
++        /// <summary>ふちの点は、透明な黒と混ざって暗くなっている。画面に重ねたときに黒い縁が出ないよう、元の色に戻す。</summary>
++        static void CleanEdges(Texture2D photo)
++        {
++            var pixels = photo.GetPixels32();
++            for (int i = 0; i < pixels.Length; i++)
++            {
++                int a = pixels[i].a;
++                if (a == 0 || a == 255) continue;
++                pixels[i].r = (byte)Mathf.Min(255, pixels[i].r * 255 / a);
++                pixels[i].g = (byte)Mathf.Min(255, pixels[i].g * 255 / a);
++                pixels[i].b = (byte)Mathf.Min(255, pixels[i].b * 255 / a);
++            }
++
++            photo.SetPixels32(pixels);
++            photo.Apply(false, false);
++        }
++
++        void Close()
++        {
++            if (_character != null) _character.Dispose();
++            _character = null;
++            if (_root != null) Destroy(_root);
++            _root = null;
++            _cam = null;
++            _light = null;
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Main3DLoadTest.cs b/Assets/SoccerLife/Scripts/Main3DLoadTest.cs
+index d6b3547..1c0a4aa 100644
+--- a/Assets/SoccerLife/Scripts/Main3DLoadTest.cs
++++ b/Assets/SoccerLife/Scripts/Main3DLoadTest.cs
+@@ -150,7 +150,10 @@ namespace SoccerLife.Characters
+         const float OutlineWidth = 0.07f;       // 敷地の 1 あたり。距離100で約 1.5px
+         readonly Material[] _matFace = new Material[2];
+         readonly Dictionary<string, Material> _matHair = new Dictionary<string, Material>();
+-        static readonly Color[] HairColors = { new Color(0.30f, 0.22f, 0.17f), new Color(0.16f, 0.15f, 0.18f), new Color(0.62f, 0.45f, 0.28f), new Color(0.85f, 0.72f, 0.40f), new Color(0.70f, 0.25f, 0.20f) };
++        static readonly Color[] HairColors = { new Color(0.30f, 0.22f, 0.17f), new Color(0.16f, 0.15f, 0.18f), new Color(0.62f, 0.45f, 0.28f), new Color(0.85f, 0.72f, 0.40f), new Color(0.70f, 0.25f, 0.20f), new Color(0.56f, 0.58f, 0.64f) };
++        // AdvLook の髪の色（茶・黒・金・赤茶・灰）→ HairColors の番号
++        static readonly int[] LookHairColor = { 2, 1, 3, 4, 5 };
++        const int HashedHairColors = 5; // スタッフの髪の色は、今までの 5 色から選ぶ
+         static readonly Color Sky = new Color(0.62f, 0.80f, 0.95f, 1f);
+ 
+         // 敷地の拡大倍率（×1 / ×1.5 / ×2）と飾りのダミー（0 / 10 / 20 / 40 個）
+@@ -3154,7 +3157,18 @@ namespace SoccerLife.Characters
+             uint h = StableHash(snap.Id);
+             string hairId = ResolveHairId(g, h);
+             if (hairId == null) return null;
+-            int hairColor = (int)((h / (uint)HairIdsByGender[g].Length) % (uint)HairColors.Length);
++            int hairColor = (int)((h / (uint)HairIdsByGender[g].Length) % (uint)HashedHairColors);
++            // 選手は、試合・劇・顔の写真と同じ髪型と髪の色にする（名前から決まる）
++            var player = AvatarLibrary.FaceLookup != null ? AvatarLibrary.FaceLookup(snap.Id) : null;
++            if (player != null)
++            {
++                string look = SoccerLife.Adv.AdvLook.HairStyleFor(player.Name, g == 0);
++                if (LoadCharPrefab(look) != null)
++                {
++                    hairId = look;
++                    hairColor = LookHairColor[SoccerLife.Adv.AdvLook.HairColorIndexFor(player.Name)];
++                }
++            }
+ 
+             var root = new GameObject("main3d_" + snap.Id);
+             root.transform.position = startPos;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+index 9c247ea..77d0a83 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+@@ -53,7 +53,7 @@ namespace SoccerLife.Match3D
+         }
+ 
+         /// <summary>両クラブの 1 色目が近く、アウェイの 2 色目のほうが見分けやすいか。</summary>
+-        static bool NeedsAwaySwap(int home, int away)
++        public static bool NeedsAwaySwap(int home, int away)
+         {
+             var clubs = WorldFactory.Clubs;
+             if (clubs == null || clubs.Length == 0) return false;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs b/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
+index 0ee7343..85aa514 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
+@@ -98,6 +98,11 @@ namespace SoccerLife.Match3D
+             return _stage.PrepareNextActor();
+         }
+ 
++        public bool AwaySwapped(Club home, Club away)
++        {
++            return home != null && away != null && MatchPitchStage.NeedsAwaySwap(home.EmblemIndex, away.EmblemIndex);
++        }
++
+         public Texture Render(MatchResult result, int round, string id, float seconds)
+         {
+             if (result == null || result.Home == null || result.Away == null) return null;

@@ -1,0 +1,9 @@
+id,name,weight_male,weight_female
+glasses_round,メガネ（丸）,10,8
+glasses_square,メガネ（四角）,12,6
+ribbon,リボン,0,5
+flower,花の髪飾り,0,4
+star_pin,星のヘアピン,4,4
+ears_cat,猫耳,3,3
+ears_bear,熊耳,3,3
+ears_bunny,ウサ耳,2,2

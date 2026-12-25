@@ -1,6 +1,9 @@
 ﻿# 依頼ファイル（Builds\request-agy.run）を見つけたら agy-tasks-check.bat を1回動かす。
 # agy-watch.vbs から呼ばれる。中身が test なら記録だけして終わる。diag なら電源の記録を読んで書き出すだけ。
-# unity なら Unity でこのプロジェクトを開く。register ならタスクの設定を登録し直す。それ以外は中身に関係なく、決まった bat だけを動かす。
+# unity なら Unity でこのプロジェクトを開く。unity-restart なら、固まっているときだけ Unity を閉じて開き直す。
+# notify なら、スマホへ試しの通知を送るだけ。始まりと終わりにも notify.ps1 で通知を送る。
+# Antigravity を動かす間は unity-guard.ps1 が見張り、固まったら開き直す（Builds\unity-guard.txt に off と書くと見張らない）。
+# register ならタスクの設定を登録し直す。それ以外は中身に関係なく、決まった bat だけを動かす。
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $request = Join-Path (Join-Path $root "Builds") "request-agy.run"
@@ -40,14 +43,66 @@ if ($text -eq "unity") {
     exit 0
 }
 
+function Send-Notice($title, $message, $tag, $priority = 3) {
+    try {
+        $r = & (Join-Path $PSScriptRoot "notify.ps1") -Title $title -Message $message -Tag $tag -Priority $priority
+        if ("$r" -like "送れなかった*") { Write-Status "NOTIFY $r" }
+    } catch { Write-Status "NOTIFY 送れなかった $($_.Exception.Message)" }
+}
+
+# TASKS.md の一覧から、番号と状態を読む
+function Get-TaskStates {
+    $states = [ordered]@{}
+    try {
+        foreach ($line in (Get-Content -LiteralPath (Join-Path $root "ai\TASKS.md") -Encoding UTF8)) {
+            if ($line -match '^\|\s*(T-\d+)\s*\|.*\|\s*([^|]+?)\s*\|\s*$') { $states[$Matches[1]] = $Matches[2] }
+        }
+    } catch { }
+    return $states
+}
+
+if ($text -eq "notify") {
+    Write-Status ("NOTIFY " + (& (Join-Path $PSScriptRoot "notify.ps1") -Title "soccer_life 通知のテスト" -Message "届きました。作業の始まりと終わりをここにお知らせします。" -Tag "soccer"))
+    exit 0
+}
+
+if ($text -eq "unity-restart") {
+    try { Write-Status ("UNITY " + (& (Join-Path $PSScriptRoot "unity-guard.ps1") -Once)) }
+    catch { Write-Status "UNITY FAILED $($_.Exception.Message)" }
+    exit 0
+}
+
 if ($text -eq "register") {
     & (Join-Path $PSScriptRoot "register.ps1")
     & (Join-Path (Split-Path $PSScriptRoot -Parent) "pc-wake\register.ps1")
     exit 0
 }
 
+# 始める前に、固まった Unity が残っていれば開き直す。使えるようになるまで待つ
+$switchFile = Join-Path (Join-Path $root "Builds") "unity-guard.txt"
+$guardOff = (Test-Path -LiteralPath $switchFile) -and "$(Get-Content -LiteralPath $switchFile -TotalCount 1)".Trim() -eq "off"
+if (-not $guardOff) {
+    try {
+        $r = "$(& (Join-Path $PSScriptRoot "unity-guard.ps1") -Once)"
+        if ($r -notlike "動いているので*") {
+            Write-Status "UNITY $r"
+            Start-Sleep -Seconds 180
+        }
+    } catch { Write-Status "UNITY FAILED $($_.Exception.Message)" }
+}
+
+$guard = $null
 Write-Status "START"
+$before = Get-TaskStates
+$waiting = @($before.Keys | Where-Object { $before[$_] -notlike "完了*" -and $before[$_] -notlike "確認待ち*" } | Sort-Object)
+Send-Notice "作業を始めました" ("残りのタスク：" + $(if ($waiting) { $waiting -join "、" } else { "なし" }) + "（最長30分）") "arrow_forward"
+$rc = -1
 try {
+    if (-not $guardOff) {
+        $guardArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot "unity-guard.ps1")`" -ParentPid $PID"
+        $guard = Start-Process -FilePath "powershell.exe" -ArgumentList $guardArgs -WindowStyle Hidden -PassThru
+        Start-Sleep -Seconds 20  # 見張りが Unity を起こし始めてからつなぐ（つながるのが遅いと、Unity の道具が使えないまま始まる）
+    }
     Set-Location -LiteralPath $root
     & cmd.exe /d /c ".\agy-tasks-check.bat auto"
     $rc = $LASTEXITCODE
@@ -57,3 +112,16 @@ try {
 } catch {
     Write-Status "FAILED $($_.Exception.Message)"
 }
+
+# 状態が変わったタスクと、途中のタスクを知らせる
+$after = Get-TaskStates
+$done = @($after.Keys | Where-Object { $after[$_] -like "確認待ち*" -and $before[$_] -ne $after[$_] } | Sort-Object)
+$left = @($after.Keys | Where-Object { $after[$_] -like "*続きから*" -or $after[$_] -like "作業中*" } | Sort-Object)
+$lines = @()
+if ($done) { $lines += ($done -join "、") + " が確認待ちになりました。Claude Code に確認を頼んでください。" }
+if ($left) { $lines += ($left -join "、") + " は途中です。続きがあります。" }
+if ($rc -eq 9) { Send-Notice "起動しませんでした" "Antigravity はもう動いています。" "information_source" }
+elseif ($rc -ne 0) { Send-Notice "作業が途中で止まりました" (($lines + "番号 $rc（3 は30分の時間切れの見込み）。") -join "`n") "warning" 4 }
+elseif ($done) { Send-Notice "作業が終わりました" ($lines -join "`n") "white_check_mark" 4 }
+elseif ($left) { Send-Notice "途中まで終わりました" ($lines -join "`n") "pause_button" 4 }
+else { Send-Notice "作業が終わりました" "進んだタスクはありませんでした。Claude に状況を聞いてください。" "grey_question" 4 }

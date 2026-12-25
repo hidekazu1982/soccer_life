@@ -1,0 +1,628 @@
+diff --git a/Assets/SoccerLife/Resources/Adv/SoccerLifeAdvToon.shader b/Assets/SoccerLife/Resources/Adv/SoccerLifeAdvToon.shader
+index 13ac670..19c2a37 100644
+--- a/Assets/SoccerLife/Resources/Adv/SoccerLifeAdvToon.shader
++++ b/Assets/SoccerLife/Resources/Adv/SoccerLifeAdvToon.shader
+@@ -26,6 +26,7 @@ Shader "SoccerLife/AdvToon"
+         _OutlineOuterPush ("Outline Outer Push (m, hair only)", Float) = 0
+         _UseSmoothNormal ("Use Smooth Normal (UV3) For Outline", Range(0, 1)) = 0
+         _StencilRef ("Stencil Ref (hair = 1)", Float) = 0
++        _FaceTint ("Face Tint (sRGB, body only)", Color) = (1,1,1,1)
+     }
+     SubShader
+     {
+@@ -60,14 +61,17 @@ Shader "SoccerLife/AdvToon"
+             float _SatThreshold;
+             float _HueRange;
+             float _HueSoftness;
++            fixed4 _FaceTint;
+ 
+-            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
++            // face.x：1 なら顔の正面（AdvCharacter が体のメッシュに付ける。髪や装飾には無いので 0）
++            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; float2 face : TEXCOORD1; };
+             struct v2f
+             {
+                 float4 pos : SV_POSITION;
+                 float2 uv : TEXCOORD0;
+                 float3 n : TEXCOORD1;
+                 float3 worldPos : TEXCOORD2;
++                float face : TEXCOORD3;
+             };
+ 
+             float3 RgbToHsv(float3 c)
+@@ -118,6 +122,7 @@ Shader "SoccerLife/AdvToon"
+                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                 o.n = UnityObjectToWorldNormal(v.normal);
+                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
++                o.face = v.face.x;
+                 return o;
+             }
+ 
+@@ -125,7 +130,9 @@ Shader "SoccerLife/AdvToon"
+             {
+                 float3 srgb = tex2D(_MainTex, i.uv).rgb;
+                 if (_KeyColorOn > 0.5) srgb = Recolor(srgb);
+-                srgb *= _Color.rgb;
++                // 顔の絵は眉から下にしか塗りが無い。おでこは体の面が見えるので、顔の絵と同じ色にし、影も付けない
++                float face = _KeyColorOn > 0.5 ? saturate(i.face) : 0.0;
++                srgb *= lerp(_Color.rgb, _FaceTint.rgb, face);
+ 
+                 // Blender 試作と同じ Linear 空間で髪ティント・明暗2段階・縁の光を計算する
+                 float3 lin = GammaToLinearSpace(saturate(srgb));
+@@ -135,7 +142,7 @@ Shader "SoccerLife/AdvToon"
+                 float3 l = normalize(_WorldSpaceLightPos0.xyz);
+                 float ndl = saturate(dot(n, l));
+                 float lit = smoothstep(_Threshold - 0.03, _Threshold + 0.03, ndl);
+-                lin *= lerp(_ShadeColor.rgb, float3(1.0, 1.0, 1.0), lit);
++                lin *= lerp(_ShadeColor.rgb, float3(1.0, 1.0, 1.0), max(lit, face));
+ 
+                 // 縁の光（LayerWeight Facing 相当）
+                 float3 v = normalize(_WorldSpaceCameraPos.xyz - i.worldPos);
+diff --git a/Assets/SoccerLife/Resources/Theater/TheaterBeam.shader b/Assets/SoccerLife/Resources/Theater/TheaterBeam.shader
+new file mode 100644
+index 0000000..98bd599
+--- /dev/null
++++ b/Assets/SoccerLife/Resources/Theater/TheaterBeam.shader
+@@ -0,0 +1,60 @@
++// soccer_life 3D劇のスポットライトの光のすじ（Built-in、光を足すだけ）。StageBeams が使う。
++// Resources/Theater に置き、ビルドでシェーダーが抜けるのを防ぐ。
++Shader "SoccerLife/TheaterBeam"
++{
++    Properties
++    {
++        _Color ("Color", Color) = (1,1,1,1)
++        _Strength ("Strength", Range(0, 1)) = 0.4
++        _Round ("Round Glow (1) / Beam (0)", Range(0, 1)) = 0
++    }
++    SubShader
++    {
++        Tags { "RenderType" = "Transparent" "Queue" = "Transparent" "IgnoreProjector" = "True" }
++
++        Pass
++        {
++            Cull Off
++            ZWrite Off
++            ZTest LEqual
++            Blend One One, Zero One
++
++            CGPROGRAM
++            #pragma vertex vert
++            #pragma fragment frag
++            #include "UnityCG.cginc"
++
++            fixed4 _Color;
++            float _Strength;
++            float _Round;
++
++            struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
++            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
++
++            v2f vert(appdata v)
++            {
++                v2f o;
++                o.pos = UnityObjectToClipPos(v.vertex);
++                o.uv = v.uv;
++                return o;
++            }
++
++            fixed4 frag(v2f i) : SV_Target
++            {
++                float2 p = i.uv * 2.0 - 1.0;
++                float a;
++                if (_Round > 0.5)
++                {
++                    a = pow(saturate(1.0 - length(p)), 1.6);
++                }
++                else
++                {
++                    // 左右のふちと先ほど、うすく
++                    a = smoothstep(0.0, 1.0, 1.0 - abs(p.x)) * (1.0 - 0.80 * i.uv.y) * (1.0 - smoothstep(0.78, 1.0, i.uv.y));
++                }
++                return fixed4(_Color.rgb * (a * _Strength), 0.0);
++            }
++            ENDCG
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index e7bdedf..c4d61a0 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -690,7 +690,11 @@ namespace SoccerLife.Adv
+         {
+             _bodyHairTint = bodyHairTint;
+             _faceTint = faceTint;
+-            if (_bodyMat != null) _bodyMat.SetColor("_Color", bodyHairTint);
++            if (_bodyMat != null)
++            {
++                _bodyMat.SetColor("_Color", bodyHairTint);
++                _bodyMat.SetColor("_FaceTint", faceTint);
++            }
+             if (_hairMat != null) _hairMat.SetColor("_Color", bodyHairTint);
+             if (_accessoryMat != null) _accessoryMat.SetColor("_Color", bodyHairTint);
+             if (_faceMat != null) _faceMat.SetColor("_Color", faceTint);
+@@ -722,9 +726,7 @@ namespace SoccerLife.Adv
+             /// <summary>胸の前で物を持つ。</summary>
+             Hold,
+             /// <summary>両手を横に上げて喜ぶ。</summary>
+-            Cheer,
+-            /// <summary>両手を高く上げる（カップを掲げる）。</summary>
+-            Lift
++            Cheer
+         }
+ 
+         ArmPose _armPose = ArmPose.Normal;
+@@ -744,7 +746,7 @@ namespace SoccerLife.Adv
+         // 正の数＝腕を下げる、負の数＝上げる
+         static float ArmSpreadOf(ArmPose pose)
+         {
+-            return pose == ArmPose.Hold ? 40f : pose == ArmPose.Lift ? -105f : pose == ArmPose.Cheer ? -82f : 28f;
++            return pose == ArmPose.Hold ? 40f : pose == ArmPose.Cheer ? -82f : 28f;
+         }
+ 
+         /// <summary>歩いた距離に応じて歩きの足の位相を進める。</summary>
+@@ -997,11 +999,55 @@ namespace SoccerLife.Adv
+             }
+ 
+             mesh.bindposes = binds;
++            MarkFace(mesh, body.transform, names);
+             shape = new OutfitShape { Mesh = mesh, BoneNames = names };
+             OutfitShapes[id] = shape;
+             return shape;
+         }
+ 
++        /// <summary>
++        /// 顔の正面の点に、UV2 の x で印（0〜1）を付ける。顔の絵が塗られていないおでこを、顔の絵と同じ色で描くため（SoccerLife/AdvToon の face）。
++        /// 印は、頭の骨に付き、前を向き、あごより上にある点。横へ回りこむほど 0 に近づく。
++        /// </summary>
++        static void MarkFace(Mesh mesh, Transform body, string[] boneNames)
++        {
++            int head = Array.IndexOf(boneNames, "head");
++            var bone = head >= 0 ? FindUnder(body, "head") : null;
++            if (bone == null) return;
++            var rest = RestMatrix(body, bone);
++            float headHeight = rest.MultiplyPoint3x4(Vector3.zero).y; // 頭の骨の付け根。背を 1 としたとき 0.42
++            if (headHeight <= 0f) return;
++            var toModel = rest * mesh.bindposes[head];
++            var verts = mesh.vertices;
++            var normals = mesh.normals;
++            var weights = mesh.boneWeights;
++            if (normals.Length != verts.Length || weights.Length != verts.Length) return;
++            var marks = new List<Vector2>(verts.Length);
++            for (int i = 0; i < verts.Length; i++)
++            {
++                var w = weights[i];
++                float onHead = (w.boneIndex0 == head ? w.weight0 : 0f) + (w.boneIndex1 == head ? w.weight1 : 0f)
++                    + (w.boneIndex2 == head ? w.weight2 : 0f) + (w.boneIndex3 == head ? w.weight3 : 0f);
++                float mark = 0f;
++                if (onHead > 0.5f)
++                {
++                    float height = toModel.MultiplyPoint3x4(verts[i]).y / headHeight * 0.42f;
++                    float front = toModel.MultiplyVector(normals[i]).normalized.z; // モデルの前は +Z
++                    mark = SmoothRange(-0.05f, 0.35f, front) * SmoothRange(0.46f, 0.50f, height);
++                }
++
++                marks.Add(new Vector2(mark, 0f));
++            }
++
++            mesh.SetUVs(1, marks);
++        }
++
++        static float SmoothRange(float from, float to, float value)
++        {
++            float t = Mathf.Clamp01((value - from) / (to - from));
++            return t * t * (3f - 2f * t);
++        }
++
+         /// <summary>元の姿勢での、骨の座標 → モデルを置いた場所の座標（モデルの大きさを含む）。</summary>
+         static Matrix4x4 RestMatrix(Transform model, Transform bone)
+         {
+diff --git a/Assets/SoccerLife/Scripts/Theater/AwardScene.cs b/Assets/SoccerLife/Scripts/Theater/AwardScene.cs
+index 48700b5..f988774 100644
+--- a/Assets/SoccerLife/Scripts/Theater/AwardScene.cs
++++ b/Assets/SoccerLife/Scripts/Theater/AwardScene.cs
+@@ -9,15 +9,14 @@ using UnityEngine;
+ namespace SoccerLife.Theater
+ {
+     /// <summary>
+-    /// 優勝の場面。11 人が台に並び、キャプテンがカップを胸に持つ → 頭の上に掲げる → 金と銀のテープが降る。
++    /// 優勝の場面。11 人が台に並び、キャプテンがカップを両手で胸の前に抱える。スポットライトがキャプテンから全員へ広がり、みんなが跳ね、金と銀のテープが降る。
+     /// 舞台は TheaterSets.csv の「優勝」。役者は 1 コマに 1 人ずつ作る（始まりで長く止まらないように）。
+     /// </summary>
+     public sealed class AwardScene : IDisposable
+     {
+-        const float HoldSeconds = 2.4f;      // カップを胸に持って並ぶ時間
+-        const float LiftSeconds = 0.45f;     // 掲げるまで
+-        const float TapAfterLift = 1.0f;     // 掲げてから、タップで終われるまで
+-        const float AutoAfterLift = 6.5f;    // AUTO のとき、掲げてから終わるまで
++        const float HoldSeconds = 2.4f;      // 並んでから、喜ぶまで
++        const float TapAfterCheer = 1.0f;    // 喜び始めてから、タップで終われるまで
++        const float AutoAfterCheer = 6.5f;   // AUTO のとき、喜び始めてから終わるまで
+         const float FadeSeconds = 0.5f;
+         const int TapeCount = 84;
+         const float TapeTop = 3.3f;
+@@ -49,9 +48,9 @@ namespace SoccerLife.Theater
+         readonly TheaterSet _set;
+         readonly List<Member> _members = new List<Member>();
+         readonly List<Tape> _tapes = new List<Tape>();
+-        Transform _cup;
++        StageBeams _beams;
+         float _time;
+-        float _liftTime = -1f;
++        float _cheerTime = -1f;
+         bool _built;
+         bool _finished;
+         bool _disposed;
+@@ -67,7 +66,7 @@ namespace SoccerLife.Theater
+         }
+ 
+         public bool IsFinished { get { return _finished; } }
+-        public bool Lifted { get { return _liftTime >= 0f; } }
++        public bool Cheering { get { return _cheerTime >= 0f; } }
+ 
+         void BuildNext()
+         {
+@@ -79,11 +78,11 @@ namespace SoccerLife.Theater
+             }
+ 
+             BuildTapes();
+-            _set.SetTimeOfDay(TheaterTimeOfDay.Night); // あとから足した物にも夜の色を付ける
+-            Color body;
+-            Color face;
+-            _set.GetActorLightingTint(out body, out face);
+-            for (int i = 0; i < _members.Count; i++) _members[i].Character.SetLightingTint(body, face);
++            _set.SetTimeOfDay(TheaterTimeOfDay.Night);
++            _set.UseStageLights(); // 背景と芝は夜のまま、台と選手だけを照らす。あとから足した物（カップなど）にも効くように、最後に呼ぶ
++            _beams = new StageBeams(_set.Root, TheaterSet.TheaterLayer);
++            for (int i = 0; i < _members.Count; i++)
++                _members[i].Character.SetLightingTint(new Color(1f, 0.985f, 0.95f, 1f), new Color(1f, 1f, 0.985f, 1f));
+             // キャプテンの近くから始めて、全員が入る所まで引く
+             _set.SnapCamera(new Vector3(0f, 1.25f, 5.6f), new Vector3(0f, 1.05f, 0f));
+             _set.ResetCamera(HoldSeconds * 0.85f);
+@@ -104,10 +103,7 @@ namespace SoccerLife.Theater
+             var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, AdvLook.HairStyleFor(name, male));
+             ch.SetHairColor(AdvLook.HairColorFor(name));
+             ch.ApplyClubColor(_request.EmblemIndex);
+-            // カップを頭の上に掲げる人は、帽子と動物の耳を外す（カップとぶつかる）
+-            string accessory = AdvAccessory.PickFor(name, male);
+-            if (index == 0 && (accessory.StartsWith("hat_") || accessory.StartsWith("ears_"))) accessory = "";
+-            ch.SetAccessory(accessory);
++            ch.SetAccessory(AdvAccessory.PickFor(name, male));
+             ch.TrySetExpressionByName("笑顔");
+             ch.SetLocalPosition(spot.Position);
+             ch.SetYaw(spot.Yaw);
+@@ -117,9 +113,9 @@ namespace SoccerLife.Theater
+             ch.SetArms(index == 0 || plate || certificate ? AdvCharacter.ArmPose.Hold : AdvCharacter.ArmPose.Cheer, true);
+             ch.Tick(0.001f); // 体のひねりを止めた形にしてから、物を骨に付ける
+ 
+-            // 跳ねたときに一緒に動くように、体の骨に付ける。カップだけは動かすので、キャラの足もとを原点にする
++            // 跳ねたときに一緒に動くように、体の骨に付ける
+             Attach(ch, "prop_medal", Vector3.zero, 1f, ch.FindBone("spine"));
+-            if (index == 0) _cup = Attach(ch, "prop_trophy", new Vector3(0f, 0.05f, 0.235f), 0.50f, null);
++            if (index == 0) Attach(ch, "prop_trophy", new Vector3(0f, 0.05f, 0.235f), 0.50f, ch.FindBone("hips"));
+             else if (plate) Attach(ch, "prop_winplate", new Vector3(0f, 0.035f, 0.235f), 0.92f, ch.FindBone("hips"));
+             else if (certificate) Attach(ch, "prop_certificate", new Vector3(0f, 0.13f, 0.235f), 1.05f, ch.FindBone("hips"));
+             _members.Add(new Member { Character = ch, Pos = spot.Position, NextJump = 0.25f * (index % 4) });
+@@ -163,16 +159,13 @@ namespace SoccerLife.Theater
+             }
+         }
+ 
+-        void StartLift()
++        void StartCheer()
+         {
+-            if (_liftTime >= 0f) return;
+-            _liftTime = 0f;
++            if (_cheerTime >= 0f) return;
++            _cheerTime = 0f;
+             _set.ResetCamera(0.6f);
+             for (int i = 0; i < _members.Count; i++)
+-            {
+                 _members[i].Character.TrySetExpressionByName(i % 3 == 1 ? "笑顔" : "キラキラ");
+-                if (i == 0) _members[i].Character.SetArms(AdvCharacter.ArmPose.Lift);
+-            }
+ 
+             for (int i = 0; i < _tapes.Count; i++)
+                 if (_tapes[i].Body != null) _tapes[i].Body.gameObject.SetActive(true);
+@@ -188,26 +181,19 @@ namespace SoccerLife.Theater
+             }
+ 
+             _time += dt;
+-            if (_liftTime < 0f && _time >= HoldSeconds) StartLift();
+-            else if (_liftTime >= 0f)
++            if (_cheerTime < 0f && _time >= HoldSeconds) StartCheer();
++            else if (_cheerTime >= 0f)
+             {
+-                _liftTime += dt;
+-                if (auto && _liftTime >= AutoAfterLift) _finished = true;
++                _cheerTime += dt;
++                if (auto && _cheerTime >= AutoAfterCheer) _finished = true;
+             }
+ 
+-            if (_cup != null && _liftTime >= 0f)
+-            {
+-                float k = Mathf.Clamp01(_liftTime / LiftSeconds);
+-                k = k * k * (3f - 2f * k);
+-                // 顔の前を通らないように、いったん前へふくらませて頭の上へ
+-                _cup.localPosition = Vector3.Lerp(new Vector3(0f, 0.05f, 0.235f), new Vector3(0f, 0.985f, 0.02f), k) + Vector3.forward * (0.22f * Mathf.Sin(k * Mathf.PI));
+-                _cup.localScale = Vector3.one * Mathf.Lerp(0.50f, 0.62f, k);
+-            }
++            if (_beams != null) _beams.Tick(dt, _cheerTime >= 0f);
+ 
+             for (int i = 0; i < _members.Count; i++)
+             {
+                 var m = _members[i];
+-                if (_liftTime >= 0f && i != 0)
++                if (_cheerTime >= 0f)
+                 {
+                     m.NextJump -= dt;
+                     if (m.NextJump <= 0f)
+@@ -220,7 +206,7 @@ namespace SoccerLife.Theater
+                 m.Character.Tick(dt);
+             }
+ 
+-            if (_liftTime >= 0f)
++            if (_cheerTime >= 0f)
+             {
+                 for (int i = 0; i < _tapes.Count; i++)
+                 {
+@@ -238,12 +224,12 @@ namespace SoccerLife.Theater
+             _set.Render();
+         }
+ 
+-        /// <summary>1 回目のタップで掲げる。掲げたあとのタップで終わる。</summary>
++        /// <summary>1 回目のタップで喜び始める。そのあとのタップで終わる。</summary>
+         public void OnTap()
+         {
+             if (!_built || _finished) return;
+-            if (_liftTime < 0f) StartLift();
+-            else if (_liftTime >= TapAfterLift) _finished = true;
++            if (_cheerTime < 0f) StartCheer();
++            else if (_cheerTime >= TapAfterCheer) _finished = true;
+         }
+ 
+         /// <summary>1920×1080 の座標で描く。</summary>
+@@ -260,9 +246,9 @@ namespace SoccerLife.Theater
+ 
+             GUI.color = Color.white;
+             if (_set.Texture != null) GUI.DrawTexture(full, _set.Texture, ScaleMode.StretchToFill, false);
+-            if (_liftTime >= 0f)
++            if (_cheerTime >= 0f)
+             {
+-                float k = Mathf.Clamp01((_liftTime - 0.3f) / 0.35f);
++                float k = Mathf.Clamp01((_cheerTime - 0.3f) / 0.35f);
+                 k = 1f - (1f - k) * (1f - k);
+                 float x = Mathf.Lerp(-1920f, 0f, k);
+                 Fill(new Rect(x, 850f, 1920f, 176f), new Color(0.10f, 0.15f, 0.33f, 0.90f));
+@@ -271,7 +257,7 @@ namespace SoccerLife.Theater
+                 GUI.color = Color.white;
+                 GUI.Label(new Rect(x, 858f, 1920f, 100f), _request.Title ?? "", _titleStyle);
+                 GUI.Label(new Rect(x, 954f, 1920f, 56f), _request.Sub ?? "", _subStyle);
+-                if (_liftTime >= TapAfterLift && Mathf.Repeat(_liftTime, 1f) < 0.65f)
++                if (_cheerTime >= TapAfterCheer && Mathf.Repeat(_cheerTime, 1f) < 0.65f)
+                     GUI.Label(new Rect(1760f, 950f, 120f, 60f), "▼", _nextStyle);
+             }
+ 
+@@ -311,7 +297,8 @@ namespace SoccerLife.Theater
+             for (int i = 0; i < _members.Count; i++) _members[i].Character.Dispose();
+             _members.Clear();
+             _tapes.Clear();
+-            _cup = null;
++            if (_beams != null) _beams.Dispose();
++            _beams = null;
+             _set.Dispose();
+         }
+     }
+diff --git a/Assets/SoccerLife/Scripts/Theater/StageBeams.cs b/Assets/SoccerLife/Scripts/Theater/StageBeams.cs
+new file mode 100644
+index 0000000..32ec3b9
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Theater/StageBeams.cs
+@@ -0,0 +1,166 @@
++using System;
++using System.Collections.Generic;
++using UnityEngine;
++
++namespace SoccerLife.Theater
++{
++    /// <summary>
++    /// 舞台のスポットライトの光のすじ（優勝の場面）。光を足すだけの透ける板で、物の明るさは変えない（明るさは TheaterSet.UseStageLights）。
++    /// 初めはまん中（キャプテン）に集まり、喜び始めると外へ広がって、ゆっくりゆれる。
++    /// </summary>
++    public sealed class StageBeams : IDisposable
++    {
++        const float Top = 3.35f;         // 画面の上の外
++        const float OpenSeconds = 0.8f;
++        const int Rows = 12;
++        const int Columns = 8;
++
++        sealed class Beam
++        {
++            public Transform Body;
++            public float Gather;  // まん中に集まるときの角度
++            public float Spread;  // 広がったときの角度
++            public float Phase;
++        }
++
++        static readonly Color Warm = new Color(1.00f, 0.93f, 0.74f, 1f);
++
++        readonly List<Beam> _beams = new List<Beam>();
++        readonly List<UnityEngine.Object> _owned = new List<UnityEngine.Object>();
++        float _open;
++        float _time;
++
++        public StageBeams(Transform root, int layer)
++        {
++            var shader = Shader.Find("SoccerLife/TheaterBeam");
++            if (shader == null)
++            {
++                Debug.LogWarning("[Theater] Shader SoccerLife/TheaterBeam が無いので、スポットライトのすじは出しません");
++                return;
++            }
++
++            // 選手の後ろ・ボードの手前。人の後ろに回るので、顔にはかからない
++            var back = NewMaterial(shader, Warm, 0.42f, false);
++            var backMesh = NewBeamMesh(0.10f, 1.05f, 3.3f);
++            for (int i = 0; i < 5; i++)
++            {
++                float x = -2.3f + 1.15f * i;
++                AddBeam(root, layer, backMesh, back, new Vector3(x, Top, -1.13f), Angle(-x * 0.80f), Angle(x * 0.28f), i * 1.3f);
++            }
++
++            // まん中の後ろの丸い光
++            var halo = NewObject(root, layer, NewBeamMesh(3f, 3f, 3f), NewMaterial(shader, Warm, 0.40f, true));
++            halo.localPosition = new Vector3(0f, 2.55f, -1.12f);
++
++            // 手前の左右から、うすく 2 本。顔が白くならない濃さにする
++            var front = NewMaterial(shader, new Color(1.00f, 0.97f, 0.88f, 1f), 0.13f, false);
++            var frontMesh = NewBeamMesh(0.12f, 1.5f, 3.6f);
++            for (int i = 0; i < 2; i++)
++            {
++                float x = i == 0 ? -2.5f : 2.5f;
++                float angle = Angle(-x * 0.75f);
++                AddBeam(root, layer, frontMesh, front, new Vector3(x, Top, 0.75f), angle, angle, 2f + i * 2f);
++            }
++
++            Tick(0f, false);
++        }
++
++        /// <summary>横へ x だけ進んで、3 下がる向きの角度（度）。</summary>
++        static float Angle(float x)
++        {
++            return Mathf.Atan2(x, 3f) * Mathf.Rad2Deg;
++        }
++
++        void AddBeam(Transform root, int layer, Mesh mesh, Material material, Vector3 position, float gather, float spread, float phase)
++        {
++            var body = NewObject(root, layer, mesh, material);
++            body.localPosition = position;
++            _beams.Add(new Beam { Body = body, Gather = gather, Spread = spread, Phase = phase });
++        }
++
++        static Transform NewObject(Transform root, int layer, Mesh mesh, Material material)
++        {
++            var go = new GameObject("StageBeam") { layer = layer };
++            go.transform.SetParent(root, false);
++            go.AddComponent<MeshFilter>().sharedMesh = mesh;
++            var renderer = go.AddComponent<MeshRenderer>();
++            renderer.sharedMaterial = material;
++            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
++            renderer.receiveShadows = false;
++            return go.transform;
++        }
++
++        Material NewMaterial(Shader shader, Color color, float strength, bool round)
++        {
++            var material = new Material(shader) { name = "theater_beam_mat", hideFlags = HideFlags.DontSave };
++            material.SetColor("_Color", color);
++            material.SetFloat("_Strength", strength);
++            material.SetFloat("_Round", round ? 1f : 0f);
++            _owned.Add(material);
++            return material;
++        }
++
++        /// <summary>上の端が原点の、下へ広がる板。細かく分けて、台形でも光のむらがゆがまないようにする。</summary>
++        Mesh NewBeamMesh(float topWidth, float bottomWidth, float length)
++        {
++            var verts = new List<Vector3>();
++            var uvs = new List<Vector2>();
++            var tris = new List<int>();
++            for (int j = 0; j <= Rows; j++)
++            {
++                float t = j / (float)Rows;
++                float width = Mathf.Lerp(topWidth, bottomWidth, t);
++                for (int i = 0; i <= Columns; i++)
++                {
++                    float s = i / (float)Columns;
++                    verts.Add(new Vector3((s - 0.5f) * width, -length * t, 0f));
++                    uvs.Add(new Vector2(s, t));
++                    if (i == Columns || j == Rows) continue;
++                    int a = j * (Columns + 1) + i;
++                    int b = a + Columns + 1;
++                    tris.Add(a);
++                    tris.Add(a + 1);
++                    tris.Add(b);
++                    tris.Add(b);
++                    tris.Add(a + 1);
++                    tris.Add(b + 1);
++                }
++            }
++
++            var mesh = new Mesh { name = "theater_beam", hideFlags = HideFlags.DontSave };
++            mesh.SetVertices(verts);
++            mesh.SetUVs(0, uvs);
++            mesh.SetTriangles(tris, 0);
++            mesh.RecalculateBounds();
++            _owned.Add(mesh);
++            return mesh;
++        }
++
++        public void Tick(float dt, bool open)
++        {
++            _time += dt;
++            _open = Mathf.MoveTowards(_open, open ? 1f : 0f, dt / OpenSeconds);
++            float k = Mathf.SmoothStep(0f, 1f, _open);
++            for (int i = 0; i < _beams.Count; i++)
++            {
++                var beam = _beams[i];
++                if (beam.Body == null) continue;
++                float sway = Mathf.Sin(_time * 0.9f + beam.Phase) * Mathf.Lerp(1.2f, 5f, k);
++                beam.Body.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(beam.Gather, beam.Spread, k) + sway);
++            }
++        }
++
++        public void Dispose()
++        {
++            _beams.Clear();
++            for (int i = 0; i < _owned.Count; i++)
++            {
++                if (_owned[i] == null) continue;
++                if (Application.isPlaying) UnityEngine.Object.Destroy(_owned[i]);
++                else UnityEngine.Object.DestroyImmediate(_owned[i]);
++            }
++
++            _owned.Clear();
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs b/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
+index 59a9710..2bae87f 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
+@@ -76,6 +76,7 @@ namespace SoccerLife.Theater
+         string _groundAsset = "";
+         float _groundTile = 4f;
+         bool _indoor;
++        bool _stageLights;
+         string _fixedLight = ""; // light_fixed の行。時間帯を変えても光を変えない（「昼」か「水中」）
+         readonly Dictionary<string, Vector3> _wings = new Dictionary<string, Vector3>();
+         readonly List<Material> _ownedMaterials = new List<Material>();
+@@ -672,6 +673,30 @@ namespace SoccerLife.Theater
+             if (_shadowMat != null) _shadowMat.SetColor("_Color", shadowTint);
+         }
+ 
++        /// <summary>
++        /// 舞台の上だけを照明で明るくする（優勝の場面）。物は昼のような暖かい光、背景と地面は夜のまま。
++        /// SetTimeOfDay を呼ぶと元に戻るので、そのあとに呼ぶ。
++        /// </summary>
++        public void UseStageLights()
++        {
++            var light = new Color(1.00f, 0.97f, 0.90f, 1f);
++            var shade = new Color(0.80f, 0.76f, 0.80f, 1f);
++            if (_groundMat != null && _light != null && !_stageLights)
++            {
++                // 地面は物と同じ光を受けるので、光が変わった分だけ地面の色で打ち消す
++                Color night = _light.color;
++                Color nightShade = _groundMat.GetColor("_ShadeColor");
++                Color k = new Color(night.r / light.r, night.g / light.g, night.b / light.b, 1f);
++                _groundMat.SetColor("_Color", _groundMat.GetColor("_Color") * k);
++                _groundMat.SetColor("_ShadeColor", new Color(nightShade.r / k.r, nightShade.g / k.g, nightShade.b / k.b, 1f));
++            }
++
++            _stageLights = true;
++            if (_light != null) _light.color = light;
++            foreach (var pm in _propMats)
++                if (pm != null) pm.SetColor("_ShadeColor", shade);
++        }
++
+         /// <summary>時間帯に合わせたキャラ用の体・髪ティントと顔ティントを返す（夜も顔が暗くなりすぎないように調整）。</summary>
+         public void GetActorLightingTint(out Color bodyHairTint, out Color faceTint)
+         {

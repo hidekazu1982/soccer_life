@@ -1,0 +1,822 @@
+diff --git a/Assets/Scripts/Competition/CupService.cs b/Assets/Scripts/Competition/CupService.cs
+index 87c0bf4..cda11c7 100644
+--- a/Assets/Scripts/Competition/CupService.cs
++++ b/Assets/Scripts/Competition/CupService.cs
+@@ -120,6 +120,19 @@ namespace SoccerClub.Competition
+             }
+         }
+ 
++        /// <summary>決勝の回戦（ベスト 16 が 2 回戦）。</summary>
++        public const int FinalRound = 5;
++
++        /// <summary>今シーズンのカップの優勝クラブ。決勝が終わるまでは null。</summary>
++        public Club Champion
++        {
++            get
++            {
++                List<Club> winners;
++                return _laterWinners.TryGetValue(FinalRound, out winners) && winners != null && winners.Count > 0 ? winners[0] : null;
++            }
++        }
++
+         public Club ResolveTie(string tieId, MatchResult first, MatchResult second)
+         {
+             var tie = Ties[tieId];
+diff --git a/Assets/Scripts/Core/GameRunner.Theater.cs b/Assets/Scripts/Core/GameRunner.Theater.cs
+index 5e2e4b2..eba1128 100644
+--- a/Assets/Scripts/Core/GameRunner.Theater.cs
++++ b/Assets/Scripts/Core/GameRunner.Theater.cs
+@@ -1,4 +1,6 @@
++using System.Collections.Generic;
+ using SoccerClub.Data;
++using SoccerClub.Match;
+ using SoccerClub.UI;
+ 
+ namespace SoccerClub.Core
+@@ -12,6 +14,7 @@ namespace SoccerClub.Core
+     {
+         bool _theaterShown;
+         bool _theaterSeason;
++        bool _theaterAward;
+         string _theaterFriendA;
+         string _theaterFriendB;
+ 
+@@ -46,7 +49,15 @@ namespace SoccerClub.Core
+             _theaterFriendA = null;
+             _theaterFriendB = null;
+             _theaterSeason = false;
++            bool award = _theaterAward;
++            _theaterAward = false;
+             if (Session == null) return;
++            if (award)
++            {
++                if (_phase == DayPhase.Settlement) FinishAdvancedDay();
++                return;
++            }
++
+             if (!string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b))
+                 Session.CompleteRelationEvent(a, b, RelationStage.Friend);
+             if (season && _phase == DayPhase.Story && IsSeasonalMeeting())
+@@ -84,6 +95,71 @@ namespace SoccerClub.Core
+             return started;
+         }
+ 
++        /// <summary>
++        /// 優勝の場面（リーグとカップ）。試合リザルトを閉じたときに見せ、終わったら次の日へ進む。
++        /// メイン画面の設定が 2D のとき、3D が使えないときは出さない（今までどおり進む）。
++        /// </summary>
++        bool StartAward(ClubTitle title)
++        {
++            if (!PlayAward(title, _liveFixture)) return false;
++            _theaterAward = true;
++            return true;
++        }
++
++        bool PlayAward(ClubTitle title, Competition.Fixture fixture)
++        {
++            if (title == ClubTitle.None || Main3DHook.Theater == null || TheaterPlaying || !AvatarPhotos.WantsMain3D() || AdvPreviewOpen) return false;
++            var club = Session != null ? Session.PlayerClub : null;
++            if (club == null) return false;
++            var players = AwardPlayers(club, fixture);
++            if (players.Count == 0) return false;
++            if (!Main3DHook.Theater.TryStartAward(new AwardRequest
++                {
++                    Title = title == ClubTitle.League ? "リーグ優勝！" : "カップ優勝！",
++                    Sub = club.Name,
++                    Players = players,
++                    EmblemIndex = club.EmblemIndex
++                })) return false;
++            _theaterShown = true;
++            Main3DHook.Theater.Auto = _autoPlay || _fullAuto;
++            return true;
++        }
++
++        /// <summary>並ぶ 11 人。決めた試合の先発から。まん中はキャプテン（先発でいちばん総合力の高い人。ロッカールームと同じ決め方）、次が GK。</summary>
++        static List<Player> AwardPlayers(Club club, Competition.Fixture fixture)
++        {
++            LineupSlot[] xi = null;
++            if (fixture != null && fixture.Result != null)
++                xi = fixture.Home == club ? fixture.Result.HomeXi : fixture.Result.AwayXi;
++            if (xi == null || xi.Length == 0 || xi[0] == null) xi = new ManagerLineupAi().BuildSheet(club).StartingXi;
++
++            var rest = new List<Player>();
++            Player keeper = null;
++            for (int i = 0; i < xi.Length; i++)
++            {
++                if (xi[i] == null || xi[i].Player == null || rest.Contains(xi[i].Player)) continue;
++                rest.Add(xi[i].Player);
++                if (xi[i].Slot == Position.GK) keeper = xi[i].Player;
++            }
++
++            Player captain = null;
++            for (int i = 0; i < rest.Count; i++)
++                if (captain == null || rest[i].Overall > captain.Overall) captain = rest[i];
++
++            var line = new List<Player>();
++            if (captain != null) line.Add(captain);
++            if (keeper != null && keeper != captain) line.Add(keeper);
++            for (int i = 0; i < rest.Count; i++)
++                if (!line.Contains(rest[i])) line.Add(rest[i]);
++            return line;
++        }
++
++        /// <summary>デバッグメニューから見るだけ。日は進めない。</summary>
++        bool DebugPlayAward(ClubTitle title)
++        {
++            return UnityEngine.Debug.isDebugBuild && PlayAward(title, null);
++        }
++
+         /// <summary>日常イベント。親密度とコンディションは、今までどおり日の締め（ApplyDailyTalk）で反映する。</summary>
+         bool StartDailyTheater(GameSession.DailyTalkInfo info)
+         {
+diff --git a/Assets/Scripts/Core/GameRunner.cs b/Assets/Scripts/Core/GameRunner.cs
+index 6271c06..66218de 100644
+--- a/Assets/Scripts/Core/GameRunner.cs
++++ b/Assets/Scripts/Core/GameRunner.cs
+@@ -1884,6 +1884,8 @@ namespace SoccerClub.Core
+             var adv3d = new Color(0.56f, 0.34f, 0.68f, 1f);
+             _debugMenu.Add("劇（3D）", "劇のキャラを表示（開始／終了）", adv3d, DebugToggleAdvPreview);
+             _debugMenu.Add("劇（3D）", "劇を再生", adv3d, DebugOpenTheater);
++            _debugMenu.Add("劇（3D）", "優勝の場面（リーグ）", adv3d, () => DebugPlayAward(ClubTitle.League));
++            _debugMenu.Add("劇（3D）", "優勝の場面（カップ）", adv3d, () => DebugPlayAward(ClubTitle.Cup));
+ 
+             // 試合（3D）：ピッチ・観客席の見た目と重さの確認。
+             var match3d = new Color(0.24f, 0.55f, 0.32f, 1f);
+@@ -2488,6 +2490,7 @@ namespace SoccerClub.Core
+ 
+             if (_phase == DayPhase.Settlement)
+             {
++                if (StartAward(Session != null ? Session.TitleWonIn(_liveFixture) : ClubTitle.None)) return; // 終わったら FinishTheater が次の日へ進める
+                 FinishAdvancedDay();
+                 return;
+             }
+diff --git a/Assets/Scripts/Core/GameSession.Title.cs b/Assets/Scripts/Core/GameSession.Title.cs
+new file mode 100644
+index 0000000..7cf64b9
+--- /dev/null
++++ b/Assets/Scripts/Core/GameSession.Title.cs
+@@ -0,0 +1,34 @@
++using System;
++using SoccerClub.Competition;
++
++namespace SoccerClub.Core
++{
++    /// <summary>自クラブが取ったタイトル。</summary>
++    public enum ClubTitle
++    {
++        None,
++        League,
++        Cup
++    }
++
++    public sealed partial class GameSession
++    {
++        /// <summary>
++        /// この試合で自クラブがタイトルを決めたか。優勝の場面を出すためだけに見る（賞金・リーグLV は今までどおり新シーズンの前に反映する）。
++        /// リーグは、全日程が終わって 1 位のとき。カップは、決勝の第 2 戦が終わって勝者のとき。
++        /// </summary>
++        public ClubTitle TitleWonIn(Fixture fixture)
++        {
++            if (fixture == null || fixture.Result == null || PlayerClub == null) return ClubTitle.None;
++            if (fixture.IsCup)
++                return fixture.CupRound == CupService.FinalRound && fixture.Leg == 2 && Cup.Champion == PlayerClub
++                    ? ClubTitle.Cup
++                    : ClubTitle.None;
++
++            DateTime lastMatch;
++            if (!fixture.IsLeague || !LeagueIsComplete(out lastMatch)) return ClubTitle.None;
++            var table = League.Table();
++            return table.Count > 0 && table[0] == PlayerClub ? ClubTitle.League : ClubTitle.None;
++        }
++    }
++}
+diff --git a/Assets/Scripts/UI/ITheaterStage.cs b/Assets/Scripts/UI/ITheaterStage.cs
+index 63ea849..2c801df 100644
+--- a/Assets/Scripts/UI/ITheaterStage.cs
++++ b/Assets/Scripts/UI/ITheaterStage.cs
+@@ -1,3 +1,4 @@
++using System.Collections.Generic;
+ using SoccerClub.Core;
+ using SoccerClub.Data;
+ 
+@@ -30,6 +31,15 @@ namespace SoccerClub.UI
+         public string Note;
+     }
+ 
++    /// <summary>優勝の場面。並ぶ人は、キャプテン（まん中でカップを持つ人）・GK・そのほかの順。</summary>
++    public sealed class AwardRequest
++    {
++        public string Title;
++        public string Sub;
++        public List<Player> Players = new List<Player>();
++        public int EmblemIndex;
++    }
++
+     /// <summary>
+     /// 本編で見せる 3D の劇。3D 側（SoccerLife.Theater.TheaterStage）が起動時に Main3DHook.Theater へ登録する。通常のビルドでも動く。
+     /// </summary>
+@@ -38,6 +48,9 @@ namespace SoccerClub.UI
+         /// <summary>合う台本があれば始めて true。無ければ何もせず false（呼んだ側は今までの会話を出す）。</summary>
+         bool TryStart(TheaterRequest request);
+ 
++        /// <summary>優勝の場面を始める。始められなければ false。</summary>
++        bool TryStartAward(AwardRequest request);
++
+         bool IsPlaying { get; }
+ 
+         /// <summary>AUTO・フルオートのとき true。タップを待たずにセリフを進める。</summary>
+diff --git a/Assets/SoccerLife/Scripts/Theater/AwardScene.cs b/Assets/SoccerLife/Scripts/Theater/AwardScene.cs
+new file mode 100644
+index 0000000..bda6ba6
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Theater/AwardScene.cs
+@@ -0,0 +1,317 @@
++using System;
++using System.Collections.Generic;
++using SoccerClub.Data;
++using SoccerClub.UI;
++using SoccerLife.Adv;
++using UnityEngine;
++
++namespace SoccerLife.Theater
++{
++    /// <summary>
++    /// 優勝の場面。11 人が台に並び、キャプテンがカップを胸に持つ → 頭の上に掲げる → 金と銀のテープが降る。
++    /// 舞台は TheaterSets.csv の「優勝」。役者は 1 コマに 1 人ずつ作る（始まりで長く止まらないように）。
++    /// </summary>
++    public sealed class AwardScene : IDisposable
++    {
++        const float HoldSeconds = 2.4f;      // カップを胸に持って並ぶ時間
++        const float LiftSeconds = 0.45f;     // 掲げるまで
++        const float TapAfterLift = 1.0f;     // 掲げてから、タップで終われるまで
++        const float AutoAfterLift = 6.5f;    // AUTO のとき、掲げてから終わるまで
++        const float FadeSeconds = 0.5f;
++        const int TapeCount = 84;
++        const float TapeTop = 3.3f;
++        const float TapeBottom = 0.45f;
++
++        static readonly string[] SpotNames =
++        {
++            "前/3", "前/1", "前/2", "前/4", "前/5", "後ろ/3", "後ろ/4", "後ろ/2", "後ろ/5", "後ろ/1", "後ろ/6"
++        };
++
++        sealed class Member
++        {
++            public AdvCharacter Character;
++            public Vector3 Pos;
++            public float NextJump;
++        }
++
++        sealed class Tape
++        {
++            public Transform Body;
++            public Vector3 Pos;
++            public float Fall;
++            public float Sway;
++            public float Phase;
++            public Vector3 Spin;
++        }
++
++        readonly AwardRequest _request;
++        readonly TheaterSet _set;
++        readonly List<Member> _members = new List<Member>();
++        readonly List<Tape> _tapes = new List<Tape>();
++        Transform _cup;
++        float _time;
++        float _liftTime = -1f;
++        bool _built;
++        bool _finished;
++        bool _disposed;
++        GUIStyle _titleStyle;
++        GUIStyle _subStyle;
++        GUIStyle _nextStyle;
++
++        public AwardScene(AwardRequest request)
++        {
++            _request = request;
++            _set = new TheaterSet("優勝");
++            _set.SetTimeOfDay(TheaterTimeOfDay.Night);
++        }
++
++        public bool IsFinished { get { return _finished; } }
++        public bool Lifted { get { return _liftTime >= 0f; } }
++
++        void BuildNext()
++        {
++            int index = _members.Count;
++            if (index < SpotNames.Length && index < _request.Players.Count)
++            {
++                AddMember(_request.Players[index], SpotNames[index], index);
++                return;
++            }
++
++            BuildTapes();
++            _set.SetTimeOfDay(TheaterTimeOfDay.Night); // あとから足した物にも夜の色を付ける
++            Color body;
++            Color face;
++            _set.GetActorLightingTint(out body, out face);
++            for (int i = 0; i < _members.Count; i++) _members[i].Character.SetLightingTint(body, face);
++            // キャプテンの近くから始めて、全員が入る所まで引く
++            _set.SnapCamera(new Vector3(0f, 1.25f, 5.6f), new Vector3(0f, 1.05f, 0f));
++            _set.ResetCamera(HoldSeconds * 0.85f);
++            _built = true;
++        }
++
++        void AddMember(Player player, string spotName, int index)
++        {
++            TheaterSet.SpotDef spot;
++            if (!_set.TryGetSpot(spotName, out spot))
++            {
++                Debug.LogWarning("[Theater] 優勝の舞台に立ち位置 " + spotName + " がありません");
++                spot = new TheaterSet.SpotDef { Position = Vector3.zero };
++            }
++
++            bool male = player.Gender == Gender.Male;
++            string name = player.Name ?? "";
++            var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, AdvLook.HairStyleFor(name, male));
++            ch.SetHairColor(AdvLook.HairColorFor(name));
++            ch.ApplyClubColor(_request.EmblemIndex);
++            // カップを頭の上に掲げる人は、帽子と動物の耳を外す（カップとぶつかる）
++            string accessory = AdvAccessory.PickFor(name, male);
++            if (index == 0 && (accessory.StartsWith("hat_") || accessory.StartsWith("ears_"))) accessory = "";
++            ch.SetAccessory(accessory);
++            ch.TrySetExpressionByName("笑顔");
++            ch.SetLocalPosition(spot.Position);
++            ch.SetYaw(spot.Yaw);
++
++            bool plate = spotName == "前/2";
++            bool certificate = spotName == "前/4";
++            ch.SetArms(index == 0 || plate || certificate ? AdvCharacter.ArmPose.Hold : AdvCharacter.ArmPose.Cheer, true);
++            ch.Tick(0.001f); // 体のひねりを止めた形にしてから、物を骨に付ける
++
++            // 跳ねたときに一緒に動くように、体の骨に付ける。カップだけは動かすので、キャラの足もとを原点にする
++            Attach(ch, "prop_medal", Vector3.zero, 1f, ch.FindBone("spine"));
++            if (index == 0) _cup = Attach(ch, "prop_trophy", new Vector3(0f, 0.05f, 0.235f), 0.50f, null);
++            else if (plate) Attach(ch, "prop_winplate", new Vector3(0f, 0.035f, 0.235f), 0.92f, ch.FindBone("hips"));
++            else if (certificate) Attach(ch, "prop_certificate", new Vector3(0f, 0.13f, 0.235f), 1.05f, ch.FindBone("hips"));
++            _members.Add(new Member { Character = ch, Pos = spot.Position, NextJump = 0.25f * (index % 4) });
++        }
++
++        /// <summary>キャラの足もとを原点に物を付ける。bone があれば、その骨に付いて動く。</summary>
++        Transform Attach(AdvCharacter ch, string asset, Vector3 localPos, float scale, Transform bone)
++        {
++            var holder = _set.SpawnProp(asset, ch.Root.transform);
++            if (holder == null) return null;
++            holder.localPosition = localPos;
++            holder.localRotation = Quaternion.identity;
++            holder.localScale = Vector3.one * scale;
++            if (bone != null) holder.SetParent(bone, true);
++            return holder;
++        }
++
++        void BuildTapes()
++        {
++            var gold = _set.SpawnProp("prop_goldtape_one_glow", _set.Root);
++            var silver = _set.SpawnProp("prop_silvertape_one_glow", _set.Root);
++            if (gold == null || silver == null) return;
++            for (int i = 0; i < TapeCount; i++)
++            {
++                var source = i % 4 == 0 ? silver : gold;
++                bool behind = i % 2 == 0;
++                float x = behind ? UnityEngine.Random.Range(-3f, 3f) : UnityEngine.Random.Range(1.95f, 3f) * (i % 4 == 1 ? 1f : -1f);
++                var body = i == 0 ? silver : i == 1 ? gold : UnityEngine.Object.Instantiate(source.gameObject, _set.Root, false).transform;
++                body.localScale = Vector3.one * UnityEngine.Random.Range(0.8f, 1.5f);
++                body.gameObject.SetActive(false);
++                _tapes.Add(new Tape
++                {
++                    Body = body,
++                    // 半分は選手の後ろ、半分は手前。手前は顔にかからないよう、左右の端だけ
++                    Pos = new Vector3(x, TapeTop + UnityEngine.Random.Range(0f, TapeTop - TapeBottom), behind ? UnityEngine.Random.Range(-1.75f, -1.4f) : UnityEngine.Random.Range(0.3f, 0.9f)),
++                    Fall = UnityEngine.Random.Range(0.55f, 1.0f),
++                    Sway = UnityEngine.Random.Range(0.04f, 0.14f),
++                    Phase = UnityEngine.Random.Range(0f, 6.28f),
++                    Spin = new Vector3(UnityEngine.Random.Range(-160f, 160f), UnityEngine.Random.Range(-240f, 240f), UnityEngine.Random.Range(-160f, 160f))
++                });
++            }
++        }
++
++        void StartLift()
++        {
++            if (_liftTime >= 0f) return;
++            _liftTime = 0f;
++            _set.ResetCamera(0.6f);
++            for (int i = 0; i < _members.Count; i++)
++            {
++                _members[i].Character.TrySetExpressionByName(i % 3 == 1 ? "笑顔" : "キラキラ");
++                if (i == 0) _members[i].Character.SetArms(AdvCharacter.ArmPose.Lift);
++            }
++
++            for (int i = 0; i < _tapes.Count; i++)
++                if (_tapes[i].Body != null) _tapes[i].Body.gameObject.SetActive(true);
++        }
++
++        public void Tick(float dt, bool auto)
++        {
++            if (_disposed || _finished) return;
++            if (!_built)
++            {
++                BuildNext();
++                return;
++            }
++
++            _time += dt;
++            if (_liftTime < 0f && _time >= HoldSeconds) StartLift();
++            else if (_liftTime >= 0f)
++            {
++                _liftTime += dt;
++                if (auto && _liftTime >= AutoAfterLift) _finished = true;
++            }
++
++            if (_cup != null && _liftTime >= 0f)
++            {
++                float k = Mathf.Clamp01(_liftTime / LiftSeconds);
++                k = k * k * (3f - 2f * k);
++                // 顔の前を通らないように、いったん前へふくらませて頭の上へ
++                _cup.localPosition = Vector3.Lerp(new Vector3(0f, 0.05f, 0.235f), new Vector3(0f, 0.985f, 0.02f), k) + Vector3.forward * (0.22f * Mathf.Sin(k * Mathf.PI));
++                _cup.localScale = Vector3.one * Mathf.Lerp(0.50f, 0.62f, k);
++            }
++
++            for (int i = 0; i < _members.Count; i++)
++            {
++                var m = _members[i];
++                if (_liftTime >= 0f && i != 0)
++                {
++                    m.NextJump -= dt;
++                    if (m.NextJump <= 0f)
++                    {
++                        m.Character.PlayGesture("跳ねる");
++                        m.NextJump = 1.1f + 0.17f * (i % 5);
++                    }
++                }
++
++                m.Character.Tick(dt);
++            }
++
++            if (_liftTime >= 0f)
++            {
++                for (int i = 0; i < _tapes.Count; i++)
++                {
++                    var t = _tapes[i];
++                    if (t.Body == null) continue;
++                    t.Pos.y -= t.Fall * dt;
++                    if (t.Pos.y < TapeBottom) t.Pos.y += TapeTop - TapeBottom;
++                    t.Phase += dt * 2.4f;
++                    t.Body.localPosition = t.Pos + Vector3.right * (Mathf.Sin(t.Phase) * t.Sway);
++                    t.Body.Rotate(t.Spin * dt, Space.Self);
++                }
++            }
++
++            _set.UpdateCamera(dt);
++            _set.Render();
++        }
++
++        /// <summary>1 回目のタップで掲げる。掲げたあとのタップで終わる。</summary>
++        public void OnTap()
++        {
++            if (!_built || _finished) return;
++            if (_liftTime < 0f) StartLift();
++            else if (_liftTime >= TapAfterLift) _finished = true;
++        }
++
++        /// <summary>1920×1080 の座標で描く。</summary>
++        public void Draw()
++        {
++            if (_disposed) return;
++            EnsureStyles();
++            var full = new Rect(0f, 0f, 1920f, 1080f);
++            if (!_built)
++            {
++                Fill(full, Color.black);
++                return;
++            }
++
++            GUI.color = Color.white;
++            if (_set.Texture != null) GUI.DrawTexture(full, _set.Texture, ScaleMode.StretchToFill, false);
++            if (_liftTime >= 0f)
++            {
++                float k = Mathf.Clamp01((_liftTime - 0.3f) / 0.35f);
++                k = 1f - (1f - k) * (1f - k);
++                float x = Mathf.Lerp(-1920f, 0f, k);
++                Fill(new Rect(x, 850f, 1920f, 176f), new Color(0.10f, 0.15f, 0.33f, 0.90f));
++                Fill(new Rect(x, 850f, 1920f, 6f), new Color(0.95f, 0.78f, 0.30f, 1f));
++                Fill(new Rect(x, 1020f, 1920f, 6f), new Color(0.95f, 0.78f, 0.30f, 1f));
++                GUI.color = Color.white;
++                GUI.Label(new Rect(x, 858f, 1920f, 100f), _request.Title ?? "", _titleStyle);
++                GUI.Label(new Rect(x, 954f, 1920f, 56f), _request.Sub ?? "", _subStyle);
++                if (_liftTime >= TapAfterLift && Mathf.Repeat(_liftTime, 1f) < 0.65f)
++                    GUI.Label(new Rect(1760f, 950f, 120f, 60f), "▼", _nextStyle);
++            }
++
++            float fade = 1f - Mathf.Clamp01(_time / FadeSeconds);
++            if (fade > 0f) Fill(full, new Color(0f, 0f, 0f, fade));
++            GUI.color = Color.white;
++        }
++
++        void EnsureStyles()
++        {
++            if (_titleStyle != null) return;
++            _titleStyle = Style(76, new Color(1f, 0.88f, 0.42f, 1f));
++            _subStyle = Style(36, Color.white);
++            _nextStyle = Style(36, new Color(1f, 0.88f, 0.42f, 1f));
++        }
++
++        static GUIStyle Style(int size, Color color)
++        {
++            var style = new GUIStyle(GUI.skin.label)
++            {
++                font = JapaneseFont.Resolve(), fontSize = size, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false
++            };
++            style.normal.textColor = color;
++            return style;
++        }
++
++        static void Fill(Rect rect, Color color)
++        {
++            GUI.color = color;
++            GUI.DrawTexture(rect, Texture2D.whiteTexture);
++        }
++
++        public void Dispose()
++        {
++            if (_disposed) return;
++            _disposed = true;
++            for (int i = 0; i < _members.Count; i++) _members[i].Character.Dispose();
++            _members.Clear();
++            _tapes.Clear();
++            _cup = null;
++            _set.Dispose();
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs b/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
+index 0a6ec26..59a9710 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterSet.cs
+@@ -106,6 +106,7 @@ namespace SoccerLife.Theater
+         Material _lanternGlowMat;
+         GameObject _lanternGlowGo;
+         readonly List<Material> _propMats = new List<Material>();
++        readonly Dictionary<string, Material> _spawnedMats = new Dictionary<string, Material>(); // SpawnProp で足した物。同じ物は材質を使い回す
+         // 名前が _glow で終わる物（街灯の明かりなど）。光の影響を受けず、夜も明るいまま描く
+         readonly List<Material> _glowMats = new List<Material>();
+         TheaterTimeOfDay _timeOfDay = TheaterTimeOfDay.Day;
+@@ -473,6 +474,52 @@ namespace SoccerLife.Theater
+             }
+         }
+ 
++        /// <summary>舞台を作ったあとに物を 1 つ足す（優勝のカップ・メダル・テープなど）。parent は舞台の中の物。丸影は付けない。</summary>
++        public Transform SpawnProp(string assetName, Transform parent)
++        {
++            if (_disposed || parent == null) return null;
++            var prefab = Resources.Load<GameObject>(ResourcePrefix + assetName);
++            if (prefab == null)
++            {
++                Debug.LogWarning("[Theater] 物のモデルが見つかりません: " + ResourcePrefix + assetName);
++                return null;
++            }
++
++            var holder = new GameObject("Prop_" + assetName);
++            holder.transform.SetParent(parent, false);
++            var go = UnityEngine.Object.Instantiate(prefab, holder.transform, false);
++            go.name = assetName;
++            Material mat;
++            if (!_spawnedMats.TryGetValue(assetName, out mat))
++            {
++                bool glow = assetName.EndsWith("_glow", StringComparison.Ordinal);
++                var glowShader = glow ? Shader.Find("SoccerLife/TheaterBackdrop") : null;
++                mat = new Material(glowShader != null ? glowShader : Shader.Find("SoccerLife/Diorama") ?? Shader.Find("Standard")) { name = "theater_prop_" + assetName };
++                mat.mainTexture = Resources.Load<Texture2D>(ResourcePrefix + assetName);
++                mat.SetColor("_Color", Color.white);
++                if (glowShader != null) _glowMats.Add(mat);
++                else
++                {
++                    mat.SetFloat("_Wrap", 0.55f);
++                    mat.SetFloat("_ShadowStrength", 0f);
++                    _propMats.Add(mat);
++                }
++
++                _ownedMaterials.Add(mat);
++                _spawnedMats[assetName] = mat;
++            }
++
++            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
++            {
++                r.sharedMaterial = mat;
++                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
++                r.receiveShadows = false;
++            }
++
++            SetLayerRecursive(holder.transform, TheaterLayer);
++            return holder.transform;
++        }
++
+         void CreateLanternGlow(Vector3 lanternPos, float lanternScale)
+         {
+             var shShader = Shader.Find("SoccerLife/TheaterBlobShadow");
+@@ -773,6 +820,7 @@ namespace SoccerLife.Theater
+                 DestroySafe(_ownedMaterials[i]);
+             _ownedMaterials.Clear();
+             _propMats.Clear();
++            _spawnedMats.Clear();
+             _actorShadows.Clear();
+             if (_sharedQuadMesh != null)
+             {
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterStage.cs b/Assets/SoccerLife/Scripts/Theater/TheaterStage.cs
+index a4ed491..4950aba 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterStage.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterStage.cs
+@@ -26,6 +26,7 @@ namespace SoccerLife.Theater
+ 
+         List<TheaterScriptDef> _scripts;
+         TheaterDirector _director;
++        AwardScene _award;
+         TheaterWindowView _window;
+         readonly List<TheaterDirector.ActiveMarkInfo> _marks = new List<TheaterDirector.ActiveMarkInfo>();
+         bool _auto;
+@@ -55,14 +56,14 @@ namespace SoccerLife.Theater
+             if (ReferenceEquals(Main3DHook.Theater, this)) Main3DHook.Theater = null;
+         }
+ 
+-        public bool IsPlaying { get { return _director != null; } }
++        public bool IsPlaying { get { return _director != null || _award != null; } }
+         public bool Auto { set { _auto = value; } }
+         public bool Fast { get { return _fast; } }
+         public TheaterDirector ActiveDirector { get { return _director; } }
+ 
+         public bool TryStart(TheaterRequest request)
+         {
+-            if (request == null || request.A == null || request.B == null || _director != null) return false;
++            if (request == null || request.A == null || request.B == null || IsPlaying) return false;
+             // デバッグの劇・キャラ確認とは同じレイヤーを使うので、同時に開かない
+             if (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen()) return false;
+             if (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen()) return false;
+@@ -94,6 +95,26 @@ namespace SoccerLife.Theater
+             return true;
+         }
+ 
++        public bool TryStartAward(AwardRequest request)
++        {
++            if (request == null || request.Players == null || request.Players.Count == 0 || IsPlaying) return false;
++            if (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen()) return false;
++            if (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen()) return false;
++            try
++            {
++                _award = new AwardScene(request);
++            }
++            catch (System.Exception e)
++            {
++                Debug.LogException(e);
++                Close(false);
++                return false;
++            }
++
++            _pressed = false;
++            return true;
++        }
++
+         /// <summary>
+         /// 種類・きっかけ・関係・条件に合う台本から 1 本選ぶ。続きものの話は選ばない。
+         /// その関係だけの台本があれば「誰でも」より先に使う。最近見た物しか無ければ null（今までの会話に任せる）。
+@@ -195,6 +216,12 @@ namespace SoccerLife.Theater
+ 
+         void LateUpdate()
+         {
++            if (_award != null)
++            {
++                TickAward();
++                return;
++            }
++
+             if (_director == null) return;
+             float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameSeconds) * (_fast ? FastSpeed : 1f);
+             _director.Tick(dt);
+@@ -202,6 +229,24 @@ namespace SoccerLife.Theater
+             if (_director.IsFinished) Close(true);
+         }
+ 
++        void TickAward()
++        {
++            float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameSeconds) * (_fast ? FastSpeed : 1f);
++            try
++            {
++                _award.Tick(dt, _auto);
++            }
++            catch (System.Exception e)
++            {
++                // 途中で作れなくても本編は止めない
++                Debug.LogException(e);
++                Close(true);
++                return;
++            }
++
++            if (_award.IsFinished) Close(true);
++        }
++
+         void TickAuto(float dt)
+         {
+             bool speech = _director.Mode == TheaterDirector.PlayMode.Speech;
+@@ -221,6 +266,8 @@ namespace SoccerLife.Theater
+ 
+         void Close(bool unload)
+         {
++            if (_award != null) _award.Dispose();
++            _award = null;
+             if (_director != null) _director.Dispose();
+             _director = null;
+             if (_window != null) _window.Dispose();
+@@ -231,7 +278,7 @@ namespace SoccerLife.Theater
+ 
+         public void Draw()
+         {
+-            if (_director == null || _window == null) return;
++            if (_award == null && (_director == null || _window == null)) return;
+             var matrix = GUI.matrix;
+             var color = GUI.color;
+             GUI.matrix = Matrix4x4.identity;
+@@ -243,7 +290,8 @@ namespace SoccerLife.Theater
+                 new Vector3((Screen.width - 1920f * scale) * 0.5f, (Screen.height - 1080f * scale) * 0.5f, 0f),
+                 Quaternion.identity, new Vector3(scale, scale, 1f));
+ 
+-            _window.DrawStageAndOverlay(_director, _marks, Time.unscaledTime);
++            if (_award != null) _award.Draw();
++            else _window.DrawStageAndOverlay(_director, _marks, Time.unscaledTime);
+             DrawSpeedButton();
+             TakeTap();
+ 
+@@ -288,7 +336,8 @@ namespace SoccerLife.Theater
+                 else
+                 {
+                     _autoTime = 0f;
+-                    _director.OnTap(); // 終わったら LateUpdate で閉じる
++                    if (_award != null) _award.OnTap();
++                    else _director.OnTap(); // 終わったら LateUpdate で閉じる
+                 }
+             }
+ 
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 9732915..e7bdedf 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -715,6 +715,38 @@ namespace SoccerLife.Adv
+             }
+         }
+ 
++        /// <summary>腕の形。優勝の場面で使う（Normal は今までの立ち姿）。</summary>
++        public enum ArmPose
++        {
++            Normal,
++            /// <summary>胸の前で物を持つ。</summary>
++            Hold,
++            /// <summary>両手を横に上げて喜ぶ。</summary>
++            Cheer,
++            /// <summary>両手を高く上げる（カップを掲げる）。</summary>
++            Lift
++        }
++
++        ArmPose _armPose = ArmPose.Normal;
++        float _armBlend;
++        float _armSpread = 40f;
++        float _armPitch;
++
++        public void SetArms(ArmPose pose, bool immediate = false)
++        {
++            _armPose = pose;
++            if (!immediate) return;
++            _armBlend = pose == ArmPose.Normal ? 0f : 1f;
++            _armSpread = ArmSpreadOf(pose);
++            _armPitch = pose == ArmPose.Hold ? -66f : 0f;
++        }
++
++        // 正の数＝腕を下げる、負の数＝上げる
++        static float ArmSpreadOf(ArmPose pose)
++        {
++            return pose == ArmPose.Hold ? 40f : pose == ArmPose.Lift ? -105f : pose == ArmPose.Cheer ? -82f : 28f;
++        }
++
+         /// <summary>歩いた距離に応じて歩きの足の位相を進める。</summary>
+         public void AdvanceWalkDistance(float meters)
+         {
+@@ -1340,6 +1372,23 @@ namespace SoccerLife.Adv
+                 }
+             }
+ 
++            // 腕の形（優勝の場面）。体のひねりは、持った物がずれないように止める
++            float armStep = dt / 0.35f;
++            _armBlend = Mathf.MoveTowards(_armBlend, _armPose == ArmPose.Normal ? 0f : 1f, armStep);
++            if (_armBlend > 0.001f)
++            {
++                _armSpread = Mathf.MoveTowards(_armSpread, ArmSpreadOf(_armPose), armStep * 145f);
++                _armPitch = Mathf.MoveTowards(_armPitch, _armPose == ArmPose.Hold ? -66f : 0f, armStep * 66f);
++                float wave = _armPose == ArmPose.Cheer ? 16f * Mathf.Sin(_animTime * 5.2f) : 0f;
++                spineYaw *= 1f - _armBlend;
++                armLSpread = Mathf.Lerp(armLSpread, _armSpread + wave, _armBlend);
++                armRSpread = Mathf.Lerp(armRSpread, -(_armSpread - wave), _armBlend);
++                armLPitch = Mathf.Lerp(armLPitch, _armPitch, _armBlend);
++                armRPitch = Mathf.Lerp(armRPitch, _armPitch, _armBlend);
++                forearmLPitch = Mathf.Lerp(forearmLPitch, 0f, _armBlend);
++                forearmRPitch = Mathf.Lerp(forearmRPitch, 0f, _armBlend);
++            }
++
+             Turn(_bones[1], up, spineYaw);
+             Turn(_bones[1], right, spinePitch);
+ 

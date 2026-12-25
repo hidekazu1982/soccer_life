@@ -1,0 +1,342 @@
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs b/Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs
+new file mode 100644
+index 0000000..e56e50c
+--- /dev/null
++++ b/Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs
+@@ -0,0 +1,164 @@
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Text;
++using UnityEngine;
++
++namespace SoccerLife.Adv
++{
++    /// <summary>
++    /// キャラの装飾（メガネ・動物の耳・髪飾り）。形は Resources/Adv/AdvAccessories.bytes（装飾 × 髪型）、
++    /// 名前と出やすさは Resources/Adv/AdvAccessories.csv。付ける所は AdvCharacter.SetAccessory。
++    /// </summary>
++    public static class AdvAccessory
++    {
++        public sealed class Def
++        {
++            public string Id;
++            public string Name;
++            public int WeightMale;   // 100 人のうち何人が付けるか
++            public int WeightFemale;
++        }
++
++        sealed class Shape
++        {
++            public Vector3[] Vertices;
++            public Vector3[] Normals;
++            public Vector2[] Uv;
++            public int[] Triangles;
++        }
++
++        const string ShapePath = "Adv/AdvAccessories";
++        const string TablePath = "Adv/AdvAccessoryTable";
++
++        static List<Def> _defs;
++        static Color32[] _swatches;
++        static Dictionary<string, Shape> _shapes;
++        static readonly Dictionary<string, Mesh> Meshes = new Dictionary<string, Mesh>(); // 全キャラで使い回す
++
++        public static IReadOnlyList<Def> All { get { LoadTable(); return _defs; } }
++        public static int SwatchCount { get { LoadShapes(); return Mathf.Max(1, _swatches.Length); } }
++
++        static void LoadTable()
++        {
++            if (_defs != null) return;
++            _defs = new List<Def>();
++            var asset = Resources.Load<TextAsset>(TablePath);
++            if (asset == null)
++            {
++                Debug.LogError("[Adv] Resources/" + TablePath + ".csv がありません");
++                return;
++            }
++            var lines = asset.text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
++            for (int i = 1; i < lines.Length; i++)
++            {
++                var c = lines[i].Split(',');
++                if (c.Length < 4) continue;
++                _defs.Add(new Def
++                {
++                    Id = c[0].Trim(),
++                    Name = c[1].Trim(),
++                    WeightMale = int.Parse(c[2].Trim(), CultureInfo.InvariantCulture),
++                    WeightFemale = int.Parse(c[3].Trim(), CultureInfo.InvariantCulture),
++                });
++            }
++        }
++
++        static void LoadShapes()
++        {
++            if (_shapes != null) return;
++            _shapes = new Dictionary<string, Shape>();
++            _swatches = new Color32[0];
++            var asset = Resources.Load<TextAsset>(ShapePath);
++            if (asset == null)
++            {
++                Debug.LogError("[Adv] Resources/" + ShapePath + ".bytes がありません");
++                return;
++            }
++            using (var r = new BinaryReader(new MemoryStream(asset.bytes)))
++            {
++                if (Encoding.ASCII.GetString(r.ReadBytes(4)) != "SLA1") throw new InvalidDataException("AdvAccessories の形式が違います");
++                _swatches = new Color32[r.ReadByte()];
++                for (int i = 0; i < _swatches.Length; i++) _swatches[i] = new Color32(r.ReadByte(), r.ReadByte(), r.ReadByte(), 255);
++                int count = r.ReadUInt16();
++                for (int s = 0; s < count; s++)
++                {
++                    string key = ReadText(r) + "/" + ReadText(r);
++                    int vertices = r.ReadUInt16();
++                    int indices = (int)r.ReadUInt32();
++                    var shape = new Shape
++                    {
++                        Vertices = new Vector3[vertices],
++                        Normals = new Vector3[vertices],
++                        Uv = new Vector2[vertices],
++                        Triangles = new int[indices],
++                    };
++                    for (int i = 0; i < vertices; i++)
++                    {
++                        shape.Vertices[i] = new Vector3(r.ReadInt16() / 20000f, r.ReadInt16() / 20000f, r.ReadInt16() / 20000f);
++                        shape.Normals[i] = new Vector3(r.ReadSByte(), r.ReadSByte(), r.ReadSByte()).normalized;
++                        shape.Uv[i] = new Vector2((r.ReadByte() + 0.5f) / _swatches.Length, 0.5f);
++                    }
++                    for (int i = 0; i < indices; i++) shape.Triangles[i] = r.ReadUInt16();
++                    _shapes[key] = shape;
++                }
++            }
++        }
++
++        static string ReadText(BinaryReader r) { return Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte())); }
++
++        /// <summary>装飾の形。髪型ごとに置き場所がちがう。無ければ null（警告を出す）。</summary>
++        public static Mesh MeshFor(string id, string hairStyle)
++        {
++            LoadShapes();
++            string key = id + "/" + hairStyle;
++            Mesh mesh;
++            if (Meshes.TryGetValue(key, out mesh) && mesh != null) return mesh;
++            Shape s;
++            if (!_shapes.TryGetValue(key, out s))
++            {
++                Debug.LogWarning("[Adv] 装飾 " + key + " の形がありません");
++                return null;
++            }
++            mesh = new Mesh { name = "adv_accessory_" + id + "_" + hairStyle, hideFlags = HideFlags.DontSave };
++            mesh.vertices = s.Vertices;
++            mesh.normals = s.Normals;
++            mesh.uv = s.Uv;
++            mesh.triangles = s.Triangles;
++            mesh.RecalculateBounds();
++            Meshes[key] = mesh;
++            return mesh;
++        }
++
++        /// <summary>色見本の絵を塗る。0 番だけキャラの髪の色にする。</summary>
++        public static void FillSwatches(Texture2D texture, Color hair)
++        {
++            LoadShapes();
++            for (int i = 0; i < _swatches.Length; i++) texture.SetPixel(i, 0, i == 0 ? hair : (Color)_swatches[i]);
++            texture.Apply(false);
++        }
++
++        /// <summary>名前から装飾を決める（付けないときは空文字）。同じ名前はいつも同じ。セーブには持たない。</summary>
++        public static string PickFor(string displayName, bool male)
++        {
++            LoadTable();
++            uint hash = 2166136261u;
++            string key = "装飾" + (displayName ?? "");
++            unchecked
++            {
++                for (int i = 0; i < key.Length; i++) hash = (hash ^ key[i]) * 16777619u;
++                hash ^= hash >> 16;
++                hash *= 0x85ebca6bu;
++                hash ^= hash >> 13;
++            }
++            int roll = (int)(hash % 100u);
++            foreach (var d in _defs)
++            {
++                roll -= male ? d.WeightMale : d.WeightFemale;
++                if (roll < 0) return d.Id;
++            }
++            return "";
++        }
++    }
++}
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 837e5a7..2b10187 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -87,6 +87,13 @@ namespace SoccerLife.Adv
+         Transform[] _bones;
+         Quaternion[] _restRot;
+         Vector3 _baseModelPos;
++        Matrix4x4 _headFromModel = Matrix4x4.identity; // 元の姿勢での、モデルの座標 → 頭の骨の座標
++
++        // 装飾（メガネ・動物の耳・髪飾り）
++        GameObject _accessory;
++        Material _accessoryMat;
++        Texture2D _accessoryTex;
++        string _accessoryId = "";
+ 
+         Material _bodyMat;
+         Material _hairMat;
+@@ -149,6 +156,7 @@ namespace SoccerLife.Adv
+ 
+         readonly string _hairStyle = DefaultHairStyle;
+         public string HairStyle => _hairStyle;
++        public string AccessoryId => _accessoryId;
+ 
+         public AdvCharacter(int layer, Transform parent = null, string hairStyle = null)
+         {
+@@ -398,6 +406,7 @@ namespace SoccerLife.Adv
+                     _restRot[i] = b.localRotation;
+                 }
+             }
++            if (_bones[2] != null) _headFromModel = _bones[2].worldToLocalMatrix * _model.transform.localToWorldMatrix;
+         }
+ 
+         static void SetLayerRecursive(Transform t, int layer)
+@@ -420,6 +429,7 @@ namespace SoccerLife.Adv
+         public void SetHairColor(Color srgb)
+         {
+             _hairColor = srgb;
++            PaintAccessory();
+             if (_hairMat != null)
+             {
+                 float midLin = SrgbToLinear(150f / 255f);
+@@ -441,6 +451,62 @@ namespace SoccerLife.Adv
+             }
+         }
+ 
++        /// <summary>装飾を付け替える（AdvAccessories.csv の id。空なら外す）。頭の骨に付くので、どの動きにも付いてくる。</summary>
++        public void SetAccessory(string id)
++        {
++            id = id ?? "";
++            if (id == _accessoryId) return;
++            _accessoryId = "";
++            if (_accessory != null) _accessory.SetActive(false);
++            if (id.Length == 0 || _bones == null || _bones[2] == null) return;
++            var mesh = AdvAccessory.MeshFor(id, _hairStyle);
++            if (mesh == null) return;
++
++            if (_accessory == null)
++            {
++                var shader = Shader.Find("SoccerLife/AdvToon");
++                if (shader == null) return;
++                _accessoryTex = new Texture2D(AdvAccessory.SwatchCount, 1, TextureFormat.RGBA32, false)
++                {
++                    name = "adv_accessory_colors", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
++                };
++                _accessoryMat = new Material(shader) { name = "adv_accessory_toon", renderQueue = 2040 };
++                _accessoryMat.mainTexture = _accessoryTex;
++                _accessoryMat.SetColor("_Color", _bodyHairTint);
++                _accessoryMat.SetColor("_ShadeColor", new Color(0.62f, 0.60f, 0.76f, 1f));
++                _accessoryMat.SetFloat("_Threshold", 0.40f);
++                _accessoryMat.SetFloat("_RimStrength", 0.05f);
++                _accessoryMat.SetFloat("_HairTintOn", 0f);
++                _accessoryMat.SetFloat("_KeyColorOn", 0f);
++                _accessoryMat.SetColor("_OutlineColor", new Color(0.27f, 0.20f, 0.23f, 1f));
++                _accessoryMat.SetFloat("_OutlineWidth", 0.0045f);
++
++                _accessory = new GameObject("adv_accessory", typeof(MeshFilter), typeof(MeshRenderer));
++                _accessory.layer = _root.layer;
++                var r = _accessory.GetComponent<MeshRenderer>();
++                r.sharedMaterial = _accessoryMat;
++                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
++                r.receiveShadows = false;
++                var t = _accessory.transform;
++                t.SetParent(_bones[2], false);
++                t.localPosition = _headFromModel.GetColumn(3);
++                t.localRotation = _headFromModel.rotation;
++                t.localScale = _headFromModel.lossyScale;
++            }
++            _accessory.GetComponent<MeshFilter>().sharedMesh = mesh;
++            _accessory.SetActive(true);
++            _accessoryId = id;
++            PaintAccessory();
++        }
++
++        /// <summary>装飾の色見本を塗る。0 番は髪の色（猫耳・熊耳）。</summary>
++        void PaintAccessory()
++        {
++            if (_accessoryTex == null) return;
++            AdvAccessory.FillSwatches(_accessoryTex, new Color(
++                Mathf.Clamp01(_hairColor.r * 1.1f), Mathf.Clamp01(_hairColor.g * 1.1f), Mathf.Clamp01(_hairColor.b * 1.1f), 1f));
++        }
++
+         /// <summary>時間帯などに合わせて体・髪・顔・眉の色味を軽く調整する（既定は白で無変化）。</summary>
+         public void SetLightingTint(Color bodyHairTint, Color faceTint)
+         {
+@@ -448,6 +514,7 @@ namespace SoccerLife.Adv
+             _faceTint = faceTint;
+             if (_bodyMat != null) _bodyMat.SetColor("_Color", bodyHairTint);
+             if (_hairMat != null) _hairMat.SetColor("_Color", bodyHairTint);
++            if (_accessoryMat != null) _accessoryMat.SetColor("_Color", bodyHairTint);
+             if (_faceMat != null) _faceMat.SetColor("_Color", faceTint);
+             if (_browMat != null)
+             {
+@@ -977,6 +1044,9 @@ namespace SoccerLife.Adv
+             _disposed = true;
+             if (_root != null) { DestroySafe(_root); _root = null; }
+             _model = null;
++            _accessory = null;
++            if (_accessoryMat != null) { DestroySafe(_accessoryMat); _accessoryMat = null; }
++            if (_accessoryTex != null) { DestroySafe(_accessoryTex); _accessoryTex = null; }
+             if (_hairMesh != null) { DestroySafe(_hairMesh); _hairMesh = null; }
+             if (_bodyMat != null) { DestroySafe(_bodyMat); _bodyMat = null; }
+             if (_hairMat != null) { DestroySafe(_hairMat); _hairMat = null; }
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+index e58065c..478ba20 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+@@ -132,6 +132,8 @@ namespace SoccerLife.Match3D
+             a.Face = -1;
+             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
+             a.Character.ApplyClubColor(emblem);
++            // 本物の選手を割り当てるまでは、出る順番を名前の代わりにして装飾を決める
++            a.Character.SetAccessory(AdvAccessory.PickFor("見本" + _acting.Count, SoccerMotionData.HairIds[hair].StartsWith("m")));
+             a.Character.SetVisible(true);
+             if (a.Shadow != null) a.Shadow.gameObject.SetActive(true);
+             return a;
+diff --git a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+index 803ef6d..fdac02c 100644
+--- a/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
++++ b/Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs
+@@ -41,6 +41,7 @@ namespace SoccerLife.Theater
+         public string Title;
+         public Color HairColor;
+         public string HairStyle; // AdvCharacter.FemaleHairStyles／MaleHairStyles の番号。空なら性別から選ぶ
++        public string Accessory; // 装飾の id。null なら名前から決める、"" なら付けない
+     }
+ 
+     public enum SpeechWindowSide
+@@ -187,7 +188,7 @@ namespace SoccerLife.Theater
+                     Color hair = info.HairColor.a > 0.001f
+                         ? info.HairColor
+                         : AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length];
+-                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle);
++                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle, info.Accessory);
+                 }
+             }
+             else
+@@ -236,12 +237,13 @@ namespace SoccerLife.Theater
+             return pool[start];
+         }
+ 
+-        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex, string hairStyle = null)
++        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex, string hairStyle = null, string accessory = null)
+         {
+             if (string.IsNullOrEmpty(hairStyle)) hairStyle = PickHairStyle(displayName, gender);
+             var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, hairStyle);
+             ch.SetHairColor(hairColor);
+             ch.ApplyClubColor(clubEmblemIndex);
++            ch.SetAccessory(accessory ?? AdvAccessory.PickFor(displayName, gender == Gender.Male));
+             ch.SetVisible(false);
+ 
+             var slot = new ActorSlot

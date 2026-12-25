@@ -1,0 +1,491 @@
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+index 17bfd5d..6bc6480 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -39,8 +39,8 @@ namespace SoccerLife.Adv
+         const string HairTexPathPrefix = "Adv/adv_hair_";
+ 
+         /// <summary>劇のキャラの髪型。adv_〈番号〉.fbx と adv_hair_〈番号〉.png の組。</summary>
+-        public static readonly string[] FemaleHairStyles = { "w05", "w01", "w08" };
+-        public static readonly string[] MaleHairStyles = { "m03", "m05" };
++        public static readonly string[] FemaleHairStyles = { "w05", "w01", "w08", "w04", "w07", "w09" };
++        public static readonly string[] MaleHairStyles = { "m03", "m05", "m04", "m06", "u04" };
+         const string ExpressionsCsvPath = "Adv/AdvExpressions";
+ 
+         const float BlinkMinInterval = 2.5f;
+@@ -99,7 +99,11 @@ namespace SoccerLife.Adv
+         Material _hairMat;
+         Material _faceMat;
+         Material _browMat;
+-        Mesh _hairMesh;
++        Renderer _hairRenderer;
++
++        // 髪型ごとに 1 つ。全キャラで使い回すので、キャラを片づけても残す
++        static readonly Dictionary<string, Mesh> SmoothHairMeshes = new Dictionary<string, Mesh>();
++        static readonly Dictionary<string, Texture2D> HairTextures = new Dictionary<string, Texture2D>();
+ 
+         int _expIndex;
+         Color _hairColor = HairPresetColors[0];
+@@ -154,7 +158,7 @@ namespace SoccerLife.Adv
+                 ? _bones[2].position
+                 : (_root != null ? _root.transform.position + Vector3.up * 0.72f : Vector3.zero);
+ 
+-        readonly string _hairStyle = DefaultHairStyle;
++        string _hairStyle = DefaultHairStyle;
+         public string HairStyle => _hairStyle;
+         public string AccessoryId => _accessoryId;
+ 
+@@ -315,7 +319,8 @@ namespace SoccerLife.Adv
+                 else if (r.name.StartsWith("adv_hair") && _hairMat != null)
+                 {
+                     r.sharedMaterial = _hairMat;
+-                    BuildHairSmoothNormals(r);
++                    _hairRenderer = r;
++                    ApplyHair(MeshOf(r), hairTex);
+                 }
+                 else if (r.name.StartsWith("adv_face") && _faceMat != null) r.sharedMaterial = _faceMat;
+                 else if (r.name.StartsWith("adv_brow") && _browMat != null) r.sharedMaterial = _browMat;
+@@ -325,27 +330,28 @@ namespace SoccerLife.Adv
+         /// <summary>
+         /// 髪の輪郭線用に、同じ位置の頂点の法線を（面の角度の重みで）平均して UV3 に入れる。
+         /// 髪は硬い角で法線が割れているため、そのまま膨らませると輪郭線がちぎれてギザギザになる。塗りの法線は変えない。
++        /// 直した形は髪型ごとに 1 つだけ作り、全キャラで使い回す。
+         /// </summary>
+-        void BuildHairSmoothNormals(Renderer hair)
++        static Mesh SmoothHairMesh(string style, Mesh src)
+         {
+-            var filter = hair.GetComponent<MeshFilter>();
+-            var skinned = hair as SkinnedMeshRenderer;
+-            Mesh src = filter != null ? filter.sharedMesh : (skinned != null ? skinned.sharedMesh : null);
+-            if (src == null) return;
++            Mesh mesh;
++            if (SmoothHairMeshes.TryGetValue(style, out mesh) && mesh != null) return mesh;
++            if (src == null) return null;
+             if (!src.isReadable)
+             {
+-                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_〈髪型〉.fbx の Read/Write を有効にしてください）");
+-                return;
++                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_" + style + ".fbx の Read/Write を有効にしてください）");
++                return null;
+             }
+ 
+-            _hairMesh = UnityEngine.Object.Instantiate(src);
+-            _hairMesh.name = "adv_hair_smooth";
+-            var verts = _hairMesh.vertices;
+-            var normals = _hairMesh.normals;
+-            var tris = _hairMesh.triangles;
++            mesh = UnityEngine.Object.Instantiate(src);
++            mesh.name = "adv_hair_smooth_" + style;
++            mesh.hideFlags = HideFlags.DontSave;
++            var verts = mesh.vertices;
++            var normals = mesh.normals;
++            var tris = mesh.triangles;
+ 
+             // 位置が同じ頂点を 1 つのまとまりにする
+-            float cell = Mathf.Max(_hairMesh.bounds.size.magnitude * 1e-5f, 1e-9f);
++            float cell = Mathf.Max(mesh.bounds.size.magnitude * 1e-5f, 1e-9f);
+             var groupOf = new int[verts.Length];
+             var groups = new Dictionary<Vector3Int, int>();
+             for (int i = 0; i < verts.Length; i++)
+@@ -377,11 +383,79 @@ namespace SoccerLife.Adv
+                 Vector3 n = SafeNormalize(sum[groupOf[i]]);
+                 smooth.Add(n == Vector3.zero && i < normals.Length ? normals[i] : n);
+             }
+-            _hairMesh.SetUVs(3, smooth);
++            mesh.SetUVs(3, smooth);
++            SmoothHairMeshes[style] = mesh;
++            return mesh;
++        }
++
++        /// <summary>髪の部品に、その髪型の形と絵を入れる。</summary>
++        void ApplyHair(Mesh src, Texture2D texture)
++        {
++            var smooth = SmoothHairMesh(_hairStyle, src);
++            var mesh = smooth != null ? smooth : src;
++            var filter = _hairRenderer.GetComponent<MeshFilter>();
++            var skinned = _hairRenderer as SkinnedMeshRenderer;
++            if (filter != null) filter.sharedMesh = mesh;
++            else if (skinned != null) skinned.sharedMesh = mesh;
++            _hairMat.mainTexture = texture;
++            _hairMat.SetFloat("_UseSmoothNormal", smooth != null ? 1f : 0f);
++        }
++
++        static Renderer FindHair(GameObject model)
++        {
++            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
++                if (r.name.StartsWith("adv_hair")) return r;
++            return null;
++        }
++
++        static Mesh MeshOf(Renderer r)
++        {
++            var filter = r.GetComponent<MeshFilter>();
++            if (filter != null) return filter.sharedMesh;
++            var skinned = r as SkinnedMeshRenderer;
++            return skinned != null ? skinned.sharedMesh : null;
++        }
++
++        /// <summary>髪型の形と絵を先に読んでおく（1 つ作るのに時間がかかるため）。</summary>
++        public static void PrepareHairStyle(string style)
++        {
++            var prefab = Resources.Load<GameObject>(ModelPathPrefix + style);
++            var hair = prefab != null ? FindHair(prefab) : null;
++            if (hair != null) SmoothHairMesh(style, MeshOf(hair));
++            var texture = Resources.Load<Texture2D>(HairTexPathPrefix + style);
++            if (texture != null) HairTextures[style] = texture;
++        }
++
++        /// <summary>
++        /// 髪型だけを替える（体・顔・骨はそのまま）。髪は頭の骨に付いた動かない部品なので、形と絵を差し替えれば済む。
++        /// 付けている装飾も、新しい髪型の位置に合わせ直す。
++        /// </summary>
++        public bool SetHairStyle(string style)
++        {
++            if (string.IsNullOrEmpty(style) || style == _hairStyle) return true;
++            if (_hairRenderer == null || _hairMat == null) return false;
++            var prefab = Resources.Load<GameObject>(ModelPathPrefix + style);
++            var src = prefab != null ? FindHair(prefab) : null;
++            Texture2D texture;
++            if (!HairTextures.TryGetValue(style, out texture) || texture == null) texture = Resources.Load<Texture2D>(HairTexPathPrefix + style);
++            if (src == null || texture == null)
++            {
++                Debug.LogWarning("[Adv] 髪型 " + style + " のモデルか絵が無いので、" + _hairStyle + " のままにします");
++                return false;
++            }
+ 
+-            if (filter != null) filter.sharedMesh = _hairMesh;
+-            else skinned.sharedMesh = _hairMesh;
+-            _hairMat.SetFloat("_UseSmoothNormal", 1f);
++            string accessory = _accessoryId;
++            SetAccessory("");
++            _hairStyle = style;
++            _model.name = "adv_" + style;
++            var from = src.transform;
++            var to = _hairRenderer.transform;
++            to.localPosition = from.localPosition;
++            to.localRotation = from.localRotation;
++            to.localScale = from.localScale;
++            ApplyHair(MeshOf(src), texture);
++            SetAccessory(accessory);
++            return true;
+         }
+ 
+         static Vector3 SafeNormalize(Vector3 v)
+@@ -1050,7 +1124,7 @@ namespace SoccerLife.Adv
+             _accessory = null;
+             if (_accessoryMat != null) { DestroySafe(_accessoryMat); _accessoryMat = null; }
+             if (_accessoryTex != null) { DestroySafe(_accessoryTex); _accessoryTex = null; }
+-            if (_hairMesh != null) { DestroySafe(_hairMesh); _hairMesh = null; }
++            _hairRenderer = null;
+             if (_bodyMat != null) { DestroySafe(_bodyMat); _bodyMat = null; }
+             if (_hairMat != null) { DestroySafe(_hairMat); _hairMat = null; }
+             if (_faceMat != null) { DestroySafe(_faceMat); _faceMat = null; }
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+index 9bdb26b..9c247ea 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+@@ -1,4 +1,5 @@
+ using SoccerClub.World;
++using SoccerLife.Adv;
+ using UnityEngine;
+ 
+ namespace SoccerLife.Match3D
+@@ -6,10 +7,10 @@ namespace SoccerLife.Match3D
+     /// <summary>MatchPitchStage のうち、本番の試合画面から使う部分。時刻は試合画面が決める。</summary>
+     public sealed partial class MatchPitchStage
+     {
+-        /// <summary>場面の 1 人の見た目。髪型は SoccerMotionData.HairIds、髪の色は HairPresetColors の番号。</summary>
++        /// <summary>場面の 1 人の見た目。髪型は AdvCharacter の髪型の id、髪の色は HairPresetColors の番号。</summary>
+         public struct ActorLook
+         {
+-            public int Hair;
++            public string HairStyle;
+             public int HairColor;
+             public string Accessory;
+         }
+@@ -17,6 +18,7 @@ namespace SoccerLife.Match3D
+         bool _mirror;            // 左へ攻める（アウェイの攻撃）
+         bool _homeAttacks = true;
+         float _matchTime = -1f;  // 0 以上なら、この時刻の絵を出す
++        int _preparedStyles;     // 先に読んでおいた髪型の数
+ 
+         /// <summary>場面の id（goal・save など）の番号。無ければ -1。</summary>
+         public int FindScene(string id)
+@@ -41,17 +43,12 @@ namespace SoccerLife.Match3D
+             return i < 0 ? null : _motion.Scenes[i].Actors;
+         }
+ 
+-        /// <summary>髪型ごとに、同時に出せる人数（全部の場面の中でいちばん多い数）。</summary>
+-        public int HairCapacity(int hair)
++        /// <summary>同時に出る人数（全部の場面の中でいちばん多い数）。</summary>
++        public int ActorCapacity()
+         {
+             if (!LoadMotion()) return 0;
+             int most = 0;
+-            foreach (var s in _motion.Scenes)
+-            {
+-                int n = 0;
+-                foreach (var a in s.Actors) if (a.Hair == hair) n++;
+-                most = Mathf.Max(most, n);
+-            }
++            foreach (var s in _motion.Scenes) most = Mathf.Max(most, s.Actors.Length);
+             return most;
+         }
+ 
+@@ -66,22 +63,22 @@ namespace SoccerLife.Match3D
+             return gap < 0.10f && ColorGap(first, second) > gap * 2f;
+         }
+ 
+-        /// <summary>試合の前に、場面に出る選手を先に作っておく（1回に1人）。まだ残っていれば true。</summary>
++        /// <summary>試合の前に、場面に出る選手の体と、全部の髪型を先に用意しておく（1回に1つ）。まだ残っていれば true。</summary>
+         public bool PrepareNextActor()
+         {
+             if (!LoadMotion()) return false;
+-            for (int hair = 0; hair < SoccerMotionData.HairIds.Length; hair++)
++            int females = AdvCharacter.FemaleHairStyles.Length, styles = females + AdvCharacter.MaleHairStyles.Length;
++            if (_pool.Count < ActorCapacity())
+             {
+-                int need = HairCapacity(hair);
+-                int have = 0;
+-                foreach (var p in _pool) if (p.Hair == hair) have++;
+-                if (have >= need) continue;
+-                var made = NewActor(hair);
++                var made = NewActor(SoccerMotionData.HairIds[_pool.Count % SoccerMotionData.HairIds.Length]);
+                 made.Character.SetVisible(false);
+                 if (made.Shadow != null) made.Shadow.gameObject.SetActive(false);
+                 return true;
+             }
+-            return false;
++            if (_preparedStyles >= styles) return false;
++            int i = _preparedStyles++;
++            AdvCharacter.PrepareHairStyle(i < females ? AdvCharacter.FemaleHairStyles[i] : AdvCharacter.MaleHairStyles[i - females]);
++            return true;
+         }
+ 
+         /// <summary>
+@@ -109,8 +106,8 @@ namespace SoccerLife.Match3D
+             {
+                 var a = _scene.Actors[i];
+                 int emblem = a.Kit == 0 ? attack : a.Kit == 1 ? defense : keeper;
+-                if (looks != null && i < looks.Length) _acting.Add(Acquire(looks[i].Hair, looks[i].HairColor, emblem, looks[i].Accessory ?? ""));
+-                else _acting.Add(Acquire(a.Hair, a.HairColor, emblem));
++                if (looks != null && i < looks.Length) _acting.Add(Acquire(looks[i].HairStyle, looks[i].HairColor, emblem, looks[i].Accessory ?? ""));
++                else _acting.Add(Acquire(SoccerMotionData.HairIds[a.Hair], a.HairColor, emblem));
+             }
+             PlaceCast();
+             ApplyMotion();
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+index 7bdd660..1ad2ead 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs
+@@ -19,7 +19,6 @@ namespace SoccerLife.Match3D
+             public SoccerPoseRig Rig;
+             public Transform Shadow;
+             public Vector3 ShadowScale;
+-            public int Hair;
+             public int Face = -1;
+             public bool Used;
+         }
+@@ -63,7 +62,7 @@ namespace SoccerLife.Match3D
+             _scene = _motion.Scenes[index];
+             int gk = FindKeeperClub();
+             foreach (var a in _scene.Actors)
+-                _acting.Add(Acquire(a.Hair, a.HairColor, a.Kit == 0 ? _homeEmblem : a.Kit == 1 ? _awayEmblem : gk));
++                _acting.Add(Acquire(SoccerMotionData.HairIds[a.Hair], a.HairColor, a.Kit == 0 ? _homeEmblem : a.Kit == 1 ? _awayEmblem : gk));
+             PlaceCast();
+             ApplyMotion();
+         }
+@@ -75,7 +74,7 @@ namespace SoccerLife.Match3D
+             StartMotion();
+             _clip = _motion.Clips[index];
+             bool keeper = _clip.Id.StartsWith("gk_");
+-            _acting.Add(Acquire(0, 0, keeper ? FindKeeperClub() : _homeEmblem));
++            _acting.Add(Acquire(SoccerMotionData.HairIds[0], 0, keeper ? FindKeeperClub() : _homeEmblem));
+             PlaceCast();
+             _ball.gameObject.SetActive(false);
+             _cam.transform.localPosition = new Vector3(0.05f, 1.1f, -4.9f);
+@@ -112,9 +111,9 @@ namespace SoccerLife.Match3D
+             if (_ball != null) _ball.gameObject.SetActive(true);
+         }
+ 
+-        MotionActor NewActor(int hair)
++        MotionActor NewActor(string hairStyle)
+         {
+-            var a = new MotionActor { Hair = hair, Character = new AdvCharacter(Layer, _root.transform, SoccerMotionData.HairIds[hair]) };
++            var a = new MotionActor { Character = new AdvCharacter(Layer, _root.transform, hairStyle) };
+             a.Rig = new SoccerPoseRig(a.Character);
+             a.Shadow = NewBlobShadow();
+             if (a.Shadow != null) a.ShadowScale = a.Shadow.localScale;
+@@ -122,18 +121,26 @@ namespace SoccerLife.Match3D
+             return a;
+         }
+ 
+-        MotionActor Acquire(int hair, int hairColor, int emblem, string accessory = null)
++        /// <summary>空いている体を 1 つ使う。同じ髪型の体があればそれを、無ければ髪だけ付け替える。</summary>
++        MotionActor Acquire(string hairStyle, int hairColor, int emblem, string accessory = null)
+         {
+             MotionActor a = null;
+             foreach (var p in _pool)
+-                if (!p.Used && p.Hair == hair) { a = p; break; }
+-            if (a == null) a = NewActor(hair);
++            {
++                if (p.Used) continue;
++                if (a == null) a = p;
++                if (p.Character.HairStyle != hairStyle) continue;
++                a = p;
++                break;
++            }
++            if (a == null) a = NewActor(hairStyle);
++            else a.Character.SetHairStyle(hairStyle);
+             a.Used = true;
+             a.Face = -1;
+             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
+             a.Character.ApplyClubColor(emblem, emblem == _awayEmblem && _awaySwap);
+             // 確認画面では、出る順番を名前の代わりにして装飾を決める
+-            a.Character.SetAccessory(accessory ?? AdvAccessory.PickFor("見本" + _acting.Count, SoccerMotionData.HairIds[hair].StartsWith("m")));
++            a.Character.SetAccessory(accessory ?? AdvAccessory.PickFor("見本" + _acting.Count, System.Array.IndexOf(AdvCharacter.MaleHairStyles, hairStyle) >= 0));
+             a.Character.SetVisible(true);
+             if (a.Shadow != null) a.Shadow.gameObject.SetActive(true);
+             return a;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs b/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs
+index f1c5e6d..3341adf 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs
+@@ -7,8 +7,8 @@ using SoccerLife.Adv;
+ namespace SoccerLife.Match3D
+ {
+     /// <summary>
+-    /// 試合の回に出た選手を、3D の場面の役に当てる。打った人・パスを出した人・奪った人・キーパーは本人の髪型と髪の色と装飾にし、
+-    /// ほかの役は、同じクラブの先発から髪型の合う人を探して入れる。作っておいた体の数（髪型ごと）を超えないようにする。
++    /// 試合の回に出た選手を、3D の場面の役に当てる。打った人・パスを出した人・奪った人・キーパーは、その回の本人。
++    /// ほかの役には、同じクラブの先発を順に入れる。だから全員が、本人の髪型・髪の色・装飾で出る。
+     /// </summary>
+     public static class MatchSceneCast
+     {
+@@ -17,70 +17,54 @@ namespace SoccerLife.Match3D
+         public static MatchPitchStage.ActorLook[] Build(MatchPitchStage stage, string id, MatchResult result, DuelEvent duel, bool homeAttacks)
+         {
+             var actors = stage.SceneActors(id);
+-            if (actors == null) return null;
+-            var capacity = new int[SoccerMotionData.HairIds.Length];
+-            for (int i = 0; i < capacity.Length; i++) capacity[i] = stage.HairCapacity(i);
+-            return Build(actors, capacity, result, duel, homeAttacks);
++            return actors == null ? null : Build(actors, result, duel, homeAttacks);
+         }
+ 
+-        public static MatchPitchStage.ActorLook[] Build(SceneActorInfo[] actors, int[] capacity, MatchResult result, DuelEvent duel, bool homeAttacks)
++        public static MatchPitchStage.ActorLook[] Build(SceneActorInfo[] actors, MatchResult result, DuelEvent duel, bool homeAttacks)
+         {
+             int n = actors.Length;
+-            var hair = new int[n];
+             var players = new Player[n];
+-            for (int i = 0; i < n; i++) hair[i] = actors[i].Hair;
+ 
+             // 主役：攻撃の 1 人目と 2 人目、守備の 1 人目、キーパー（場面の並びは export2.py と同じ）
+             int firstAttack = Find(actors, KitAttack, 0), secondAttack = Find(actors, KitAttack, firstAttack + 1);
+             int keeper = Find(actors, KitKeeper, 0), firstDefense = Find(actors, KitDefense, 0);
+-            var heroes = new List<int>();
+             if (duel.Breakthrough)
+             {
+                 // 1 人目＝パスを出した人、2 人目＝打った人
+-                Put(players, heroes, secondAttack, duel.Attacker);
+-                Put(players, heroes, firstAttack, duel.Assister != null ? duel.Assister : PasserOf(duel));
+-                Put(players, heroes, keeper, duel.Goalkeeper);
++                Put(players, secondAttack, duel.Attacker);
++                Put(players, firstAttack, duel.Assister != null ? duel.Assister : PasserOf(duel));
+             }
+             else
+             {
+-                Put(players, heroes, firstAttack, duel.Attacker);
+-                Put(players, heroes, firstDefense, StopperOf(duel));
+-            }
+-
+-            foreach (int i in heroes)
+-            {
+-                int want = System.Array.IndexOf(SoccerMotionData.HairIds, AdvLook.HairStyleFor(players[i].Name, players[i].Gender == Gender.Male));
+-                if (want < 0 || hair[i] == want) continue;
+-                // 主役でない人が、その髪型を持っていれば取りかえる。いなければ、余っている体を使う
+-                int other = -1;
+-                for (int k = 0; k < n && other < 0; k++)
+-                    if (hair[k] == want && !heroes.Contains(k)) other = k;
+-                if (other >= 0) hair[other] = hair[i];
+-                else if (Count(hair, want) >= capacity[want]) continue;
+-                hair[i] = want;
++                Put(players, firstAttack, duel.Attacker);
++                Put(players, firstDefense, StopperOf(duel));
+             }
++            Put(players, keeper, duel.Goalkeeper);
+ 
+             var used = new HashSet<Player>();
+-            foreach (int i in heroes) used.Add(players[i]);
++            foreach (var p in players) if (p != null) used.Add(p);
+             var attackXi = homeAttacks ? result.HomeXi : result.AwayXi;
+             var defenseXi = homeAttacks ? result.AwayXi : result.HomeXi;
+             var looks = new MatchPitchStage.ActorLook[n];
+             for (int i = 0; i < n; i++)
+             {
+-                if (players[i] == null && actors[i].Kit != KitKeeper)
+-                    players[i] = Fitting(actors[i].Kit == KitAttack ? attackXi : defenseXi, SoccerMotionData.HairIds[hair[i]], used);
+-                looks[i].Hair = hair[i];
++                // 攻撃の役は前の選手から、守備の役は後ろの選手から入れる
++                if (players[i] == null)
++                    players[i] = Next(actors[i].Kit == KitAttack ? attackXi : defenseXi, actors[i].Kit == KitKeeper, actors[i].Kit == KitAttack, used);
+                 var p = players[i];
+                 if (p == null)
+                 {
++                    looks[i].HairStyle = SoccerMotionData.HairIds[actors[i].Hair];
+                     looks[i].HairColor = actors[i].HairColor;
+                     looks[i].Accessory = "";
+                     continue;
+                 }
+ 
+                 used.Add(p);
++                bool male = p.Gender == Gender.Male;
++                looks[i].HairStyle = AdvLook.HairStyleFor(p.Name, male);
+                 looks[i].HairColor = AdvLook.HairColorIndexFor(p.Name);
+-                looks[i].Accessory = AdvAccessory.PickFor(p.Name, p.Gender == Gender.Male);
++                looks[i].Accessory = AdvAccessory.PickFor(p.Name, male);
+             }
+ 
+             return looks;
+@@ -93,18 +77,10 @@ namespace SoccerLife.Match3D
+             return -1;
+         }
+ 
+-        static void Put(Player[] players, List<int> heroes, int slot, Player player)
++        static void Put(Player[] players, int slot, Player player)
+         {
+             if (slot < 0 || player == null || System.Array.IndexOf(players, player) >= 0) return;
+             players[slot] = player;
+-            heroes.Add(slot);
+-        }
+-
+-        static int Count(int[] values, int value)
+-        {
+-            int n = 0;
+-            foreach (int v in values) if (v == value) n++;
+-            return n;
+         }
+ 
+         /// <summary>最後にボールを持った人の、1 つ前に持っていた人。</summary>
+@@ -135,14 +111,15 @@ namespace SoccerLife.Match3D
+             return null;
+         }
+ 
+-        /// <summary>先発から、髪型が合う人を探す。いなければ null（場面の見本の見た目になる）。</summary>
+-        static Player Fitting(LineupSlot[] xi, string hairStyle, HashSet<Player> used)
++        /// <summary>先発から、まだ出ていない人を 1 人。いなければ null（場面の見本の見た目になる）。</summary>
++        static Player Next(LineupSlot[] xi, bool keeper, bool fromFront, HashSet<Player> used)
+         {
+             if (xi == null) return null;
+-            foreach (var slot in xi)
++            for (int k = 0; k < xi.Length; k++)
+             {
+-                if (slot == null || slot.Player == null || slot.Slot == Position.GK || used.Contains(slot.Player)) continue;
+-                if (AdvLook.HairStyleFor(slot.Player.Name, slot.Player.Gender == Gender.Male) == hairStyle) return slot.Player;
++                var slot = xi[fromFront ? xi.Length - 1 - k : k];
++                if (slot == null || slot.Player == null || (slot.Slot == Position.GK) != keeper || used.Contains(slot.Player)) continue;
++                return slot.Player;
+             }
+             return null;
+         }
