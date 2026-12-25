@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using SoccerClub.Core;
 using SoccerClub.Data;
 using SoccerClub.UI;
+using SoccerLife.Adv;
 using UnityEngine;
 
 namespace SoccerLife.Theater
@@ -45,6 +46,9 @@ namespace SoccerLife.Theater
         // 役者 A・B の固定選択（空文字／null ならランダム。開発ビルド終了まで保持しセーブには書かない）
         string _selectedActorAId;
         string _selectedActorBId;
+        // 装飾の選択（null＝おまかせ、空文字＝なし、それ以外＝AdvAccessory の id。セーブには書かない）
+        string _selectedAccessoryA;
+        string _selectedAccessoryB;
         string _pickerNotice;
         readonly List<Player> _squadBuf = new List<Player>();
 
@@ -131,6 +135,20 @@ namespace SoccerLife.Theater
             _selectedActorAId = actorAId;
             _selectedActorBId = actorBId;
             _pickerNotice = null;
+        }
+
+        public string SelectedAccessoryA => _selectedAccessoryA;
+        public string SelectedAccessoryB => _selectedAccessoryB;
+
+        public void SetSelectedAccessories(string accessoryA, string accessoryB)
+        {
+            _selectedAccessoryA = accessoryA;
+            _selectedAccessoryB = accessoryB;
+        }
+
+        public void StepAccessory(bool isRoleA, int delta)
+        {
+            StepAccessorySelection(isRoleA, delta);
         }
 
         public void PlayScript(TheaterScriptDef script, bool keepCastAndTime = false)
@@ -404,6 +422,45 @@ namespace SoccerLife.Theater
             return name + "（" + gender + "・" + pos + "・" + p.Age + "歳）";
         }
 
+        /// <summary>装飾枠（A または B）を左右に切り替え。おまかせ(null) → なし("") → 8種(id) の順で循環。</summary>
+        void StepAccessorySelection(bool isRoleA, int delta)
+        {
+            var defs = AdvAccessory.All;
+            int totalSlots = 2 + defs.Count;
+            string cur = isRoleA ? _selectedAccessoryA : _selectedAccessoryB;
+            int curIdx = 0;
+            if (cur != null)
+            {
+                if (cur.Length == 0)
+                {
+                    curIdx = 1;
+                }
+                else
+                {
+                    for (int i = 0; i < defs.Count; i++)
+                    {
+                        if (defs[i].Id == cur) { curIdx = 2 + i; break; }
+                    }
+                }
+            }
+
+            int step = delta >= 0 ? 1 : -1;
+            int nextIdx = (curIdx + step + totalSlots) % totalSlots;
+            string nextVal = nextIdx == 0 ? null : (nextIdx == 1 ? "" : defs[nextIdx - 2].Id);
+            if (isRoleA) _selectedAccessoryA = nextVal;
+            else _selectedAccessoryB = nextVal;
+        }
+
+        static string FormatAccessorySlotLabel(string accessory)
+        {
+            if (accessory == null) return "おまかせ";
+            if (accessory.Length == 0) return "なし";
+            var defs = AdvAccessory.All;
+            for (int i = 0; i < defs.Count; i++)
+                if (defs[i].Id == accessory) return defs[i].Name;
+            return accessory;
+        }
+
         /// <summary>恋愛の劇（18歳以上限定）かどうか。きっかけが「恋人になる」「夫婦になる」、または段階が「恋人」「夫婦」。</summary>
         public static bool RequiresAdultActors(TheaterScriptDef script)
         {
@@ -422,7 +479,11 @@ namespace SoccerLife.Theater
         {
             RefreshClubSquad(out emblem);
             SanitizeSelectedActors();
-            return TryPickActorsFromSquad(_squadBuf, script, _selectedActorAId, _selectedActorBId, out actors, out blockReason);
+            if (!TryPickActorsFromSquad(_squadBuf, script, _selectedActorAId, _selectedActorBId, out actors, out blockReason))
+                return false;
+            if (actors != null && actors.Length > 0) actors[0].Accessory = _selectedAccessoryA;
+            if (actors != null && actors.Length > 1) actors[1].Accessory = _selectedAccessoryB;
+            return true;
         }
 
         public static TheaterActorInfo[] PickActorsFromSquad(
@@ -920,11 +981,9 @@ namespace SoccerLife.Theater
             float rowX = castRect.x + 18f;
             float rowInnerW = castRect.width - 36f;
             float slotH = 52f;
-            float arrowW = 64f;
-            float labelW = 110f;
 
-            DrawActorSelectorRow(new Rect(rowX, castRect.y + 18f, rowInnerW, slotH), "役者A", _selectedActorAId, labelW, arrowW, true, mouse, released && !wasDragging, ev);
-            DrawActorSelectorRow(new Rect(rowX, castRect.y + 84f, rowInnerW, slotH), "役者B", _selectedActorBId, labelW, arrowW, false, mouse, released && !wasDragging, ev);
+            DrawActorSelectorRow(new Rect(rowX, castRect.y + 18f, rowInnerW, slotH), "役者A", _selectedActorAId, _selectedAccessoryA, true, mouse, released && !wasDragging, ev);
+            DrawActorSelectorRow(new Rect(rowX, castRect.y + 84f, rowInnerW, slotH), "役者B", _selectedActorBId, _selectedAccessoryB, false, mouse, released && !wasDragging, ev);
 
             var resetRect = new Rect(castRect.x + (castRect.width - 320f) * 0.5f, castRect.y + 156f, 320f, 50f);
             Fill(resetRect, CastResetColor);
@@ -933,6 +992,8 @@ namespace SoccerLife.Theater
             {
                 _selectedActorAId = null;
                 _selectedActorBId = null;
+                _selectedAccessoryA = null;
+                _selectedAccessoryB = null;
                 _pickerNotice = null;
                 ev.Use();
             }
@@ -940,13 +1001,23 @@ namespace SoccerLife.Theater
             if (ev != null && (ev.isMouse || wheel)) ev.Use();
         }
 
-        void DrawActorSelectorRow(Rect row, string title, string selectedId, float labelW, float arrowW, bool isRoleA, Vector2 mouse, bool canClick, Event ev)
+        void DrawActorSelectorRow(Rect row, string title, string selectedId, string selectedAccessory, bool isRoleA, Vector2 mouse, bool canClick, Event ev)
         {
-            GUI.Label(new Rect(row.x, row.y, labelW, row.height), title, _castHeaderStyle);
+            const float labelW = 84f;
+            const float accLabelW = 58f;
+            const float arrowW = 50f;
+            const float gap = 8f;
+            const float blockGap = 20f;
+            const float accValW = 296f;
 
-            var leftBtn = new Rect(row.x + labelW + 8f, row.y, arrowW, row.height);
-            var rightBtn = new Rect(row.xMax - arrowW, row.y, arrowW, row.height);
-            var valRect = new Rect(leftBtn.xMax + 10f, row.y, rightBtn.x - leftBtn.xMax - 20f, row.height);
+            float accBlockW = accLabelW + 6f + arrowW + gap + accValW + gap + arrowW;
+            float actorBlockW = row.width - accBlockW - blockGap;
+
+            // 役者の選択
+            GUI.Label(new Rect(row.x, row.y, labelW, row.height), title, _castHeaderStyle);
+            var leftBtn = new Rect(row.x + labelW + 6f, row.y, arrowW, row.height);
+            var rightBtn = new Rect(row.x + actorBlockW - arrowW, row.y, arrowW, row.height);
+            var valRect = new Rect(leftBtn.xMax + gap, row.y, rightBtn.x - leftBtn.xMax - gap * 2f, row.height);
 
             Fill(leftBtn, CastBtnColor);
             GUI.Label(leftBtn, "◀", _tabLabelStyle);
@@ -954,6 +1025,20 @@ namespace SoccerLife.Theater
             GUI.Label(valRect, FormatActorSlotLabel(selectedId), _castValueStyle);
             Fill(rightBtn, CastBtnColor);
             GUI.Label(rightBtn, "▶", _tabLabelStyle);
+
+            // 装飾の選択（おまかせ → なし → 8種）
+            float ax = row.x + actorBlockW + blockGap;
+            GUI.Label(new Rect(ax, row.y, accLabelW, row.height), "装飾", _castHeaderStyle);
+            var accLeftBtn = new Rect(ax + accLabelW + 6f, row.y, arrowW, row.height);
+            var accRightBtn = new Rect(row.xMax - arrowW, row.y, arrowW, row.height);
+            var accValRect = new Rect(accLeftBtn.xMax + gap, row.y, accRightBtn.x - accLeftBtn.xMax - gap * 2f, row.height);
+
+            Fill(accLeftBtn, CastBtnColor);
+            GUI.Label(accLeftBtn, "◀", _tabLabelStyle);
+            Fill(accValRect, new Color(0.08f, 0.11f, 0.16f, 1f));
+            GUI.Label(accValRect, FormatAccessorySlotLabel(selectedAccessory), _castValueStyle);
+            Fill(accRightBtn, CastBtnColor);
+            GUI.Label(accRightBtn, "▶", _tabLabelStyle);
 
             if (canClick && leftBtn.Contains(mouse))
             {
@@ -965,6 +1050,18 @@ namespace SoccerLife.Theater
             {
                 _pickerNotice = null;
                 StepActorSelection(isRoleA, +1);
+                ev.Use();
+            }
+            else if (canClick && accLeftBtn.Contains(mouse))
+            {
+                _pickerNotice = null;
+                StepAccessorySelection(isRoleA, -1);
+                ev.Use();
+            }
+            else if (canClick && accRightBtn.Contains(mouse))
+            {
+                _pickerNotice = null;
+                StepAccessorySelection(isRoleA, +1);
                 ev.Use();
             }
         }

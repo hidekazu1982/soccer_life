@@ -132,6 +132,8 @@ namespace SoccerLife.Match3D
             a.Face = -1;
             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
             a.Character.ApplyClubColor(emblem);
+            // 本物の選手を割り当てるまでは、出る順番を名前の代わりにして装飾を決める
+            a.Character.SetAccessory(AdvAccessory.PickFor("見本" + _acting.Count, SoccerMotionData.HairIds[hair].StartsWith("m")));
             a.Character.SetVisible(true);
             if (a.Shadow != null) a.Shadow.gameObject.SetActive(true);
             return a;

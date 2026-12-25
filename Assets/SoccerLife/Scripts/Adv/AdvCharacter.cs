@@ -87,6 +87,13 @@ namespace SoccerLife.Adv
         Transform[] _bones;
         Quaternion[] _restRot;
         Vector3 _baseModelPos;
+        Matrix4x4 _headFromModel = Matrix4x4.identity; // 元の姿勢での、モデルの座標 → 頭の骨の座標
+
+        // 装飾（メガネ・動物の耳・髪飾り）
+        GameObject _accessory;
+        Material _accessoryMat;
+        Texture2D _accessoryTex;
+        string _accessoryId = "";
 
         Material _bodyMat;
         Material _hairMat;
@@ -149,6 +156,7 @@ namespace SoccerLife.Adv
 
         readonly string _hairStyle = DefaultHairStyle;
         public string HairStyle => _hairStyle;
+        public string AccessoryId => _accessoryId;
 
         public AdvCharacter(int layer, Transform parent = null, string hairStyle = null)
         {
@@ -398,6 +406,7 @@ namespace SoccerLife.Adv
                     _restRot[i] = b.localRotation;
                 }
             }
+            if (_bones[2] != null) _headFromModel = _bones[2].worldToLocalMatrix * _model.transform.localToWorldMatrix;
         }
 
         static void SetLayerRecursive(Transform t, int layer)
@@ -420,6 +429,7 @@ namespace SoccerLife.Adv
         public void SetHairColor(Color srgb)
         {
             _hairColor = srgb;
+            PaintAccessory();
             if (_hairMat != null)
             {
                 float midLin = SrgbToLinear(150f / 255f);
@@ -441,6 +451,62 @@ namespace SoccerLife.Adv
             }
         }
 
+        /// <summary>装飾を付け替える（AdvAccessories.csv の id。空なら外す）。頭の骨に付くので、どの動きにも付いてくる。</summary>
+        public void SetAccessory(string id)
+        {
+            id = id ?? "";
+            if (id == _accessoryId) return;
+            _accessoryId = "";
+            if (_accessory != null) _accessory.SetActive(false);
+            if (id.Length == 0 || _bones == null || _bones[2] == null) return;
+            var mesh = AdvAccessory.MeshFor(id, _hairStyle);
+            if (mesh == null) return;
+
+            if (_accessory == null)
+            {
+                var shader = Shader.Find("SoccerLife/AdvToon");
+                if (shader == null) return;
+                _accessoryTex = new Texture2D(AdvAccessory.SwatchCount, 1, TextureFormat.RGBA32, false)
+                {
+                    name = "adv_accessory_colors", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+                };
+                _accessoryMat = new Material(shader) { name = "adv_accessory_toon", renderQueue = 2040 };
+                _accessoryMat.mainTexture = _accessoryTex;
+                _accessoryMat.SetColor("_Color", _bodyHairTint);
+                _accessoryMat.SetColor("_ShadeColor", new Color(0.62f, 0.60f, 0.76f, 1f));
+                _accessoryMat.SetFloat("_Threshold", 0.40f);
+                _accessoryMat.SetFloat("_RimStrength", 0.05f);
+                _accessoryMat.SetFloat("_HairTintOn", 0f);
+                _accessoryMat.SetFloat("_KeyColorOn", 0f);
+                _accessoryMat.SetColor("_OutlineColor", new Color(0.27f, 0.20f, 0.23f, 1f));
+                _accessoryMat.SetFloat("_OutlineWidth", 0.0045f);
+
+                _accessory = new GameObject("adv_accessory", typeof(MeshFilter), typeof(MeshRenderer));
+                _accessory.layer = _root.layer;
+                var r = _accessory.GetComponent<MeshRenderer>();
+                r.sharedMaterial = _accessoryMat;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                var t = _accessory.transform;
+                t.SetParent(_bones[2], false);
+                t.localPosition = _headFromModel.GetColumn(3);
+                t.localRotation = _headFromModel.rotation;
+                t.localScale = _headFromModel.lossyScale;
+            }
+            _accessory.GetComponent<MeshFilter>().sharedMesh = mesh;
+            _accessory.SetActive(true);
+            _accessoryId = id;
+            PaintAccessory();
+        }
+
+        /// <summary>装飾の色見本を塗る。0 番は髪の色（猫耳・熊耳）。</summary>
+        void PaintAccessory()
+        {
+            if (_accessoryTex == null) return;
+            AdvAccessory.FillSwatches(_accessoryTex, new Color(
+                Mathf.Clamp01(_hairColor.r * 1.1f), Mathf.Clamp01(_hairColor.g * 1.1f), Mathf.Clamp01(_hairColor.b * 1.1f), 1f));
+        }
+
         /// <summary>時間帯などに合わせて体・髪・顔・眉の色味を軽く調整する（既定は白で無変化）。</summary>
         public void SetLightingTint(Color bodyHairTint, Color faceTint)
         {
@@ -448,6 +514,7 @@ namespace SoccerLife.Adv
             _faceTint = faceTint;
             if (_bodyMat != null) _bodyMat.SetColor("_Color", bodyHairTint);
             if (_hairMat != null) _hairMat.SetColor("_Color", bodyHairTint);
+            if (_accessoryMat != null) _accessoryMat.SetColor("_Color", bodyHairTint);
             if (_faceMat != null) _faceMat.SetColor("_Color", faceTint);
             if (_browMat != null)
             {
@@ -977,6 +1044,9 @@ namespace SoccerLife.Adv
             _disposed = true;
             if (_root != null) { DestroySafe(_root); _root = null; }
             _model = null;
+            _accessory = null;
+            if (_accessoryMat != null) { DestroySafe(_accessoryMat); _accessoryMat = null; }
+            if (_accessoryTex != null) { DestroySafe(_accessoryTex); _accessoryTex = null; }
             if (_hairMesh != null) { DestroySafe(_hairMesh); _hairMesh = null; }
             if (_bodyMat != null) { DestroySafe(_bodyMat); _bodyMat = null; }
             if (_hairMat != null) { DestroySafe(_hairMat); _hairMat = null; }

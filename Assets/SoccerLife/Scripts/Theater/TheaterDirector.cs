@@ -41,6 +41,7 @@ namespace SoccerLife.Theater
         public string Title;
         public Color HairColor;
         public string HairStyle; // AdvCharacter.FemaleHairStyles／MaleHairStyles の番号。空なら性別から選ぶ
+        public string Accessory; // 装飾の id。null なら名前から決める、"" なら付けない
     }
 
     public enum SpeechWindowSide
@@ -187,7 +188,7 @@ namespace SoccerLife.Theater
                     Color hair = info.HairColor.a > 0.001f
                         ? info.HairColor
                         : AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length];
-                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle);
+                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle, info.Accessory);
                 }
             }
             else
@@ -236,12 +237,13 @@ namespace SoccerLife.Theater
             return pool[start];
         }
 
-        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex, string hairStyle = null)
+        void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex, string hairStyle = null, string accessory = null)
         {
             if (string.IsNullOrEmpty(hairStyle)) hairStyle = PickHairStyle(displayName, gender);
             var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, hairStyle);
             ch.SetHairColor(hairColor);
             ch.ApplyClubColor(clubEmblemIndex);
+            ch.SetAccessory(accessory ?? AdvAccessory.PickFor(displayName, gender == Gender.Male));
             ch.SetVisible(false);
 
             var slot = new ActorSlot
