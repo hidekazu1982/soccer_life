@@ -105,6 +105,8 @@ namespace SoccerLife.Theater
         Material _lanternGlowMat;
         GameObject _lanternGlowGo;
         readonly List<Material> _propMats = new List<Material>();
+        // 名前が _glow で終わる物（街灯の明かりなど）。光の影響を受けず、夜も明るいまま描く
+        readonly List<Material> _glowMats = new List<Material>();
         TheaterTimeOfDay _timeOfDay = TheaterTimeOfDay.Day;
         bool _disposed;
 
@@ -413,16 +415,25 @@ namespace SoccerLife.Theater
                 go.name = p.Asset;
 
                 var tex = Resources.Load<Texture2D>(ResourcePrefix + p.Asset);
-                var mat = new Material(dioShader) { name = "theater_prop_" + p.Asset };
+                bool isGlow = p.Asset.EndsWith("_glow", StringComparison.Ordinal);
+                var glowShader = isGlow ? Shader.Find("SoccerLife/TheaterBackdrop") : null;
+                var mat = new Material(glowShader != null ? glowShader : dioShader) { name = "theater_prop_" + p.Asset };
                 mat.mainTexture = tex;
                 mat.SetColor("_Color", Color.white);
-                mat.SetFloat("_Wrap", 0.55f);
-                mat.SetFloat("_ShadowStrength", 0f);
+                if (glowShader == null)
+                {
+                    mat.SetFloat("_Wrap", 0.55f);
+                    mat.SetFloat("_ShadowStrength", 0f);
+                }
                 _ownedMaterials.Add(mat);
                 if (p.Asset == "prop_lantern")
                 {
                     _lanternMat = mat;
                     CreateLanternGlow(p.Position, p.Scale);
+                }
+                else if (glowShader != null)
+                {
+                    _glowMats.Add(mat);
                 }
                 else
                 {
@@ -444,7 +455,7 @@ namespace SoccerLife.Theater
                     CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, 0.006f, p.Position.z), 0.78f, 0.60f);
                 else if (p.Asset == "prop_bento")
                     CreateShadowQuad("Shadow_" + p.Name, new Vector3(p.Position.x, p.Position.y + 0.004f, p.Position.z), 0.72f, 0.52f);
-                else if (p.Asset != "prop_sheet")
+                else if (p.Asset != "prop_sheet" && !isGlow)
                 {
                     // そのほかの物は、見た目の大きさから丸影の大きさを決める
                     var rends = go.GetComponentsInChildren<Renderer>(true);
@@ -579,6 +590,10 @@ namespace SoccerLife.Theater
             if (_groundMat != null) _groundMat.SetColor("_ShadeColor", shadeColor);
             foreach (var pm in _propMats)
                 if (pm != null) pm.SetColor("_ShadeColor", shadeColor);
+            Color glowTint = tod == TheaterTimeOfDay.Night ? Color.white
+                : (tod == TheaterTimeOfDay.Evening ? new Color(1.00f, 0.96f, 0.86f, 1f) : new Color(0.93f, 0.95f, 0.94f, 1f));
+            foreach (var gm in _glowMats)
+                if (gm != null) gm.SetColor("_Color", glowTint);
             if (_lanternMat != null)
             {
                 if (tod == TheaterTimeOfDay.Night)
