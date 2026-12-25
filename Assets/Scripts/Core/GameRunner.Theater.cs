@@ -54,9 +54,12 @@ namespace SoccerClub.Core
             if (Session == null) return;
             if (award)
             {
+                if (OpenChampions(true)) return; // 閉じたら UpdateChampions が次の日へ進める
                 if (_phase == DayPhase.Settlement) FinishAdvancedDay();
                 return;
             }
+
+            if (OpenChampions(false)) return; // デバッグメニューから見たとき
 
             if (!string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b))
                 Session.CompleteRelationEvent(a, b, RelationStage.Friend);
@@ -96,14 +99,19 @@ namespace SoccerClub.Core
         }
 
         /// <summary>
-        /// 優勝の場面（リーグとカップ）。試合リザルトを閉じたときに見せ、終わったら次の日へ進む。
-        /// メイン画面の設定が 2D のとき、3D が使えないときは出さない（今までどおり進む）。
+        /// 優勝の場面（リーグとカップ）。試合リザルトを閉じたときに見せ、「CHAMPIONS」画面のあと次の日へ進む。
+        /// メイン画面の設定が 2D のとき、3D が使えないときは「CHAMPIONS」画面だけを出す。
         /// </summary>
         bool StartAward(ClubTitle title)
         {
-            if (!PlayAward(title, _liveFixture)) return false;
-            _theaterAward = true;
-            return true;
+            if (PlayAward(title, _liveFixture))
+            {
+                _theaterAward = true;
+                return true;
+            }
+
+            PrepareChampions(title, _liveFixture);
+            return OpenChampions(true);
         }
 
         bool PlayAward(ClubTitle title, Competition.Fixture fixture)
@@ -120,6 +128,7 @@ namespace SoccerClub.Core
                     Players = players,
                     EmblemIndex = club.EmblemIndex
                 })) return false;
+            PrepareChampions(title, fixture);
             _theaterShown = true;
             Main3DHook.Theater.Auto = _autoPlay || _fullAuto;
             return true;

@@ -396,6 +396,7 @@ namespace SoccerClub.Core
         /// <summary>今のセッションを外し、日送りの状態を最初に戻す（セーブは触らない）。</summary>
         void ResetRunState()
         {
+            CloseChampions();
             if (Session != null) Session.StateChanged -= OnSessionChanged;
             Session = null;
             _choosingNewClub = false;
@@ -504,6 +505,8 @@ namespace SoccerClub.Core
             if (_choosingNewClub) return;
             // 本編の劇（3D）の間は、日送りとメイン画面を止める。
             if (UpdateTheater()) return;
+            // 優勝の「CHAMPIONS」画面の間も同じ。
+            if (UpdateChampions()) return;
             UpdateViewCamera(UnityEngine.Time.deltaTime);
             if (TheaterPlaying) return;
             // support_event を開いている間は、日送り（オートも含む）と成長を止めて待つ。
@@ -856,6 +859,12 @@ namespace SoccerClub.Core
             if (TheaterPlaying)
             {
                 Main3DHook.Theater.Draw();
+                if (Debug.isDebugBuild) Main3DHook.DrawDebugOverlay?.Invoke();
+                return;
+            }
+            if (ChampionsCovers)
+            {
+                DrawChampions();
                 if (Debug.isDebugBuild) Main3DHook.DrawDebugOverlay?.Invoke();
                 return;
             }

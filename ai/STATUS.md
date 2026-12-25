@@ -14,6 +14,48 @@
 
 ---
 
+## 2026-12-25 T-070 優勝の集合の場面のあとに「CHAMPIONS」画面を出す（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.Champions.cs`（と `.meta`）、`Assets/Scripts/UI/ChampionsView.cs`（と `.meta`）、`Assets/Resources/Champions.meta`、`Assets/Resources/Champions/`（`champ_bg.png`・`champ_rays.png`・`champ_glow.png`・`champ_cup.png`・`champ_title.png`・`champ_band.png` と各 `.meta` 6 組）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-070/unity_league.png`、`ai/assets/T-070/unity_cup.png`、`ai/assets/T-070/unity_long.png`
+- したこと：
+  - **手順 1（パッチ適用・改行コード統一・素材配置・コンパイル）**：
+    - `ai/assets/T-070/T-070.patch` を 4 ファイル（既存 2・新規 2）へクリーンに適用し、BOM なし・改行コードを仕様どおり統一（`GameRunner.cs` は CRLF、`GameRunner.Theater.cs`・`GameRunner.Champions.cs`・`ChampionsView.cs` は LF）。
+    - `ai/assets/T-070/champ_*` の 6 組（12 ファイル）を `Assets/Resources/Champions/` に配置し、既存 `.meta` との GUID 重複 `0` 件を確認。
+    - Unity で `AssetDatabase.Refresh` を実行し、`GameRunner.Champions.cs.meta`・`ChampionsView.cs.meta`・`Champions.meta` の生成とエラー 0 件・警告 0 件でのコンパイル成功を確認。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 1 行を追記。
+  - **手順 3（後処理）**：PlayMode 終了後、解像度を 1920×1080・`main_view_3d=1` に戻し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+  - **完了条件 1〜6 の確認結果（Unity 6000.3.26f1 PlayMode 実機検証・目視照合）**：
+    1. デバッグメニュー「劇（3D）」の「優勝の場面（リーグ）」「（カップ）」からの遷移：OK
+       - `DebugPlayAward(ClubTitle.League)` / `DebugPlayAward(ClubTitle.Cup)` とも集合の場面（`theater=True`）の開始時に `_championsCard` が用意され、集合の場面終了直後（`Update()` 実行前）の時点で `ChampionsCovers=True` になるため、間に試合リザルトやメイン画面が 1 コマも見えないことを確認。
+       - 次の `Update()` で `_championsOpen=True`, `_championsAdvancesDay=False` として CHAMPIONS 画面が開き、閉じると元の画面（`phase=MonthReport`）へ戻り、日付は進まない（`2026-10-06 → 2026-10-06`）ことを確認。
+    2. 本編の流れ（`Settlement` で `StartAward` を直接呼んで検証）：OK
+       - 通しプレイではなく `phase=Settlement` で `StartAward` を直接呼び出して検証。
+       - リーグ優勝（`ClubTitle.League`）：集合の場面 → CHAMPIONS 画面（`adv=True`）→ 閉じると日付が **1 日だけ** 進む（`2026-10-06 → 2026-10-07`）。
+       - カップ優勝（`ClubTitle.Cup`・決勝第 1 戦 2-1・第 2 戦 1-2・PK 5-3）：`Kind="カップ　優勝"`, `Line1="1年目　決勝 合計 3 - 3（PK 5 - 3）"`, `Line2="対 FCカピバラ"` が正しく作られ、集合の場面 → CHAMPIONS 画面 → 閉じると日付が **1 日だけ** 進む（`2026-10-07 → 2026-10-08`）。
+    3. タップ・AUTO・フルオート・ガード・裏への非貫通：OK
+       - `t=0.20s`（0.35s 未満）のタップ：無視されて開いたまま（`open=True, t=0.209`）。集合の場面を閉じた直後のタップで飛ばない。
+       - `t=0.50s`（出そろう前）のタップ：出そろった時刻へ進み開いたまま（`open=True, t=1.700`）。
+       - `t=1.70s`（出そろった後）のタップ：閉じる（`open=False`）。
+       - AUTO（`_autoPlay=true`）およびフルオート（`_fullAuto=true`）：どちらも `t=3.85s` で開いたまま（`True`）、`t=4.00s` で閉じる（`False`）。
+       - 裏のメイン画面ボタンへの非貫通：`DrawGameGui()` は `ChampionsCovers` の間 `DrawChampions()` のみ実行して `DrawGameGuiCore()` を呼ばず return し、`DrawChampions()` 内で `current.isMouse` を `current.Use()` で全消費することを確認。
+    4. 2D 設定・非優勝試合：OK
+       - メイン画面の設定を 2D（`main_view_3d = 0`）にして `StartAward(ClubTitle.League)` を呼ぶと、集合の場面は出ず（`theater=False`）CHAMPIONS 画面だけが開き（`open=True, adv=True`）、閉じると日付が 1 日だけ進む（`2026-10-08 → 2026-10-09`）ことを確認（確認後 `main_view_3d = 1` に復元）。
+       - 優勝していない試合（`ClubTitle.None`）では 3D・2D とも `StartAward` が `False` を返し、何も出ないことを確認。
+    5. 16:9 と 20:9 の見た目・最長クラブ名・横長エンブレム 16・19・20 番：OK
+       - 実 PlayMode で 16:9（1920×1080：`unity_league.png`・`unity_cup.png`・16:9 長名確認）と 20:9（2400×1080：`unity_long.png` およびエンブレム 19・20 番確認）を撮影して目視確認。
+       - 最長クラブ名 `レッサーパンダ・ローヴァーズ`（14 文字）の `Fit` 算出幅：`name(38px)=575.2/576`, リーグ `l1(40px)=324.4`, `l2(40px)=463.2`, カップ最長 `l1(30px)=563.8`, `l2(34px)=550.7`, 帯 `kind(50px)=442.9/880`。はみ出し 0。
+       - 横長エンブレム 16・19・20 番（キャンバス 1601×1202、描画枠幅 439.5px）とも実画像を目視し、クラブ名・成績と重ならないこと、16:9・20:9 とも左右の端まで背景と上下の帯があることを確認。
+    6. 2 回連続表示の初期化・画面の fps：OK
+       - リーグ優勝（`Line2="5勝 3分 1敗　勝点 18"`）の直後にカップ優勝（デバッグ・`Line2=""`）を連続表示し、前の回の文字が残らず空にリセットされることを確認。
+       - 画面の fps（PlayMode 1920×1080・紙吹雪 90 枚＋後光回転＋IMGUI 全描画中、ウォームアップ 5 コマ＋実フレーム 40 コマ計測）：**`123.6 fps`**（平均 **`8.089 ms/f`**、最小 `6.798 ms/f`、最大 `9.588 ms/f`。エディタ計測のため実機の重さは端末で確認）。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 優勝の集合の場面のあとに、クラブとカップを大きく見せる「CHAMPIONS」画面を追加`
+- コミット：（直後に `5378b9b` へスクリーンショット 3 枚・`ai/STATUS.md`・`ai/TASKS.md` を統合して T-070 の 1 コミットにする）
+- 気になったこと：
+  - 横長エンブレム 20 番（`emblem_20` / BAKU DREAMS）では、クラブ名・成績との重なりやはみ出しは無いものの、右側の雲のふちと 1 行目（「10年目…」）の間が数 px ほど近く、またエンブレム下部の紺文字「BAKU DREAMS」は紺背景の上でやや沈んで見えます（エンブレム 16・19 番は十分な余白あり）。決まりどおりコード・素材は変更していません。
+
+---
+
 ## 2026-12-25 T-069 優勝の場面：カップを両手で抱えたままにし、選手をスポットライトで照らす。髪を上げた子のおでこの濃い影も直す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvToon.shader`、`Assets/SoccerLife/Resources/Theater/TheaterBeam.shader`（と `.meta`）、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Theater/AwardScene.cs`、`Assets/SoccerLife/Scripts/Theater/StageBeams.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-069/unity_start.png`、`ai/assets/T-069/unity_cheer.png`、`ai/assets/T-069/unity_forehead.png`
 - したこと：
