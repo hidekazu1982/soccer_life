@@ -116,7 +116,8 @@ namespace SoccerLife.Adv
             Mesh mesh;
             if (Meshes.TryGetValue(key, out mesh) && mesh != null) return mesh;
             Shape s;
-            if (!_shapes.TryGetValue(key, out s))
+            // 顔にかぶる面のように、髪型に関係ない物は「id/*」の 1 つだけを持つ
+            if (!_shapes.TryGetValue(key, out s) && !_shapes.TryGetValue(id + "/*", out s))
             {
                 Debug.LogWarning("[Adv] 装飾 " + key + " の形がありません");
                 return null;

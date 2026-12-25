@@ -14,6 +14,520 @@
 
 ---
 
+## 2026-12-25 T-066 季節の舞台・浴衣・仮装・鬼の面・帽子を入れ、ユニフォームの腕の付け根を直す（作業役・途中コミット）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvLook.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`Assets/SoccerLife/Resources/Adv/`（新規 `adv_uniform.fbx`・`adv_yukataf.fbx`・`adv_yukatam.fbx`・`adv_witch.fbx`・`adv_vampire.fbx`・`adv_body_yukataf.png`・`adv_body_yukatam.png`・`adv_body_witch.png`・`adv_body_vampire.png` と各 `.meta` 9 つ、入れ替え `AdvAccessories.bytes`・`AdvAccessoryTable.csv`）、`Assets/SoccerLife/Resources/Theater/`（新規の季節・優勝の舞台素材および各 `.meta`、入れ替え `TheaterSets.csv`・`TheaterScripts.csv`）、`CHANGES_NEXT.md`、`ai/theater-commands.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-066/unity_setsubun.png`・`unity_valentine.png`・`unity_tanabata.png`・`unity_summer.png`・`unity_halloween.png`・`unity_newyearseve.png`・`unity_xmas_bench.png`・`unity_xmas_cafeteria.png`・`unity_arm.png`
+- したこと：
+  - **手順 1（zip 展開・パッチ適用・改行コード統一・`.fbx.meta` の設定修正）**：
+    - 入れ替え対象 4 ファイル（`TheaterSets.csv`・`TheaterScripts.csv`・`AdvAccessories.bytes`・`AdvAccessoryTable.csv`）が T-065 コミットから未変更であることを `git diff HEAD` で確認したうえで、`T-066_theater.zip` と `T-066_adv.zip` を展開し、既存 `.meta` との GUID 重複 `0` 件を確認。
+    - `T-066.patch` を全 6 ファイルへクリーンに適用し、BOM なし・改行コードを既存ファイルに統一（`TheaterStage.cs`・`TheaterScripts.csv`・`AdvAccessoryTable.csv` は LF、ほか 5 つの `.cs` と `TheaterSets.csv` は CRLF）。
+    - **重要修正**：zip 同梱の服モデル 5 件の `.meta`（`adv_uniform.fbx.meta`・`adv_yukataf.fbx.meta`・`adv_yukatam.fbx.meta`・`adv_witch.fbx.meta`・`adv_vampire.fbx.meta`）が `isReadable: 0`・`animationType: 0`（None）となっており、初回実行時に `[Adv] 服 yukataf の体が使えないので、今の服のままにします` 等の警告が出て服が差し替わらなかったため、既存の服 `.meta`（`adv_hoodie.fbx.meta` 等）と同じ `isReadable: 1`・`animationType: 2`（Generic）に修正して再インポートし、5 件すべて `SkinnedMeshRenderer` として正常に差し替わることを確認。
+  - **手順 2・3（変更履歴と命令一覧）**：
+    - `CHANGES_NEXT.md` に指定の 4 行を追記。
+    - `ai/theater-commands.md` に舞台 9 つの名前と立ち位置、および命令「面」を追記。
+  - **時間配分ルール（22 分経過）による途中コミット**：実装・コンパイル・下記「済んだ条件」および 9 枚のスクリーンショット撮影まで完了した状態でコミットを作成し、状態を `未着手（続きから）` にして停止。
+  - **済んだ条件（Unity 6000.3.26f1 実機検証・目視照合）**：
+    1. 新しい 6 本＋クリスマス 5 本の完走と 8 舞台の見た目：OK
+       - `TheaterScripts.csv` 全 44 本読み込み確認。新しい 6 本（`season_setsubun_01`〔昼・17/17〕、`season_valentine_01`〔夕方・15/15〕、`season_tanabata_01`〔夜・18/18〕、`season_summer_01`〔夜・19/19〕、`season_halloween_01`〔夜・17/17〕、`season_newyearseve_01`〔夜・16/16〕）とクリスマス 5 本（`season_christmas_01`〜`05`〔いずれも夜・17/17〜20/20〕）がすべて最後まで完了。
+       - 8 枚（`unity_setsubun.png`・`unity_valentine.png`・`unity_tanabata.png`・`unity_summer.png`・`unity_halloween.png`・`unity_newyearseve.png`・`unity_xmas_bench.png`・`unity_xmas_cafeteria.png`）を撮影し、舞台・時間帯・物の置き場所が見本どおりで浮き・埋まりがないことを目視確認。
+    2. ユニフォームの肩・袖・すそ（4 動作）：OK
+       - `unity_arm.png`（手を振るピークの正面・斜め 35° アップ・全身）および 4 動作（手を振る・跳ねる・歩く・座る）を撮影して目視確認。すそが一切引っ張られず、袖が体に埋まらず肩とつながって見えることを確認（細部の所見は「気になったこと」参照）。
+    3. ユニフォームの体・色・足元高さ・服の戻し・試合 3D：OK
+       - `adv_uniform_shared` の `BakeMesh` で `minY=-0.2938, maxY=0.2933, size=(0.6640, 0.5870, 1.0232)`（浴衣・魔女・吸血鬼と完全一致）。
+       - クラブカラー切替（1 vs 2：`d=100, px=20092`）、`Uniform → YukataFemale → Uniform`（`d=0, px=0`）・`Uniform → YukataMale → Uniform`（`d=0, px=0`）で完全に元に戻ることを確認。
+       - PlayMode で `MatchPitchStage(1, 2, false)` の `PlayScene(0)`（パスからゴール）を 25 コマ再生・レンダリングし、試合の 3D の動きが今までどおりであることを目視確認（新帽子の着用も確認）。
+    4. 私服・浴衣（男女）・魔女・吸血鬼の色 4 か所・首元・座席高さ：OK
+       - `TheaterDirector.WearsCasual` が true になるのは 15 本（クリスマス 5 本・大みそか 1 本・デート 4 本・恋人帰り道 5 本）のみ。
+       - 4 服の 4 か所色替え差分：
+         - `YukataFemale`：`Top(d=218,px=64098) Bot(d=219,px=13372) Acc(d=213,px=2946) Shoes(d=212,px=31)`
+         - `YukataMale`：`Top(d=218,px=73774) Bot(d=219,px=6520) Acc(d=207,px=7259) Shoes(d=212,px=31)`
+         - `Witch`：`Top(d=218,px=65702) Bot(d=219,px=9710) Acc(d=207,px=1540) Shoes(d=218,px=6281)`
+         - `Vampire`：`Top(d=218,px=17665) Bot(d=219,px=32865) Acc(d=207,px=273) Shoes(d=218,px=3031)`
+       - 4 服とも正面・斜め 35° の首元アップで首が浮かないことを目視確認。
+       - 座り高さ：`xmasCaf=0.2100`, `newYear=0.2100`（食堂と同じ `0.21`）、`normBench=0.1830`, `xmasBench=0.1830` で完全一致。
+    5. 節分の鬼の面：OK
+       - `season_setsubun_01` で開始時（step 5）に右の B が `adv_accessory_oni_red_face_m03`（赤鬼をかぶる）、左の A が `adv_accessory_oni_blue_w08`（青鬼をのせる）で始まり、step 12 の命令「面：赤鬼をのせる」後に B が `adv_accessory_oni_red_m03` に変わることをログおよび前後 2 枚の画像で目視確認。
+    6. 決定性・ふだんの装飾・帽子 4 種 × 髪型 11 種・吹き出し非重なり：OK
+       - `AdvLook.CostumeFor`・`SeasonColorsFor`・`AdvAccessory.PickFor` の 50 回決定性 `detOk=True`。
+       - `daily_talk_01` でユニフォーム（`adv_uniform_shared`）・面/仮装なしを確認。
+       - `AdvAccessory.PickFor` を 10,000 人分走査し、面 4 種と `hat_witch` は `0` 件（`forbidden=0`）、帽子 4 種は `hat_cap:290, hat_knit:285, hat_beret:258, hat_straw:187` で出現。
+       - 帽子 4 種 × 髪型 11 種の全 `44/44` メッシュ読み込み OK、全 44 通りを 1 枚に並べて撮影し、見本どおりちょこんと乗って浮き・大きな沈みがないことを目視確認。
+       - 帽子 4 種それぞれのキャラに実際の感情の吹き出し（`TheaterEmotes`）を合成して撮影し、4 種とも吹き出しと重ならないことを目視確認。
+    7. 本編の季節の朝（一部完了）：
+       - PlayMode で `GameRunner`（クラブ：アヒル・ヴィレッジ）の `DebugOpenSeasonal` → `OpenStoryPhase` → `TryStartSeasonTheater` を実行し、**節分**（`started=True script=season_setsubun_01 set=節分 tod=Day fin=True closed=True storyCleared=True`）が劇になって終わると次へ進むことを確認。
+       - **夏祭り**も `started=True script=season_summer_01 set=夏祭り tod=Night fin=True closed=True` まで確認（直後に `storyCleared=False` となったため追加確認中にタイムアウト）。
+    8. 舞台を 5 回替えた前後のメモリとテクスチャ数：OK（増え続けない）
+       - 開始前ベースライン（`UnloadUnusedAssets`＋`GC.Collect` 後）：**`2681.52` MB** / Texture2D **`20,608`** / Mesh `674` / Material `160`
+       - 5 回切替後（節分→バレンタイン→七夕→夏祭り→ハロウィン）：**`2681.47` MB** / Texture2D **`20,608`** / Mesh `674` / Material `160`
+       - 10 回切替後（＋大みそか→クリスマス食堂→クリスマスベンチ→優勝→夏祭り）：**`2668.02` MB** / Texture2D **`20,611`** / Mesh `676` / Material `160`
+  - **残りの条件（次の回で確認すること）**：
+    - 条件 7 の残り：本編の季節の朝で **夏祭り**（終了後に次へ進むこと・なぜ直前に `storyCleared=False` になったか）と **ハロウィン**（劇になり終わると次へ進むこと）の確認。
+    - 手順 4：Unity エディタの PlayMode を終了し、開いているシーン（`SampleScene.unity`）を保存せず開き直して変更の印を消すこと、および最終の `Unity_GetConsoleLogs` でエラー 0 を確認すること。（※今回の末尾でテストスクリプト内の `while (runner.Session.CurrentStory != null)` に上限を付け忘れたため Unity エディタが応答停止状態になりました。次の回で Unity エディタを再起動してから上記 2 点だけ確認すれば完了です）
+- Unity Console のエラー：0 件（`.fbx.meta` 修正後のバッチ 1・バッチ 2・バッチ 3a 実行時点でエラー 0 件、`[Adv]`・`[Theater]` の警告 0 件。最終再確認は Unity 再起動後に実施）
+- CHANGES_NEXT.md：
+  - `- 節分・バレンタイン・七夕・夏祭り・ハロウィン・大みそかの 3D の劇と舞台を追加`
+  - `- 夏祭りの浴衣とハロウィンの仮装、節分の鬼の面を追加`
+  - `- 腕を上げたときのユニフォームの肩とすその見た目を修正`
+  - `- 選手の装飾にキャップ・ニット帽・ベレー帽・麦わら帽子を追加`
+- コミット：`T-066 季節の舞台・浴衣・仮装・鬼の面・帽子を入れ、ユニフォームの腕の付け根を直す`（途中コミット）
+- 気になったこと：
+  - **zip 同梱 `.fbx.meta` のインポート設定修正**：`T-066_adv.zip` に入っていた 5 つの服モデル（`adv_uniform.fbx`・`adv_yukataf.fbx`・`adv_yukatam.fbx`・`adv_witch.fbx`・`adv_vampire.fbx`）の `.meta` が `isReadable: 0`・`animationType: 0`（None）になっており、`SkinnedMeshRenderer` が生成されず服の差し替えが失敗する状態でした。既存服（`adv_hoodie.fbx.meta` 等）に合わせて `isReadable: 1`・`animationType: 2` に修正して正常動作を確認しています。
+  - **手を振る最大角での肩上部の見た目**：`unity_arm.png` のクローズアップで確認したところ、すそは一切引っ張られず袖も体に埋まりませんが、`手を振る` のピーク角（約 127°）付近のみ袖の上の付け根にわずかな折れ込み線（輪郭線）が見えます（右パネルの全身・劇サイズでは目立ちません）。
+
+---
+
+## 2026-12-25 T-065 ジャージと私服を入れ、スーツの首元とすそを直す。フロントの詳細も 3D の写真にする（作業役・途中コミット）
+- 変えたファイル：`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/ClubDialogView.MainDetail.cs`、`Assets/Scripts/UI/ClubDialogView.NewFront.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvLook.cs`、`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Resources/Adv/`（新規 `adv_track.fbx`・`adv_hoodie.fbx`・`adv_knit.fbx`・`adv_body_track.png`・`adv_body_hoodie.png`・`adv_body_knit.png` と各 `.meta` 6 つ、入れ替え `adv_suit.fbx`・`adv_body_suit.png`）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-065/unity_track.png`・`unity_front.png`・`unity_suit_neck.png`・`unity_casual_stand.png`・`unity_casual_walk.png`・`unity_casual_sit.png`
+- したこと：
+  - **手順 1（素材・`.meta` 配置とパッチ適用・改行コード統一）**：
+    - `ai/assets/wear/` から新規素材 6 件＋`wear/meta/` の `.meta` 6 件、入れ替え素材 2 件（`adv_suit.fbx`・`adv_body_suit.png`、既存 `.meta` 維持）の計 14 ファイルを `Assets/SoccerLife/Resources/Adv/` に配置。既存 `.meta` との GUID 重複 `0` 件、Unity リフレッシュ後も 14 ファイルすべて原本と SHA256 完全一致（`HASH_DIFF_COUNT=0`）を確認。
+    - `ai/assets/T-065/T-065.patch` を全 7 ファイルへクリーンに適用し、BOM・改行コードを既存ファイルどおり統一（`ClubDialogView.MainDetail.cs` は BOM あり・LF、`AvatarPhotos.cs`・`ClubDialogView.NewFront.cs` は BOM なし・LF、`AdvCharacter.cs`・`AdvLook.cs`・`AdvPortraitStudio.cs`・`TheaterDirector.cs` は BOM なし・CRLF）。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md` に指定の 3 行を追記。
+  - **手順 3（後処理）**：テストで切り替えた `PlayerPrefs`（`main_view_3d`）を元の値へ復元し、PlayMode 終了後に開いているシーン（`Assets/Scenes/SampleScene.unity`）を保存せず開き直して `isDirty=False` を確認。
+  - **時間配分ルール（25 分経過）による途中コミット**：実装・コンパイル・下記「済んだ条件」および 6 枚のスクリーンショット撮影まで完了した状態でコミット `10d9432` を作成し、状態を `未着手（続きから）` にして停止。
+  - **済んだ条件（Unity 6000.3.26f1・EditMode & PlayMode 実機検証・1920×1080 目視照合）**：
+    1. 4 つの服の形状・大きさ・足元の高さ・4 か所の色替え：OK
+       - `BakeMesh`（モデルローカル cm 単位、実寸 ×0.01）：ユニフォーム `minY=0.0021, maxY=99.9238, size=(55.7510, 99.9217, 52.9450)` に対し、スーツ・ジャージ・男性私服・女性私服はいずれも `minY=0.0500, maxY=99.9238, size=(55.7510, 99.8738, 52.9451)`（足元差 `0.00048 m`、上端・幅・奥行一致）。
+       - 4 か所の色替え（Top / Bottom / Accent / Shoes）差分検出：
+         - `Suit`：`Top(d=205,px=11531) Bot(d=192,px=5661) Acc(d=205,px=615) Shoes(d=205,px=808)`
+         - `Track`：`Top(d=205,px=8111) Bot(d=192,px=5669) Acc(d=205,px=3901) Shoes(d=205,px=913)`
+         - `CasualFemale`：`Top(d=201,px=10822) Bot(d=188,px=5278) Acc(d=205,px=570) Shoes(d=205,px=2069)`
+         - `CasualMale`：`Top(d=205,px=12563) Bot(d=192,px=5884) Shoes(d=205,px=798)`、中の T シャツ `Acc` は正面やや下からのアップで `d=174,px=9` を確認（あご下の首元に小さく見える構造）。
+    2. 首と頭の間のすき間・首の浮きなし：OK
+       - `unity_suit_neck.png`（正面・斜め 35°・うなずき前傾ピークの首元アップ 3 面＋全身 3 面）および `unity_casual_stand.png` で、正面・斜め・うなずきともすき間や首の浮きがないことを目視確認。
+    3. 歩く・座る（床・ベンチ・いす）のすそ・突き抜け・浮き沈み：OK
+       - `unity_casual_walk.png`（男性私服・女性私服・スーツ・ジャージの斜め 45°・真横 85° の歩きピーク）ですそが足に引っ張られず、太ももやお尻の突き抜けがないことを目視確認。
+       - `unity_casual_sit.png`（床 4 服・公園ベンチ男女私服・クラブ会議室長机いすスーツ 2 人・食堂机いす男女私服）で、すその引っ張りや突き抜けがなく、床・ベンチ・いす座面から浮いたり沈んだりしないことを目視確認。
+    4. ジャージ vs スーツの使い分け（一部完了）：
+       - コーチの特訓（`SkillTrainingView`、`unity_track.png`：ヘッドコーチとまとがジャージ全身）・キャンプのお知らせ（`MeetingRoomView` `ClubStoryKind.Camp`：監督しかがジャージ全身）でジャージ表示を実画面目視確認。
+       - ロッカールーム（`MatchScreenView.DrawLocker`：監督しかがスーツ）・監督インタビュー（`MatchScreenView.DrawPostShow`：監督しかがスーツ）・会議室（`MeetingRoomView` `ClubStoryKind.NewYear`：秘書すずめがスーツ）・メイン画面からのフロント詳細（`unity_front.png`：秘書すずめがスーツ）でスーツ表示を実画面目視確認。
+    5. フロントの 3D 顔・2D 戻し（一部完了）：
+       - メイン画面からのフロント詳細（`ClubDialogView.DrawMainDetail`、`unity_front.png`）で 3D スーツ顔が出ること、`main_view_3d=0` で従来の 2D の絵に戻ることを実画面で目視確認。
+    6. 私服の劇の条件と色の決定性：OK
+       - `TheaterScripts.csv` 全 38 本を走査し、`TheaterDirector.WearsCasual` が true になるのはデートの劇 4 本（`date_park_01`・`date_funpark_01`・`date_aquarium_01`・`date_shopping_01`）と続きもの「恋人から夫婦になるまで」5 話（`story_love_b_01`〜`05`）の計 9 本のみ、ほかの 29 本（`daily_road_01` 含む）はユニフォームであることを確認。実 `TheaterDirector` 生成でも `adv_hoodie_shared` / `adv_knit_shared` と `adv_body` の切り分け、および `AdvLook.CasualColorsFor` の決定性（50 回一致）を確認。
+    7. 連続切替での形・色・装飾の混在なし：OK
+       - 同一 `AdvCharacter` で `Suit(glasses_square) -> Track(star_pin) -> Uniform(ears_cat) -> CasualMale(ribbon) -> CasualFemale -> Suit(glasses_square)` の前後画素差 `maxDiff=1, changedPx=0`。
+       - PlayMode の `AdvPortraitStudio` 経由でも `Suit -> Track -> Uniform -> Suit` の前後画素差 `maxDiff=0, changedPx=0`。
+    8. 服を 10 回替えた前後のメモリとテクスチャ数：OK
+       - `AdvCharacter.SetOutfit` 10 回＋追加 10 回（5 種循環、前後 `UnloadUnusedAssets`＋`GC.Collect`）：
+         - 開始前：**`2452.56` MB** / Texture2D **`19,247`** / Mesh `548` / Material `148`
+         - 10 回後：**`2452.56` MB** / Texture2D **`19,247`** / Mesh `548` / Material `148`
+         - 20 回後：**`2452.56` MB** / Texture2D **`19,247`** / Mesh `548` / Material `148`
+       - PlayMode `AdvPortraitStudio` 経由で 10 回＋追加 10 回切替撮影（生成テクスチャ破棄後）：
+         - 開始前：**`2902.26` MB** / Texture2D **`20,625`**
+         - 10 回後：**`2902.24` MB** / Texture2D **`20,625`**
+         - 20 回後：**`2902.46` MB** / Texture2D **`20,625`**
+         - いずれもメモリ・テクスチャ数とも増え続けないことを確認。
+  - **残りの条件（次の回で確認すること）**：
+    - 条件 4 の残り：クラブハウスの「スタッフ」タブを開いた実画面で、チームスタッフの詳細がジャージの 3D 顔になることの確認。
+    - 条件 5 の残り：クラブハウスの「フロント」タブ（一覧＋詳細、および「交代」で開く採用の候補）を実画面で開いて 3D スーツ顔が出ること・2D 設定で戻ることの確認（あわせて `ai/assets/T-065/unity_front.png` をクラブハウス「フロント」タブ実画面へ差し替えるか判断。現在はメイン画面フロント詳細の 3D 顔画面を配置済み）。※今回は `OnGUI` への合成マウスクリックがタブボタンに届かず切替できなかったため時間配分規程に従い一旦コミットして停止しました。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`warningCount: 0`、`[Adv]`・`[Theater]` の警告 0 件）
+- CHANGES_NEXT.md：
+  - `- スタッフのジャージと、デートの劇の私服を追加`
+  - `- スーツの首元とすその見た目を修正`
+  - `- フロントの詳細の顔を 3D のキャラに変更`
+- コミット：`10d9432`（`T-065 ジャージと私服を入れ、スーツの首元とすそを直す。フロントの詳細も 3D の写真にする`）
+- 気になったこと：
+  - なし（4 つの服とも首元・すそ・歩き・座りで目立つ破綻はありませんでした）。
+
+---
+
+## 2026-12-25 T-064 日常・季節・「友達になる」を、本編で 3D の劇にする（倍速つき）（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`（と `.meta`）、`Assets/Scripts/Core/GameSession.DailyTalk.cs`、`Assets/Scripts/UI/ITheaterStage.cs`（と `.meta`）、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`（と `.meta`）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-064/unity_daily.png`・`unity_daily_result.png`・`unity_friend.png`・`unity_season.png`・`unity_fast.png`
+- したこと：
+  - **手順 1（パッチ適用・改行コード統一・`.meta` 生成）**：
+    - `ai/assets/T-064/T-064.patch` を全 8 ファイル（既存 5・新規 3）へクリーンに適用し、BOM なし・改行コードを既存ファイルに統一（`GameRunner.cs`・`Main3DHook.cs`・`TheaterDirector.cs` は CRLF、ほか 5 ファイルは LF）。Unity のリフレッシュで新規 3 ファイルの `.meta` を生成。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **手順 3（後処理）**：テストで変更した `PlayerPrefs`（`theater_speed`・`theater_recent`・`main_view_3d`）を元に戻し、PlayMode 終了後に開いているシーン（`SampleScene.unity`）を保存せず `EditorSceneManager.OpenScene` で開き直して `isDirty=False` を確認。
+  - **完了条件 1〜10 の確認状況（Unity 6000.3.26f1・EditMode & PlayMode 実機検証・1920×1080 目視照合）**：
+    1. 「話」の吹き出しから劇開始・離すで飛ばない・完走してメイン画面に戻る：OK
+       - 非試合日の `PlayDailyTalk` で `daily_rating_01` が開始（`IsPlaying=True`）。最初のセリフ表示中に未押下からの `MouseUp` 単独を送っても `step 3->3`・`revealing True->True` で飛ばないことを確認。`unity_daily.png`・`unity_daily_result.png` を撮影後、最後のタップで `IsPlaying=False` となりメイン画面へ戻ることを確認。
+    2. 劇中の日付・ゲージ停止と、戻ったあとの復帰：OK
+       - 劇中に 2.0 秒待機しても `date 2026-09-17->2026-09-17`・`dayElapsed 0.250->0.250` で一切進まないことを確認。
+       - 戻ったあと、3D メイン画面のライト明るさが完全一致（`Directional Light:1.000(1.00,1.00,1.00); Load3DLight:1.050(1.00,0.96,0.88) | amb=(0.50,0.56,0.66)`）、キャラの歩き（`movedChars=5/5`）、AUTO 日送り（`maxDayElapsedSeen=0.528`）が元どおり動くことを確認。
+    3. 「友達になる」の劇と関係進行のタイミング：OK
+       - 知り合い 2 人の親密度を上げて `PendingRelation`（`Next=Friend`）が立つことを確認し、`relation_friend_01` を再生・`unity_friend.png` を撮影。劇の途中では `StageBetween=None` のまま進まないことを確認。劇終了後の `GameRunner.FinishTheater()` でのみ `Session.CompleteRelationEvent(a, b, RelationStage.Friend)` が呼ばれる構成を確認。
+    4. 季節の朝（お花見・バーベキュー・クリスマスイブ）と他季節・親密度の二重上昇なし：OK
+       - お花見（`hanami`）：`season_hanami_01`・`Day`、`unity_season.png` 撮影。終了後 `phase=Advancing`・`storyCleared=True`、親密度 `+8`（期待 8）・終了時 `29->29`（`doubleAdd=False`）。
+       - バーベキュー（`bbq`）：`season_bbq_01`・`Day`、終了後 `Advancing`・`storyCleared=True`、親密度 `+8`（期待 8）・終了時 `37->37`（`doubleAdd=False`）。
+       - クリスマスイブ（`christmas`）：`season_christmas_01`・`Night`、終了後 `Advancing`・`storyCleared=True`、親密度 `+12`（期待 12）・終了時 `12->12`（`doubleAdd=False`）。
+       - ほかの季節（夏祭り `summer`）：`theater=False`・`phase=Story` で従来の会話になることを確認。
+    5. AUTO・フルオートでの自動完走と、手動での停止：OK
+       - 手動：セリフ全文表示後に 2.0 秒待機しても `step 3->3` で進まない。
+       - AUTO：お花見・バーベキュー・クリスマスイブ各劇を一切タップせず最後まで自動完走して次へ進むことを確認。
+       - フルオート：日常イベント日に自動で吹き出しを押したものとして `daily_assist_01` が開始（`autoStarted=True`）、一切タップせず `13.43s` で最後まで進んで終了。
+    6. 倍速（×2）の動作・タップ非進行・設定保持：OK
+       - 右上「倍速 ×1」ボタン押下で `fast=True`・`PlayerPrefs("theater_speed")=2` に切り替わり、同じステップのままセリフが進まない（`step 3->3`）ことを確認し、`unity_fast.png`（オレンジ「倍速 ×2」）を撮影。
+       - 実測の `AutoSpeechWait` が ×1=`1.940s` → ×2=`0.731s`（比 `2.66`、エディタフレーム揺らぎ込みで約 2 倍速、`dt * 2f` が `_director.Tick` と `TickAuto` の双方に掛かることを確認）。次の劇開始時も `SpeedKeptFast=True` で同じ速さが維持されることを確認。
+    7. 週 1 回化と日の締めでの親密度・コンディション +5（100 上限）：OK
+       - `DailyTalksPerWeek=1`・`DailyTalkCondition=5`、4 週間で計 4 回・週最大 1 回。
+       - 日の締め（`AdvanceDay`）で親密度が期待どおり上昇（`affOk=3/3`）、コンディション 98→100 で 100 を超えない（`over100=0`）。結果画面の下に「`親密度 +5　コンディション +5`」が出ることを `unity_daily_result.png` で目視確認。
+    8. 2D 設定への切り替え：OK
+       - `main_view_3d=0`（`WantsMain3D=False`）の状態で、日常イベント・友達になる・お花見のいずれも `theater=False` となり従来の会話へ戻ることを確認。
+    9. 2 人に合う台本のみ選択・続きもの除外：OK
+       - `TheaterStage.Pick` を全 38 本・6,000 パターン（全種類・全きっかけ・全関係段階・17 歳/20 歳・同性/異性）で走査し、`badDate=0`（恋人でない組・18 歳未満・同性にデート台本なし）、`storyPicked=0`（続きもの除外）、`bannedDaily=0`（`daily_medical_01`・`daily_interview_01` 除外）、`adultMinorViolation=0`、`adultLoverDates=10` を確認。
+       - 関係専用の優先と最近 8 本除外（`daily_talk_02(友達) -> daily_locker_01(友達) -> daily_meeting_01`）および季節が最近履歴を無視することを確認。
+    10. 開始コマ時間・5 回くり返し前後のメモリとテクスチャ数（Unity エディタ PlayMode 実測）：
+       - **劇が始まるコマの時間（`TryStart`＋初回 `Tick`）**：1 回目 **`708.39` ms**、2〜5 回目 **`264.16` ms / `238.93` ms / `290.05` ms / `279.35` ms**（2〜5 回目平均 **`268.12` ms**）。
+       - **5 回くり返し前後のメモリ・テクスチャ数（各回終了後に `UnloadUnusedAssets`＋`GC.Collect`）**：
+         - 開始前ベースライン：メモリ **`2718.07` MB**、Texture2D **`19,353`**、Mesh `1,311`、Material `506`
+         - 1 回目後：`2709.82 MB` / Texture2D **`19,346`** / Mesh `1,309` / Material `501`
+         - 2 回目後：`2709.87 MB` / Texture2D **`19,346`** / Mesh `1,309` / Material `500`
+         - 3 回目後：`2709.99 MB` / Texture2D **`19,347`** / Mesh `1,309` / Material `500`
+         - 4 回目後：`2710.06 MB` / Texture2D **`19,347`** / Mesh `1,309` / Material `500`
+         - 5 回目後：`2710.14 MB` / Texture2D **`19,347`** / Mesh `1,309` / Material `500`
+         - 5 回くり返してもメモリ・テクスチャ数・メッシュ・材質とも増え続けないことを確認。
+- Unity Console のエラー：0 件（`[Theater]`・`[Adv]` の警告も 0 件。環境由来の Unity AI Toolkit アカウント API タイムアウト警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 日常・季節・友達になるイベントを 3D の劇で見せる機能を追加`
+  - `- 日常のイベントを週1回にし、2人のコンディションも上がるように変更`
+- コミット：`f8c86e8`（`T-064 日常・季節・「友達になる」を、本編で 3D の劇にする（倍速つき）`）
+- 気になったこと：
+  - 任意項目の「100 年シミュレーターを 20 年ほど回し、恋人・夫婦になった組の数を変更前後で比較」は、1 回 30 分の時間制限内に全完了条件と 5 枚のスクリーンショット確認を確実に収めるため未実施です。
+
+---
+
+## 2026-12-25 T-063 スーツの体とクラブ会議室を入れる。会議室・スポンサー・施設の提案・ロッカールーム・監督インタビュー・スタッフの絵を 3D の写真に替える（作業役）
+- 変えたファイル：`Assets/Scripts/UI/AvatarLibrary.cs`、`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/MatchScreenView.Locker.cs`、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`Assets/Scripts/UI/MeetingRoomView.cs`、`Assets/Scripts/UI/SkillTrainingView.cs`、`Assets/Scripts/UI/SponsorOfferView.cs`、`Assets/Scripts/UI/SupportEventView.cs`、`Assets/SoccerLife/Resources/Theater/TheaterSets.csv`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`、`Assets/SoccerLife/Resources/Adv/`（`adv_suit.fbx`・`adv_body_suit.png` と各 `.meta`）、`Assets/SoccerLife/Resources/Theater/`（`bg_boardroom_day/evening/night.jpg`・`floor_boardroom.jpg`・`prop_boardtable`・`prop_officechair`・`prop_trophycabinet` の `.fbx`/`.png` と各 `.meta`）、`Assets/Resources/MainScreen/bg_meeting_room_3d.jpg`（と `.meta`）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-063/unity_meeting.png`・`unity_sponsor.png`・`unity_support.png`・`unity_locker.png`・`unity_manager.png`・`unity_staff.png`・`unity_boardroom.png`
+- したこと：
+  - **手順 1（素材・`.meta` 配置とパッチ適用・改行コード統一）**：
+    - `ai/assets/T-063/` から素材 13 件と `.meta` 13 件（計 26 ファイル）を指定フォルダへ配置。既存 `.meta` との GUID 重複 0 件、Unity リフレッシュ後も 26 ファイルすべて原本と SHA256 完全一致（`HASH_DIFF_COUNT=0`）を確認。
+    - `ai/assets/T-063/T-063.patch` を 13 ファイルへクリーンに適用し、BOM・改行コードを既存ファイルに合わせて統一（`SponsorOfferView.cs` は BOM あり・LF、`TheaterSets.csv`・`AdvCharacter.cs`・`AdvPortraitStudio.cs` は BOM なし・CRLF、ほか 9 ファイルは BOM なし・LF）。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **手順 3・4（舞台確認と後処理）**：
+    - `TheaterScripts.csv` の `daily_meeting_01` を一時的に「クラブ会議室」・「作戦ボード」に書き換えて確認し、直ちに元のバイト列へ復元・再インポート（`git diff` 差分 0 件を確認）。
+    - PlayMode 終了後、`SampleScene.unity` を保存せず `EditorSceneManager.OpenScene` で開き直し、`isDirty=False` を確認。
+  - **完了条件 1〜8 の確認状況（Unity 6000.3.26f1・PlayMode 実機検証・1920×1080 目視照合）**：
+    1. スーツの体の形状・大きさ・足元・首と手：OK
+       - 同一 `AdvCharacter` の `BakeMesh` 計測（モデルローカル cm 単位、実寸は ×0.01）：ユニフォーム `minY=0.0021, maxY=99.9238, size=(55.7510, 99.9217, 52.9450)` に対し、スーツ `minY=0.0500, maxY=99.9238, size=(55.7510, 99.8738, 52.9450)`（足元差 `0.00048 m`、高さ上端・幅・奥行は完全一致）。`SetSuit(false)` 戻し後も `minY=0.0021, maxY=99.9238` で完全復元。
+       - 目視確認で体がつぶれたりねじれたりせず、首元はワイシャツの襟が自然につながり、手元にもすき間やユニフォームの残りがないことを確認。
+    2. 「替える所」の 3D 写真・枠切れなし・話し手のみ口パク：OK（※クラブハウスの新フロントタブについては下記「気になったこと」参照）
+       - 目視確認：会議室の会話（`unity_meeting.png`：秘書すずめの紺スーツ＋3D 会議室背景）、スポンサー提案（`unity_sponsor.png`：営業部つむぎの黒スーツ）、施設提案（`unity_support.png`：事業部いとのグレースーツ、メイン画面左下の呼びかけも 3D スーツで一致）、ロッカールーム（`unity_locker.png`：監督しかの茶スーツ〔黙っていて暗く口閉じ〕＋キャプテンこなつの赤ユニフォーム〔話していて明るく口開き〕）、監督インタビュー（`unity_manager.png`：監督しかの茶スーツ＋ボード背景）、クラブハウスのスタッフ詳細（`unity_staff.png`：監督しかの赤ユニフォーム）、潜在スキルの特訓提案（ヘッドコーチとまとの赤ユニフォーム）。
+       - スタッフ 6 名の立ち絵・顔チェック：`clipped=0/6`、`mouthOk=6/6`（口閉じ/口開き差分あり、`gmBustOk=True`）。
+    3. スーツ⇔選手 交互撮影で服・色・装飾が混ざらない：OK
+       - メガネ付き名前（こなつ：`glasses_square`）・メガネ以外装飾付き名前（ニコ：`star_pin`）を使い、`スーツ(メガネ) → 選手(星ピン) → スーツ(55歳灰髪・星ピン除去) → 選手(星ピン) → チームスタッフ(Bust) → スーツ(Bust) → 選手(Bust) → スーツ再撮` を連続撮影。
+       - 初回と再撮の最大画素差：`diffS1=0`, `diffP1=1`, `diffS2=1`（混在なし）。スタッフ側ではメガネのみ残り星ピンは消え、選手側では星ピン・ユニフォームが正しく復元されることを目視確認。55 歳以上灰髪も 54 歳 vs 55 歳（同 ID・同名前）で `age54vs55Diff=166` を確認。
+    4. 同一選手・同一スタッフの髪型・髪色・装飾の一致：OK
+       - 監督「しか」がロッカールーム（`unity_locker.png`）・監督インタビュー（`unity_manager.png`）・クラブハウスのスタッフ詳細（`unity_staff.png`）で同じウェーブのロング茶髪（ロッカールーム＆インタビューは茶スーツ、クラブハウスはチームスタッフのため赤ユニフォーム）で一致。事業部「いと」も施設提案（`unity_support.png`）と左下呼びかけで一致。選手「ニコ」もクラブハウス・単体撮影で一致。
+    5. 会議室の 3D 背景と文字の札・ボタンの視認性：OK
+       - `unity_meeting.png`・`unity_sponsor.png`・`unity_support.png` いずれも背景が `bg_meeting_room_3d` になり、部署名・名前・台詞の札、契約書・提案書、「キャンセル」「契約する」「レベルアップ」のボタンがはっきり読めることを目視確認。
+    6. 設定 2D 戻し：OK
+       - `main_view_3d=0`・`match_view_3d=0` で `AvatarPhotos.Enabled=False`・`EnabledInMatch=False`・`MeetingRoomBackground()=bg_meeting_room` となり、会議室の人物と背景およびロッカールームの監督・キャプテンが従来の 2D の絵に戻ることをスクリーンショットで目視確認（テスト後に `PlayerPrefs` を元へ復元）。
+    7. 劇の舞台「クラブ会議室」：OK
+       - 一時変更した `daily_meeting_01` が 12/12 ステップ完走し、昼・夕方・夜の背景（窓の外の青空・夕日・夜空と部屋の色味）が切り替わり、作戦ボードの前に立てることを目視確認。
+       - 2 人が長机のいす（`長机/1`・`長机/2`）に座る場面（`unity_boardroom.png`）で、机やいすに体がめり込まないことを目視確認。
+    8. 会議室の会話が始まるコマの時間（人数分の写真を一度に撮る）と 10 回くり返し前後のテクスチャ数（Unity エディタ PlayMode・`NewYear`：GM・強化部・秘書の 3 人×口開閉 2 枚＝計 6 枚一括撮影）：
+       - **会話が始まる最初のコマの時間**：初回（スタジオ初回立ち上げ含む）**`303.65` ms**（Part B 初回）。別計測 10 回くり返しでは 2〜10 回目平均 **`148.3` ms**・最小 **`76.9` ms**・最大 **`234.1` ms**（10 回内訳：`8058.2`〔エディタ非フォーカス GC 込み初回〕, `234.1, 160.9, 163.3, 174.6, 170.6, 111.9, 205.0, 76.9, 77.4` ms）。
+       - **10 回くり返し前後のテクスチャ数（`Texture2D`）**：
+         - 開始前：**`18,759`**
+         - 10 回終了直後（直前の会話の立ち絵を保持中）：**`18,764`**（+5）
+         - 10 回終了後 `Clear()`＋`UnloadUnusedAssets()` 後：**`18,757`**
+         - さらに 5 回（計 15 回）終了後 `Clear()`＋`UnloadUnusedAssets()` 後：**`18,757`**（増え続けないことを確認）
+- Unity Console のエラー：T-063 の変更によるエラー 0 件・`[Adv]` の警告 0 件（既存の `MeetingRoomView.BuildCutLines` が存在しない `Master/MeetingSponsorCut` を読むエラー 1 件、および Unity AI Toolkit / VideoTexture の環境警告 2 件のみ）
+- CHANGES_NEXT.md：
+  - `- スーツ姿の 3D キャラと 3D の会議室を追加`
+  - `- ロッカールームの監督・監督インタビュー・スタッフの顔を 3D のキャラに変更`
+- コミット：`7aec2a3`（`T-063 スーツの体とクラブ会議室を入れる。会議室・スポンサー・施設の提案・ロッカールーム・監督インタビュー・スタッフの絵を 3D の写真に替える`）
+- 気になったこと：
+  - **範囲外の未対応箇所（クラブハウスの新フロントタブとメイン画面のフロント詳細）**：パッチは `ClubDialogView.NewClubhouse.cs`（チームスタッフ詳細）と `ClubDialogView.cs`（旧フロントの丸い顔 `PortraitOfStaff`）を変更していますが、現在の新クラブハウスの「フロント」タブ（`Assets/Scripts/UI/ClubDialogView.NewFront.cs:114`）およびメイン画面からフロントをタップした詳細（`Assets/Scripts/UI/ClubDialogView.MainDetail.cs:86`）では引き続き `NcStaffStand(staff, club)` が使われており、2D の絵が表示されます。範囲外ファイルのため手は入れていません。次タスク等で `staffPhoto` を渡すかご確認ください。
+  - **既存エラー**：スポンサー契約終了画面（`MeetingRoomView.DrawSponsorCut`）を検証した際、`Master/MeetingSponsorCut` が見つからない既存の `LogError` が 1 件出ました（T-063 以前からの既存箇所）。
+
+---
+
+## 2026-12-25 T-062 選手の顔と立ち絵を 3D の写真に替える。メイン画面の初めの設定も 3D にする（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/AvatarLibrary.cs`、`Assets/Scripts/UI/AvatarPhotos.cs`（と `.meta`）、`Assets/Scripts/UI/ClubDialogView.ClubSelect.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/ClubEventView.cs`、`Assets/Scripts/UI/IMatchScene3D.cs`、`Assets/Scripts/UI/MatchScreenView.Broadcast.cs`、`Assets/Scripts/UI/MatchScreenView.Opening.cs`、`Assets/Scripts/UI/MatchScreenView.Overlay.cs`、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`Assets/Scripts/UI/MatchScreenView.cs`、`Assets/Scripts/UI/MiniEventSpotlight.cs`、`Assets/Scripts/UI/SkillTrainingView.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-062/unity_talk.png`・`unity_clubhouse.png`・`unity_party.png`・`unity_lineup.png`・`unity_duel.png`・`unity_ratings.png`
+- したこと：
+  - **手順 1（パッチ適用・改行コード統一・コンパイル修正）**：
+    - `ai/assets/T-062/T-062.patch` を 20 ファイルへクリーンに適用し、BOM・改行コードを既存ファイルに合わせて統一（`GameRunner.cs`・`AdvCharacter.cs`・`AdvPortraitStudio.cs` は BOM なし・CRLF、ほか 17 ファイルは BOM なし・LF）。
+    - 実 Unity でのコンパイル時に `Assets/Scripts/UI/AvatarPhotos.cs`（79・81 行）で `Time.frameCount` が `SoccerClub.Time` 名前空間と衝突する CS0234 エラーが出たため、`UnityEngine.Time.frameCount` に修正してコンパイル成功・新規 2 ファイルの `.meta` を生成。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 3 行を追記。
+  - **完了条件 1〜7 の確認状況（Unity 6000.3.26f1・PlayMode 実機検証・目視照合）**：
+    1. 替える所の 3D 写真・画質・替えない所の 2D 維持・`SAVE!` 位置：OK
+       - 10 選手分の立ち絵・顔テクスチャの自動検査：`cornerOpaque=0`・`badRatio=0`・`flipped=0`・`clippedTop=0`・`clippedBottom=0`・`edgeDark=0`（枠切れなし、上下左右正常、透過背景で黒背景なし、ふちの黒線・白線なし）。
+       - 目視確認：日常会話（`unity_talk.png`）、クラブハウス選手詳細（`unity_clubhouse.png`）、季節のパーティ（`unity_party.png`）、スタメン紹介（`unity_lineup.png`）、試合中の勝負の札＋`SAVE!`（`unity_duel.png`：`SAVE!` が左へ 100 ずれて右の勝負の札に重ならないことを確認）、選手評価ボード（`unity_ratings.png`）。あわせて注目選手・ヒーローインタビュー・クラブ選択・潜在スキルの目覚めでも 3D 写真が出ることをスクリーンショットで目視確認。
+       - 替えない所：選手とスタッフの会話、監督インタビューがいずれも 2D のまま（絵の種類が混ざらない）であることを目視確認。
+    2. 会話とインタビューの口パク：OK
+       - 立ち絵 10 人分の口閉じ／口開きテクスチャ比較で `mouthDiffOk=10/10`（口元帯に明確な差分あり）。
+       - `unity_talk.png`（左のニコが話し中で口開き・右のこじかは待機）およびヒーローインタビューの `t=0.4s`（口閉じ）vs `t=1.0s`（口開き）で顔領域差分 **`2,132` px** を確認。
+    3. 髪型・髪色・装飾の一致：OK
+       - メイン画面 3D の `Resources/Load3D/char2_*` が全 11 髪型（`m03, m04, m05, m06, u04, w(=w05), w01, w04, w07, w08, w09`）すべて存在し、`Main3DLoadTest.SpawnMainActor` が `AdvLook.HairStyleFor` / `HairColorIndexFor` を共通使用することを確認。
+       - 同一選手（例：ニコの星ヘアピン＆金マッシュが `unity_talk.png`・`unity_clubhouse.png`・`unity_party.png` で一致、こなつのメガネ＆おだんごやえびの髪型が `unity_duel.png` のピッチ上 3D 選手と勝負の札で一致）を目視確認。
+    4. 試合途中の撮影による試合 3D への影響なし：OK
+       - `MatchPitchStage` で `goal` 場面を描画 → 途中で `Bust` と `Stand` を撮影 → 直後および次フレーム相当で再描画した画像比較で、最大画素差 **`1`〜`4` / 255**（明るさや色の変化なし、試合ライトの復帰正常）。
+    5. アウェイ色入れ替えの反映：OK
+       - `ナマケモノ・ワンダラーズ(3)` vs `FCカピバラ(1)` で `AwaySwapped=True`。FCカピバラ選手の `Bust` シャツ領域平均 RGB が通常 `(0.65, 0.21, 0.27)`（赤）→ 入れ替え `(0.24, 0.21, 0.19)`（黒）へ変化し、`unity_duel.png` の勝負の札（こなつ）もピッチ上の黒ユニフォームと一致することを目視確認。
+    6. 設定 2D 戻し・初期値 3D：OK
+       - `main_view_3d`・`match_view_3d` を削除した状態で PlayMode 起動 → `AvatarPhotos.WantsMain3D()=True`・`Enabled=True`・`EnabledInMatch=True`・`Main3DHook.UseMain3D=True`（メイン画面 3D で起動）。
+       - `main_view_3d=0` / `match_view_3d=0` で `Enabled=False`・`EnabledInMatch=False` となり、クラブハウス・スタメン紹介が従来の 2D の絵に戻ることをスクリーンショットで目視確認。
+    7. 性能・メモリ・テクスチャ数（Unity エディタ PlayMode 実測）：
+       - **写真 1 枚にかかる時間**（10 選手計測）：
+         - 立ち絵（`Stand`・高さ 999）：初回 **`163.85` ms**（スタジオ初期化込み）、2〜10 枚目平均 **`35.71` ms**・最大 **`48.62` ms**
+         - 顔（`Bust`・256×256）：初回 **`24.86` ms**、2〜10 枚目平均 **`16.08` ms**・最大 **`25.65` ms**
+       - **スタメン紹介のいちばん長い 1 コマの時間**（`DrawOpening`・1 コマ最大 2 人撮影のフレーム分散）：
+         - 描画（Repaint）処理時間：1 コマ目（ボード初回＋2 人撮影）**`23.2` ms**、2 コマ目以降最大 **`2.99` ms**（各コマ `23.2, 2.5, 2.6, 2.6, 2.8, 2.5, 2.7, 2.8, 2.9, 2.8, 2.7, 2.8, 3.0, 2.8` ms）
+         - 壁時計の 1 フレーム最大時間：**`109.33` ms**（エディタ非フォーカス変動含む）
+       - **クラブハウスで選手を 25 人続けて選んだ前後のメモリとテクスチャ数**（1 人 1 コマずつ選択）：
+         - 選択前：メモリ **`2593.97` MB**、Texture2D **`18,068`**
+         - 25 人連続選択後：メモリ **`2592.69` MB**、Texture2D **`18,092`**（+24 枚）
+         - 同じ 25 人を再選択後：メモリ **`2592.67` MB**、Texture2D **`18,092`**（キャッシュヒット、増加 0）
+         - さらに 90 人目まで選択後（上限 80 枚到達）：メモリ **`2601.00` MB**、Texture2D **`18,110`**
+         - さらに 25 人追加（115 人目）＋GC/Unload 後：メモリ **`2598.81` MB**、Texture2D **`18,110`**（上限 80 枚で古いものが破棄され、増え続けないことを確認）
+  - **後処理**：テスト後に `PlayerPrefs` の `main_view_3d`・`match_view_3d` を元の未設定状態へ戻し、PlayMode を終了したうえで `SampleScene.unity` を保存せず `EditorSceneManager.OpenScene` で開き直し、`isDirty=False`（変更の印 `*` なし）を確認。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Adv]`・`[Match3D]` の警告 0 件。Unity AI Toolkit のアカウント API タイムアウト警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 選手の顔と立ち絵を 3D のキャラで見せる機能を追加`
+  - `- メイン画面の初めの設定を 3D に変更`
+  - `- 試合の「SAVE!」などの文字が勝負の札に重なるのを修正`
+- コミット：`df4939d`（`T-062 選手の顔と立ち絵を 3D の写真に替える。メイン画面の初めの設定も 3D にする`）
+- 気になったこと：
+  - `T-062.patch` の `Assets/Scripts/UI/AvatarPhotos.cs` で `Time.frameCount` が `SoccerClub.Time` 名前空間と衝突するコンパイルエラー（CS0234）が出たため、`UnityEngine.Time.frameCount` に修正しました。
+  - 選手評価ボード（`MatchScreenView.PostShow.cs` の `DrawRatingsBoard`、`unity_ratings.png`）にはもともと顔枠が無い構成のため、試合後の 3D 立ち絵・口パクはヒーローインタビュー画面（`DrawHeroInterview`）でも別途撮影・目視確認しました。
+
+---
+
+## 2026-12-25 T-061 髪型を 6 種増やす（5 → 11 種）。動物の耳の左右の高さをそろえる。試合の全員を本人の髪型で出す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/`（`adv_m04`・`adv_m06`・`adv_u04`・`adv_w04`・`adv_w07`・`adv_w09` の `.fbx`/`.png` と各 `.meta` 計 24 件、`AdvAccessories.bytes` 差し替え）、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-061/unity_hair_1.png`・`unity_hair_2.png`・`unity_ears.png`・`unity_match_hair.png`
+- したこと：
+  - **手順 1（素材配置・パッチ適用・改行コード統一）**：
+    - `ai/assets/T-061/` から新髪型 6 種の `.fbx`/`.png`/`.meta`（計 24 件）を `Assets/SoccerLife/Resources/Adv/` に配置し、`AdvAccessories.bytes`（SHA256 `C4CFD5A3…`、既存 `.meta` は維持）を差し替え。Unity リフレッシュ後も全 12 件の `.meta` が `adv_m03.fbx.meta` / `adv_hair_m03.png.meta` と GUID 以外差分 0 件、既存と GUID 重複 0 件、全アセット原本と SHA256 一致を確認。
+    - `ai/assets/T-061/T-061.patch` を 4 ファイルへクリーンに適用（`AdvCharacter.cs` は BOM なし・CRLF、`MatchPitchStage.Match.cs`・`MatchPitchStage.Motion.cs`・`MatchSceneCast.cs` は BOM なし・LF を維持）。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **完了条件 1〜7 の確認状況（Unity 6000.3.26f1 実機検証）**：
+    1. 新 6 種の見た目・点の有無・髪色 5 色：OK（`unity_hair_1.png`〔`m04` ツンツン・`m06` マッシュ・`u04` 前髪上げ〕・`unity_hair_2.png`〔`w04` ツインテール・`w07` 大きなおだんご・`w09` ウェーブのロング〕を正面・斜め・横・後ろで撮影し、見本と一致・おでこや耳に髪や肌の点なしを目視確認。6 種 × 5 色〔茶・黒・金・赤茶・灰〕すべて distinct `6/6` で塗れることを確認）。
+    2. 動物の耳の左右高さ：OK（装飾 8 種 × 髪型 11 ＝ `88/88` メッシュ読み込み完了。猫耳・熊耳・ウサ耳 × 11 髪型の全 33 通りで左右頂点の Y 最小値・最大値・平均値の差がいずれも **`0.000000 m`** で完全一致。`unity_ears.png`〔ツンツンに耳 3 種・正面＆斜め〕でも左右の高さが揃っていることを目視確認）。
+    3. 劇での動作と `w04`・`w09` のめり込み確認：OK（`TheaterDirector` で新 6 種すべてを 3 ペアに分けて `date_park_01`〔14/14〕・`daily_cheer_01`〔13/13〕・`story_love_a_02`〔16/16〕で完走確認。`w04` ツインテール・`w09` ウェーブのロングについて、立つ・歩く・座る・うなずく・跳ねるの 5 動作を斜め前・横から撮影して目視確認し、体や腕への大きなめり込みはなし）。
+    4. 試合の全員本人髪型・一貫性・劇との一致・切替残留なし：OK（`GameSession` 生成の 5 試合 28 場面で、新 6 種すべて出場〔`6/6`〕、`unity_match_hair.png` でマッシュ・前髪上げ・ツインテール・熊耳ロング等が並ぶゴール場面を目視確認。同一選手〔`Player.Id`〕の見た目一致 `25/25`〔不一致 `0`〕、`TheaterDirector` との一致 `6/6`。場面切替 28 回すべてでアクティブ選手の髪メッシュ・テクスチャ・装飾が期待と完全一致し残留 `0/28`）。
+    5. `SetHairStyle` 切替後の輪郭線：OK（1 体のキャラで 11 髪型すべてに連続切替し、`smoothOk=11/11`〔`adv_hair_smooth_<style>`・UV3 全頂点・`_UseSmoothNormal=1`〕・装飾位置合わせ `accRefitOk=11/11` を確認、切替後レンダリングでも輪郭線のちぎれなし）。
+    6. 5 試合分の準備時間・場面切替 1 コマ時間・メモリ（Unity エディタ PlayMode・フレーム分割実測、T-059 との比較）：
+       - **T-059（参考・髪型 5 種）**：ベースライン `2065.45 MB / 材質 137 / メッシュ 227`、準備 `16〜17 コマ`（1 回最大 `20.5〜31.1 ms`）、場面切替最大 `5.38〜8.05 ms`（全 5 試合最大 `8.05 ms`）、試合中 `2077.66〜2078.08 MB / 材質 237〜242` → 終了後 `2065.22〜2065.54 MB / 材質 137` 一定
+       - **T-061（今回・髪型 11 種、エディタ非フォーカス PlayMode フレーム分割実測）**：
+         - 試合前ベースライン：メモリ **`2247.17 MB`**、材質 **`123`**、メッシュ `335`
+         - 試合 1（FCカピバラ vs アルパカ・ユナイテッド 0-0）：準備 25 コマ（14 体＋11 髪型、ctor `188.0 ms`・合計 `1099.9 ms`・1 回最大 **`381.61 ms`**）、切替最大 **`149.02 ms`**（R0 `tackle_s`）、中 `2300.40 MB / 材質 239 / メッシュ 417` → 後 **`2265.15 MB / 材質 122 / メッシュ 365`**
+         - 試合 2（ナマケモノ・ワンダラーズ vs FCカピバラ 2-0）：準備 25 コマ（ctor `324.3 ms`・合計 `734.7 ms`・最大 `324.31 ms`）、切替最大 `56.83 ms`（R0 `goal`）、中 `2297.59 MB / 材質 240 / メッシュ 425` → 後 **`2265.36 MB / 材質 122 / メッシュ 373`**
+         - 試合 3（FCカピバラ vs ペンギン・シティFC 1-0）：準備 25 コマ（ctor `151.6 ms`・合計 `450.3 ms`・最大 `151.61 ms`）、切替最大 `25.83 ms`（R0 `goal`）、中 `2297.58 MB / 材質 238 / メッシュ 427` → 後 **`2265.40 MB / 材質 122 / メッシュ 375`**
+         - 試合 4（スポルティング・シマエナガ vs FCカピバラ 0-0）：準備 25 コマ（ctor `127.4 ms`・合計 `403.7 ms`・最大 `137.52 ms`）、切替最大 `21.76 ms`（R0 `cut_s`）、中 `2297.86 MB / 材質 242 / メッシュ 435` → 後 **`2265.62 MB / 材質 122 / メッシュ 383`**
+         - 試合 5（FCカピバラ vs カワウソ・オリンピック 1-0）：準備 25 コマ（ctor `114.7 ms`・合計 `489.4 ms`・最大 `173.11 ms`）、切替最大 `30.08 ms`（R0 `post`）、中 `2298.06 MB / 材質 243 / メッシュ 440` → 後 **`2265.83 MB / 材質 122 / メッシュ 388`**
+         - ※試合 1 後の `+18 MB` は全 11 髪型の使い回し用 `SmoothHairMeshes`・`HairTextures` 等の静的キャッシュ常駐分。試合 1→5 の終了後は**材質 `122` で完全一定**、メモリも `2265.15〜2265.83 MB`（計 `+0.68 MB`）と増え続けない。終了後メッシュの微小増（`365→388`）は未読込の装飾キャッシュ（最大 88 個で頭打ち）が順次追加される分。なお非フォーカス時の OS 省電力影響を含む値で、同期連続計測（2 試合目）では準備最大 `27.00 ms`・切替最大 `10.16 ms` であった。
+    7. 「パスからゴール」（14 人、うち装飾あり 5 人）の fps 再計測（装飾なし→あり→なし→あり、各 90 フレーム、エディタ PlayMode）：
+       - **実フレーム時間（1 フレーム全体）**：なし(1) `95.5 fps`（`10.472 ms`）→ あり(1) `112.8 fps`（`8.864 ms`）→ なし(2) `108.0 fps`（`9.260 ms`）→ あり(2) `120.6 fps`（`8.289 ms`）
+         - **平均**：装飾なし **`101.4 fps`**（`9.866 ms`） ／ 装飾あり **`116.6 fps`**（`8.576 ms`）
+       - **3D 描画単独（`SeekMatchScene`＋`TickAndRender`）**：なし(1) `489.3 fps`（`2.044 ms`）→ あり(1) `707.8 fps`（`1.413 ms`）→ なし(2) `698.8 fps`（`1.431 ms`）→ あり(2) `834.7 fps`（`1.198 ms`）
+         - **平均**：装飾なし **`575.6 fps`**（`1.737 ms`） ／ 装飾あり **`766.0 fps`**（`1.305 ms`）
+       - 交互計測で装飾ありによる低下は見られず、T-060 の `256→168 fps` の差は測定順・エディタ揺らぎによるものと確認。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Adv]`・`[Theater]`・`[Match3D]` の警告も 0 件。Unity AI Toolkit のアカウント API タイムアウト警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 3Dキャラの髪型を6種追加（ツンツン・マッシュ・前髪上げ・ツインテール・大きなおだんご・ウェーブのロング）`
+  - `- 3Dキャラの猫耳・熊耳・ウサ耳の左右の高さがずれることがあるのを修正`
+- コミット：`63e16ec`（`T-061 髪型を 6 種増やす（5 → 11 種）。動物の耳の左右の高さをそろえる。試合の全員を本人の髪型で出す`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-25 T-059 本番の試合画面を 3D に入れ替える（設定で 2D にも戻せる）（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/IMatchScene3D.cs`（と `.meta`）、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/Scripts/UI/MatchScreenView.Board.cs`、`Assets/Scripts/UI/MatchScreenView.Broadcast.cs`、`Assets/Scripts/UI/MatchScreenView.Scene3D.cs`（と `.meta`）、`Assets/Scripts/UI/MatchScreenView.Ticker.cs`、`Assets/Scripts/UI/MatchScreenView.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvLook.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-059/unity_goal.png`・`unity_save.png`・`unity_steal.png`・`unity_replay.png`・`unity_board.png`・`unity_setting.png`
+- したこと：
+  - **手順 1（パッチ適用・改行コード統一）**：
+    - `ai/assets/T-059/T-059.patch`（全 17 ファイル、うち新規 5 ファイル）をクリーンに適用。各ファイルの BOM なし・改行コード（`GameRunner.cs`・`Main3DHook.cs`・`AdvCharacter.cs`・`AdvLook.cs`・`TheaterDirector.cs` は CRLF、その他 12 ファイルは LF）を既存ファイルに合わせて統一し、Unity リフレッシュで新規 5 ファイルの `.meta` を生成。
+  - **手順 2（メニュー表示設定の枠はみ出し確認）**：
+    - `ClubDialogView.DrawDisplaySettings` の合計高さを計算（見出し 40 + 項目 1〜3 各 88 + 新規項目 4「試合画面（次の試合から）」74 ＝ `378 px`、音量ゲージ込みの残り領域 `422.09 px` 内、`yMax = 775.91 <= Bounds.yMax = 878`）。音量ゲージ込みの実画面（`unity_setting.png`）でも枠内に十分な余白をもって収まることを目視確認（間を詰める調整は不要）。
+  - **手順 3（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 1 行を追記。
+  - **完了条件 1〜9 の確認状況（Unity 6000.3.26f1・PlayMode で本物の `GameSession`・`MatchScreenView`・`MatchScene3D` を動かして検証）**：
+    1. ホーム・アウェイ 1 本ずつの 3D 通し再生・テロップ整合・GOAL!! のタイミング：OK（ホーム試合・アウェイ試合とも `progress 0.0 -> 1.0` 完走。`unity_goal.png` でボールが入ったあと `Goal3DTelopDelay` 後に `GOAL!!` が出ること、`unity_save.png` で `SAVE!` と勝負テロップ・スコア・時計、`unity_steal.png` で短い奪われ場面と勝負テロップが食い違わないことを目視確認）。
+    2. 奪われた回の間引き・ボードだけの回の非黒：OK（本物の `GameSession` 55 試合でシュート回 `235/235` 全表示、奪われ 5 回の試合は `13/13` 試合とも 2 回だけ表示。ボードだけの回 6 回すべて輝度検査で非黒 `black=0`、`unity_board.png` でハーフタイムボードの背後に 3D ピッチと選手が映っていることを目視確認）。
+    3. 攻撃方向と 20 クラブ全組の色差：OK（ホーム攻撃＝右ゴール〔`unity_replay.png`〕、アウェイ攻撃＝左ゴール〔`unity_save.png`〕。全 20 クラブ 190 組〔ホーム/アウェイ 380 方向〕を `NeedsAwaySwap` で検査した結果、39 方向でアウェイの色入れ替えが発動。入れ替え後も `ColorGap < 0.10` のまま近い組は **15 組**〔いずれも `Color1st == Color2nd` の単色クラブがアウェイ側になった方向〕）：
+       - 両方向とも近い（4 組）：`#4 ペンギン・シティFC vs #5 スポルティング・シマエナガ`（0.0176）、`#4 ペンギン vs #20 バク・ドリームス`（0.0264）、`#5 シマエナガ vs #20 バク`（0.0199）、`#18 ラッコ・シーサイド vs #20 バク`（0.0478）
+       - 片方向（単色側がアウェイ）のみ近い（11 組）：`#2 アルパカ・ユナイテッド(A) vs #3 ナマケモノ・ワンダラーズ(H)`（0.0770）、`#4 ペンギン(A) vs #9 コアラ・アスレチック(H)`（0.0917）、`#5 シマエナガ(A) vs #9 コアラ(H)`（0.0708）、`#8 レッサーパンダ・ローヴァーズ(A) vs #6 カワウソ・オリンピック(H)`（0.0573）、`#18 ラッコ(A) vs #7 ハリネズミ・ディナモ(H)`（0.0185）、`#20 バク(A) vs #7 ハリネズミ(H)`（0.0832）、`#8 レッサーパンダ(A) vs #11 FCウォンバット(H)`（0.0439）、`#18 ラッコ(A) vs #9 コアラ(H)`（0.0102）、`#20 バク(A) vs #9 コアラ(H)`（0.0202）、`#18 ラッコ(A) vs #19 FCモモンガ(H)`（0.0183）、`#20 バク(A) vs #19 FCモモンガ(H)`（0.0481）。※なお反対方向（2 色持ちがアウェイ）ではすべて色入れ替えにより `0.22〜2.40` へ大きく分離。
+    4. 打った人・得点者の見た目一貫性・劇との一致：OK（5 試合 23 回の攻撃主役チェックで同一選手の不一致 `0`、`TheaterDirector` 3 名検証で髪型一致 `3/3`、髪色 `AdvLook.HairColorFor`・装飾 `AdvAccessory.PickFor` 共通）。
+    5. 3D リプレイとフルオート：OK（`unity_replay.png` で上下の黒帯・四隅ゴールドかぎ・右上 `REPLAY` 札と 3D スロー再生を目視確認。`ReplayEnabled = false`〔フルオート〕時はリプレイ分だけ試合時間が短縮〔例：`79.44s -> 62.64s`〕）。
+    6. 2D/3D 設定切替：OK（初期値 `Wants3D() == true`、`PlayerPrefs=0` で `false`〔2D 試合 `0.0 -> 1.0` 完走・長さも従来どおり `14.40s〜25.20s`〕、`PlayerPrefs=1` で `true` へ復帰）。
+    7. PK 戦と試合後の中継：OK（`ラッコ・シーサイド vs FCカピバラ (1-2 PK)` で 3D 通常ラウンド → 2D PK 戦 `progress 0.0 -> 1.0` → `DrawPostShow` 4 ステップまでエラーなく完走）。
+    8. 5 試合分の長さ・場面切替最大 1 コマ時間・メモリ＆材質推移（Unity エディタ PlayMode 実測、各試合で 1 コマ 1 人ずつ `Prepare` → 全場面フレーム分割 `Render` → 3 秒未使用で自動 `Close`）：
+       - 試合前ベースライン：メモリ **`2065.45 MB`**、材質 **`137`**、メッシュ `227`
+       - 試合 1（AWAY バク・ドリームス vs FCカピバラ 3-0）：長さ **`73.55` 秒**、準備 17 コマ（最大 31.1ms）、場面切替最大 **`7.54` ms**、試合中 `2077.98 MB / 材質 239` → 終了後 **`2065.54 MB / 材質 137`**
+       - 試合 2（AWAY ナマケモノ・ワンダラーズ vs FCカピバラ 1-1）：長さ **`53.22` 秒**、準備 16 コマ（最大 21.5ms）、場面切替最大 **`5.38` ms**、試合中 `2078.08 MB / 材質 237` → 終了後 **`2065.22 MB / 材質 137`**
+       - 試合 3（HOME FCカピバラ vs スポルティング・シマエナガ 3-0）：長さ **`80.13` 秒**、準備 16 コマ（最大 21.2ms）、場面切替最大 **`6.53` ms**、試合中 `2077.69 MB / 材質 242` → 終了後 **`2065.29 MB / 材質 137`**
+       - 試合 4（AWAY ハリネズミ・ディナモ vs FCカピバラ 0-0）：長さ **`38.40` 秒**、準備 16 コマ（最大 20.5ms）、場面切替最大 **`8.05` ms**、試合中 `2077.66 MB / 材質 238` → 終了後 **`2065.26 MB / 材質 137`**
+       - 試合 5（HOME FCカピバラ vs ラッコ・シーサイド 1-2）：長さ **`66.33` 秒**、準備 16 コマ（最大 21.5ms）、場面切替最大 **`7.44` ms**、試合中 `2077.67 MB / 材質 237` → 終了後 **`2065.25 MB / 材質 137`**
+       - 場面切替のいちばん長い 1 コマの時間（全 5 試合最大）：**`8.05` ms**（試合 4 R1 `miss`）。5 回くり返しても終了後のメモリ（`2065.22〜2065.54 MB`）と材質数（**5 回とも `137` 一定**）は増え続けない。
+    9. 横長画面（2400×1080）：OK（`MatchScreenView.Scene3D.cs` の `canvas` へ 1920×1080 RenderTexture を `ScaleMode.ScaleAndCrop` で描画し、幅 2400・高さ 1350 に拡大して上下をトリムする構成のため左右の水平画角は広がらず観客席の無い所は映らない。実描画トリム検証でも左右端ピクセルとも `108/108` 非黒で端まで絵があることを確認）。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`・`warningCount: 0`、`[Match3D]`・`[Adv]` の警告も 0 件）
+- CHANGES_NEXT.md：`- 試合画面を 3D に変更する機能を追加（表示の設定で 2D にも戻せる）`
+- コミット：`0879f25`（`T-059 本番の試合画面を 3D に入れ替える（設定で 2D にも戻せる）`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-25 T-060 キャラの装飾8種（メガネ・猫耳・熊耳・ウサ耳・リボン・花・星のヘアピン）を、3Dの劇と試合の3Dのキャラに付ける（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/AdvAccessories.bytes`（と `.meta`）、`Assets/SoccerLife/Resources/Adv/AdvAccessoryTable.csv`（と `.meta`）、`Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-060/unity_acc_1.png`・`unity_acc_2.png`・`unity_match_acc.png`・`unity_bunny_emote.png`
+- したこと：
+  - **手順 1〜3（1 回目の続きからの確認・後片づけ）**：
+    - 1 回目で配置・適用済みの `AdvAccessories.bytes`・`AdvAccessoryTable.csv`（原本と SHA256 完全一致）、`T-060.patch`（`AdvAccessory.cs`・`AdvCharacter.cs`・`TheaterDirector.cs`・`MatchPitchStage.Motion.cs`）、`TheaterTestController.cs`（役者 A・B の装飾 ◀▶ 選択 UI：おまかせ `null` → なし `""` → 8 種、続きの話への引き継ぎ、セーブ非保存）、`CHANGES_NEXT.md` の 1 行、および各ファイルの改行コード・BOM を確認。
+    - 1 回目で残っていた一時スクリプト `Assets/SoccerLife/Editor/T060TempBench.cs`（と `.meta`）および `SampleScene` 上の一時 GameObject（`MatchPitchStageRoot`×3）を削除し、Unity を非再生・エラー 0 のクリーンな状態に戻した。
+  - **確認用の絵**：
+    - `unity_acc_1.png`・`unity_acc_2.png`・`unity_match_acc.png` は 1 回目撮影分（指示役確認済み）を保持。
+    - `unity_bunny_emote.png` はタイトル画面（`TitleScreenView`）を完全に閉じた状態で撮り直し、題字の重なりなしで感情の吹き出し（`！`）とウサ耳がはっきり見えることを確認。
+  - **完了条件 1〜6 の確認状況（Unity 6000.3.26f1・PlayMode 実機検証）**：
+    1. 40 通り（装飾 8 × 髪型 5）の組み合わせと見た目：OK（40/40 メッシュ読み込み完了。`unity_acc_1.png`・`unity_acc_2.png`・`unity_match_acc.png` で位置・左右前後・面の向き・メガネの線越しに目が見えることを目視確認）。
+    2. 動きへの追従：OK（`AdvCharacter` の立つ・歩く・座る・うなずく・首を振る・跳ねるの 6 動作、および試合 3D の `gk_dive_l`・`header`・`slide` の 3 動作すべてで `parentOk=True`・`maxLocalErr=0.000000`・`maxDistErr<=0.000095`、頭から離れずに追従）。
+    3. 髪色連動と舞台の色味変化：OK（髪色スウォッチ 0 番を使用するのは `ears_cat`・`ears_bear` のみで髪色変更に連動〔`swatch0Diff=1.186`・他スウォッチ `0.0000`〕、ほか 6 種は不変。ベンチの昼・夕方〔`1.000, 0.860, 0.740`〕・夜〔`0.700, 0.750, 0.960`〕および水族館〔`0.880, 0.940, 1.000`〕すべてで体と装飾の `_Color` 差 `0.000000`）。
+    4. ウサ耳と感情の吹き出し・会話ウィンドウのかぶり：OK（`unity_bunny_emote.png` で吹き出し `！` との重なり `0.0 px`〔X 方向非重複〕。会話ウィンドウ〔上端 `Y=836/872`〕とウサ耳〔下端 `Y=227.9 / 316.8`〕も大きく離れておりかぶりなし）。
+    5. 切り替え・決定性・連続再生・10 回開閉リーク確認：OK
+       - ◀▶ 循環：`null`（おまかせ）→ `""`（なし）→ 8 種 → `null`、逆方向ラップも含め正常動作。
+       - 同じ名前での決定性：男女とも複数回呼び出しで同一装飾を返すことを確認。
+       - 続きの話（`story_love_a_01 → 02`）：明示指定 `("ears_cat", "")` およびおまかせ `(null, null)`（`[,star_pin]`）ともに第 2 話へ同じ装飾のまま引き継ぎ（`match=True`）。
+       - 劇を開いて閉じるのを 10 回くり返し（毎回 `Dispose()`＋`UnloadUnusedAssets()`＋`GC.Collect()`）：1 回目〜10 回目まで **`Mesh=157`・`Material=113`・`Texture2D=12299`** で完全に一定（増加 0）。
+    6. 「パスからゴール」（14 人）の fps（エディタ PlayMode・90 フレーム計測、同一ステージ・同一フレーム数で比較）：
+       - 付ける前（装飾 `0/14` 人）：平均 **`256.1` fps**（1 フレーム平均 `3.905` ms／最大 `24.609` ms）
+       - 付けた後（装飾 `5/14` 人：`star_pin`・`flower`×2・`ears_bear`・`ears_cat`）：平均 **`167.9` fps**（1 フレーム平均 `5.955` ms／最大 `41.528` ms）
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`・`warningCount: 0`、`[Adv]`・`[Theater]`・`[Match3D]` の警告も 0 件）
+- CHANGES_NEXT.md：`- 3Dの劇と試合（3D）のキャラに、メガネ・動物の耳・髪飾りの装飾を追加`
+- コミット：`7762b46`（`T-060 キャラの装飾8種（メガネ・猫耳・熊耳・ウサ耳・リボン・花・星のヘアピン）を、3Dの劇と試合の3Dのキャラに付ける`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-25 T-058 試合の3D化の第3段：本番の試合で使う準備（セーブ・枠外・ポスト・短い場面、左へ攻める向き、両クラブの色、場面の選び方）（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Match3D/soccer_motion.bytes`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Match3D/MatchScenePlan.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Match3D/MatchPitchTestController.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`ProjectSettings/QualitySettings.asset`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-058/unity_save.png`・`unity_post.png`・`unity_miss.png`・`unity_left_goal.png`
+- したこと：
+  - **手順 1（素材差し替え・パッチ適用）**：
+    - `ai/assets/T-058/soccer_motion.bytes`（SHA256 一致確認、場面 5 → 10：`save`・`post`・`miss`・`tackle_s`・`cut_s` 追加）で `Assets/SoccerLife/Resources/Match3D/soccer_motion.bytes` を差し替え。
+    - `ai/assets/T-058/T-058.patch` をクリーンに適用（`MatchPitchStage.cs`・`MatchPitchStage.Motion.cs` 更新、`MatchPitchStage.Match.cs`・`MatchScenePlan.cs` 新規作成。いずれも BOM なし・LF に統一、Unity リフレッシュで `.meta` 生成）。
+  - **手順 2（デバッグ「ピッチを表示」UI 追加）**：
+    - `MatchPitchTestController.cs`（BOM なし・LF 維持）に「左へ攻める：オン／オフ」切り替えを追加（オン時は `ShowMatchScene(id, false)` で出し、`LateUpdate` で `SeekMatchScene` により時刻を進めて終わり＋ホールド後に最初から再生。再生中の切替にも対応）。
+    - 場面ボタンを 1 行 5 列の折り返しレイアウト（10 場面なら 2 行、将来増えても自動折り返し）に変更し、画面からはみ出さないようにした。
+  - **手順 3（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **手順 4（`ProjectSettings/QualitySettings.asset` 影復元）**：
+    - Ultra の影 3 項目を元の値（`shadowResolution: 2`・`shadowCascades: 4`・`shadowDistance: 150`）へ戻した（BOM なし・LF 維持）。
+    - Unity でピッチ（`MatchPitchStage`）を開いて閉じたあとも `QualitySettings` が `High(2)`・`4`・`150` のまま変わらないことを確認済み。
+  - **手順 5（恋愛の劇の 18 歳以上限定）**：
+    - `TheaterTestController.cs`（BOM なし・CRLF 維持）で `RequiresAdultActors` を導入し、きっかけが「恋人になる」「夫婦になる」または関係の段階が「恋人」「夫婦」の全 16 本（`season_christmas_04`・`05`、`story_love_a_01`〜`05`、`date_park_01`・`date_funpark_01`・`date_aquarium_01`・`date_shopping_01`、`story_love_b_01`〜`05`）に `requireAdult` を適用。
+    - 役者 A・B を手で選んだ場合も、恋愛の劇では 18 歳未満の指定を 18 歳以上の選手へ置き換えるように変更（役者選択欄にも年齢を表示）。
+    - 18 歳以上の男女（または 2 人）がそろわないときは再生せず、台本一覧に理由バー（例：`18歳以上の男女がそろっていないため再生できません。`）を表示するようにした。
+    - 18 歳未満を含むクラブ（16 歳男女・17 歳男女・18 歳男女・22 歳男女）で全 16 本を検証：ランダム選出 160 回中 18 歳未満 0 回、手動 18 歳未満指定 80 回中違反 0 回。18 歳未満のみのクラブで 16/16 本ブロック、18 歳以上男性のみのクラブで異性条件 14/14 本ブロックを確認。
+  - **完了条件 1〜5 の確認状況（Unity 6000.3.26f1・PlayMode 実機検証、1 回の実行あたり 1〜2 場面に分割し都度 `Dispose()`＋`Resources.UnloadUnusedAssets()` を実施）**：
+    1. 新しい 5 場面と既存 5 場面の見た目・動き：OK（`save`〔`unity_save.png`：横っ飛びの手に当たって外へはじく〕、`post`〔`unity_post.png`：バーに当たって `Y=2.09` へ上にはねる〕、`miss`〔`unity_miss.png`：バー `GoalHeight=1.70` の上 `Y=2.48` を越える〕、`tackle_s`〔2.17s〕、`cut_s`〔2.07s〕を見本 `shot_results_preview.mp4` と目視照合し一致。既存場面 `goal`・`header`・`dodge` 等も従来どおり動作）。
+    2. 「左へ攻める」全 10 場面の左右反転・看板・ゆがみ・左ネット・手前側：OK（`unity_left_goal.png` および `cut_s` 左攻めを目視確認し、看板文字〔`SL SPORTS`・`SOCCER LIFE`・`GO FOR GOAL!`・`MATCH DAY LIVE`〕が左右逆にならず、体のゆがみなし。左ゴールネットのみ膨らむことを確認：`goal` 左攻め `netL=74.1, netR=0.0`、`header` 左攻め `netL=74.1, netR=0.0`。全 10 場面・全 1,395 フレーム検査で手前側映り込み `negLookZ=0`、`MirrorPose` 対合誤差 `0`）。
+    3. アウェイ攻撃の色とホーム観客の盛り上がり：OK（ホーム=青 `emblem=7`・アウェイ=黄 `emblem=10` で、アウェイ攻撃時は攻める側が黄・守る側が青になることを `unity_left_goal.png`・`cut_s` 左攻めで目視確認。アウェイのゴールではホーム観客 `homeCheer=0.000`、ホームのゴールでは `homeCheer=0.850`〔`netR=74.1, netL=0.0`〕を確認）。
+    4. `PrepareNextActor()` の事前作成と場面切替待ち時間（エディタ PlayMode 実測）：
+       - 作った人数：**`14` 人**
+       - 全員を作るのにかかった合計時間：**`176.1` ms**（1 人あたり最大 **`26.6` ms**）
+       - 事前作成後の場面切替＋初回描画の待ち時間：初回切替（`goal` 左攻め）**`19.36` ms**、2 回目切替（`goal` 右攻め）**`4.43` ms**（いずれも目標 50ms 以内）。
+    5. `MatchScenePlan.Build` の 20 試合分検証（`MatchSimulationManager` で生成）：
+       - 奪われた回が 5 回なら 2 回だけ残る：`ShownCount(5) = 2`、20 試合中の該当試合 1/1、全 20 試合で `lostRuleOk = True`。
+       - シュートまで行った回は全部残る：**`79 / 79`**（100%）。
+       - 同じ試合なら何度呼んでも同じ：**`det = True`**（20/20 試合一致）。
+       - 1 試合の場面の合計時間：平均 **`28.47` 秒**・最短 **`13.27` 秒**・最長 **`45.90` 秒**（場面数：平均 `6.30`・最短 `5`・最長 `9`）。内訳：`goal=37, save=25, tackle_s=25, cut_s=22, miss=11, header=4, post=2`。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`・`warningCount: 0`、`[Match3D]` 警告も 0 件）
+- CHANGES_NEXT.md：
+  - `- 試合の3D化の準備として、セーブ・枠外・ポストなどの場面を追加（デバッグメニューのピッチで見られる）`
+  - `- 恋愛の劇の役者を、必ず18歳以上から選ぶように修正`
+- コミット：`7a68f18`（`T-058 試合の3D化の第3段：本番の試合で使う準備（セーブ・枠外・ポスト・短い場面、左へ攻める向き、両クラブの色、場面の選び方）`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-25 T-057 3Dの劇：デートスポットの舞台4つ（公園・遊園地・水族館・ショッピング）を足す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/`（`prop_fountain`・`prop_flowerbed`・`prop_teacup`・`prop_popcorn`・`prop_sofa`・`prop_jellytank`・`prop_clothesrack`・`prop_giftbags` の `.fbx`/`.png`、`bg_park_*`・`bg_funpark_*`・`bg_mall_*`・`bg_aquarium`・`floor_funpark`・`floor_mall`・`floor_aquarium`・`floor_interview` の `.jpg` と各 `.meta` 計 60 件、`TheaterSets.csv`・`TheaterScripts.csv`）、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-057/unity_love_b_05.png`・`unity_park.png`・`unity_funpark.png`・`unity_funpark_night.png`・`unity_aquarium.png`・`unity_shopping.png`
+- したこと：
+  - **手順 1（素材配置・CSV 更新・読み込み設定）**：
+    - `ai/assets/T-057/` から物 FBX 8 種・物 PNG 8 枚・背景 JPG 10 枚・床 JPG 4 枚・CSV 2 種（計 32 ファイル）を `Assets/SoccerLife/Resources/Theater/` へ配置（全ファイル SHA256 一致確認）。
+    - `TheaterSets.csv` は既存 1〜178 行（T-056 までの席角度修正含む）が完全一致することを確認のうえ置き換え（BOM なし・CRLF 維持。インタビューの床を `floor_interview`＋`light_fixed,昼` に更新し、4 舞台を追加して計 13 舞台）。
+    - `TheaterScripts.csv` は既存 1〜437 行（29 本）が完全一致することを確認のうえ置き換え（BOM なし・LF 維持。デート確認用 4 本＋`story_love_b_01`〜`05` の計 9 本を追加して全 38 本）。
+    - Unity 上で参照アセットから読み込み設定をコピーして再インポートし、`.meta` 差分 0 件を確認（FBX 8 種＝`prop_table.fbx`〔法線 Import〕、物 PNG 6 枚＝`prop_table.png`、`prop_fountain.png`・`prop_teacup.png`＝`prop_locker.png`〔Default/Standalone/Android とも Max Size 2048〕、背景 JPG 10 枚＝`bg_cafeteria_day.jpg`、床 JPG 4 枚＝`floor_cafeteria.jpg`、いずれも新規 GUID）。
+  - **手順 2（コード・変更履歴）**：
+    - `TheaterTestController.StartScriptInternal`（BOM なし・CRLF 維持）で、舞台が「帰り道」のときは時間帯を `TheaterTimeOfDay.Evening` で始めるように変更（`StartNextEpisode` の連続再生でも 5 話「帰り道」が夕方で始まるように対応。時間帯切り替えボタンおよび「最初から」は従来どおり）。
+    - `CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **完了条件 1〜6 の確認状況（Unity 6000.3.26f1 実機検証・目視照合。1 回の実行あたり 1〜3 本に分割し都度 `Dispose()`＋`Resources.UnloadUnusedAssets()` を実施、RenderTexture からタイトル画面の重なりなしで撮影）**：
+    1. 新舞台 4 本の再生・見た目・文字向き・面裏返りなし：OK（`date_park_01`〔14/14〕・`date_funpark_01`〔14/14〕・`date_aquarium_01`〔12/12〕・`date_shopping_01`〔10/10〕すべて最後まで再生完了。`unity_park.png`・`unity_funpark.png`・`unity_funpark_night.png`・`unity_aquarium.png`・`unity_shopping.png` を見本 4 枚と目視照合し、配置・色一致、看板文字〔`アイス`・`クレープ`・`ポップコーン`・`ふくや`・`くつの店`・`ざっか店`〕すべて左右正常、面の裏返り・欠けなし）。
+    2. 2 人着席・コーヒーカップの隠れと乗り降り：OK（公園ベンチ〔`unity_park.png`〕・遊園地コーヒーカップ〔`unity_funpark.png`〕・水族館ソファ〔`unity_aquarium.png`〕・ショッピング長いす〔`story_love_b_04` step 7 で確認〕すべて 2 人が重ならず自然に着席。コーヒーカップでは腰から下がカップに隠れ前の面を突き抜けず、乗車・降車のジャンプ途中フレーム〔`story_love_b_03` step 6・`date_funpark_01` step 8〜11〕でも大きなめり込みなしを目視確認）。
+    3. 光固定（水族館・インタビュー）と他舞台の時間帯変化：OK（水族館は昼/夕/夜で最大画素差 `0 / 1`・`tintEqual=True`、インタビューは最大画素差 `0 / 0`・`tintEqual=True` で光・色不変。一方、公園・遊園地〔`unity_funpark_night.png`〕・ショッピング〔最大画素差 `110 / 174`〕は従来どおり昼・夕方・夜で変化）。
+    4. インタビュー「カメラ：寄る」の床：OK（`FocusActor` で寄った画面を撮影・目視確認し、下端の床が暗い紺〔`RGBA(0.153, 0.157, 0.192)`〕でボードになじみ目立たないことを確認）。
+    5. 既存劇 2 本の回帰確認：OK（`relation_friend_01`〔15/15〕・`daily_meeting_01`〔12/12〕ともにエラー・警告なく従来どおり完了）。
+    6. `story_love_b` 5 話連続再生・全 38 本読み込み・帰り道の夕方開始：OK（`TheaterDirector.LoadScripts()` で全 38 本が `[Theater]` 警告 0 件で読み込み完了。`TheaterTestController` で `story_love_b_01 → 02 → 03 → 04 → 05 → 一覧` を連続再生し、全 5 話とも同じ 2 人〔名前・性別・髪型一致〕・早送り維持・各話の「前回：〇〇」表示を確認、5 話終了後に `IsPickerOpen=True`・`ActiveDirector=null` で一覧へ復帰。帰り道の `daily_road_01` および `story_love_b_05`〔プロポーズ場面 `unity_love_b_05.png` を撮影〕がいずれも `Evening` で始まり、時間帯切替も動作することを確認）。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Theater]` 警告 0 件。Unity AI Toolkit のアカウント API タイムアウト警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 3Dの劇に、恋人から夫婦になるまでの続きものの話を5話追加`
+  - `- 3Dの劇に、デートスポットの舞台（公園・遊園地・水族館・ショッピング）を追加`
+- コミット：`84e411a`（`T-057 3Dの劇：デートスポットの舞台4つ（公園・遊園地・水族館・ショッピング）を足す`）
+- 気になったこと：
+  - `TheaterTestController.PickActorsFromSquad` の 18 歳以上条件（`requireAdult`）は現在 `script.Trigger == "恋人になる"` のみ対象で、`story_love_b` の `Trigger == "夫婦になる"` には掛かっていません（`Condition == "異性"` は掛かります）。今回コードの変更範囲外のため未変更ですが、デバッグのランダム選出でも 18 歳以上にする場合は調整をご検討ください。
+
+---
+
+## 2026-12-25 T-056 端末確認の直し：試合の動き（キーパー・カメラ・カットのあと）と、3Dの劇（席の向き・最初から場面にいる）（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Match3D/soccer_motion.bytes`、`Assets/SoccerLife/Resources/Theater/TheaterSets.csv`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs`、`Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-056/unity_gk.png`・`unity_dribble.png`・`unity_after_cut.png`・`unity_seat.png`
+- したこと：
+  - **手順 1（差し替え・パッチ適用）**：
+    - `ai/assets/T-056/soccer_motion.bytes`（SHA256 一致確認）と `TheaterSets.csv`（食堂・会議室・医務室の席の角度 5 か所のみ変更、BOM なし・CRLF 維持）を差し替え。
+    - `ai/assets/T-056/T-056.patch` を 4 ファイル（`MatchPitchStage.Motion.cs`・`SoccerPoseRig.cs`〔BOM なし・LF 維持、`ai/assets/T-056/` 内の同名ファイルと完全一致〕、`TheaterDirector.cs`・`TheaterSet.cs`〔BOM なし・CRLF 維持〕）へクリーンに適用。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 3 行を追記。
+  - **完了条件 1〜6 の確認状況（Unity 6000.3.26f1・PlayMode 実機検証。1 回あたり 1〜2 本に分割し都度 `Dispose()`＋`Resources.UnloadUnusedAssets()` を実施、RenderTexture からタイトル画面の重なりなしで撮影）**：
+    1. キーパー接地・影の位置：OK（「パスからゴール」横っ飛びのあと `unity_gk.png` でキーパーの体が芝に付き、横になり大きくなった丸影が頭と腰の中点の真下に出ていることを目視確認。走る人〔`unity_dribble.png`〕・スライディングの人〔「ドリブルを奪う」`t=1.5s`〕の影も体の真下に出ることを確認）。
+    2. ドリブルの顔とカメラ：OK（「パスからゴール」ドリブル中〔`unity_dribble.png`〕・「ドリブルを奪う」・「かわして抜く」の 3 場面とも斜め前カメラでドリブルする人の両目がはっきり見えることを目視確認。全フレーム解析で観客席の無い手前側が映るフレーム `negLookZ = 0`、ドリブル系 3 場面でカメラの急な飛び `cuts = 0`〔「パスからゴール」のカットはゴール後の喜びシーン切替 1 回のみ〕を確認）。
+    3. カット後の流れ：OK（「ドリブルを奪う」〔`dur=5.57s`、`unity_after_cut.png`〕・「パスを切る」〔`dur=5.37s`〕とも後半の表情に `smile`/`sparkle` が出ず、味方がボールを拾ってドリブルし全員が走って試合を続けることを目視確認。最小選手間距離 `1.007`／`0.854`、最大 1 コマ向き変化 `19.0°`／`16.0°` ですり抜けや急な向き変化なし）。
+    4. 食堂などの席の向き：OK（`story_love_a_02`〔`unity_seat.png`〕および `story_love_a_04` で右の席に髪型 `w01` のボブを座らせて確認し、両目と口がはっきり見え、いすや机へのめり込みが無いことを目視確認。医務室の丸いす〔`daily_medical_01`〕および会議室の長机〔`daily_meeting_01`〕でも自然に着席しめり込みが無いことを確認）。
+    5. 劇開始時の初期配置と待ち時間：OK（全 5 本で開始瞬間にキャラが場面におり〔座る台本では着席済み〕、`t=0.4s` で Action 継続 → `t=0.6s` で最初のセリフへ移行することを確認。開始時の待ち時間〔エディタ PlayMode 実測〕は、`story_love_a_02` が ctor `167.8 ms`・Recap 終了後の初期配置 `13.8 ms`、`story_love_a_04` が ctor `29.9 ms`・Recap 後配置 `1.6 ms`、`daily_medical_01` が `285.6 ms`、`daily_cheer_01` が `51.5 ms`、`relation_friend_01` が `153.8 ms`、`season_hanami_01` が `78.7 ms`〔初回キャッシュなし単体で `470.3 ms`〕で、長く固まることはなし）。
+    6. 操作・途中入退場・全 29 本読み込み：OK（`TheaterDirector.LoadScripts()` で全 29 本が警告 0 で読み込み完了。`daily_talk_01` の途中登場〔step 4〕はワープせず歩いて登場し 13/13 完了。`TheaterTestController` 経由の `daily_talk_02` で「早送り」「最初から」「閉じる」および途中退場〔step 12〕を含む完了後の一覧戻りがすべて従来どおり動作することを確認）。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`warningCount: 0`、`[Match3D]`・`[Theater]` の警告も 0 件）
+- CHANGES_NEXT.md：
+  - `- 試合（3D）の動きで、キーパーが浮いて見える所と、ドリブルのカメラ、ボールを奪ったあとの流れを調整`
+  - `- 3Dの劇で、食堂などに座った人の顔が隠れないように向きを調整`
+  - `- 3Dの劇が始まるとき、キャラクターが最初から場面にいるように変更`
+- コミット：`d1f77f9`（`T-056 端末確認の直し：試合の動き（キーパー・カメラ・カットのあと）と、3Dの劇（席の向き・最初から場面にいる）`）
+- 気になったこと：なし
+
+---
+
+## 2026-12-25 T-053 3Dの劇：舞台4つ（会議室・医務室・帰り道・インタビュー）を足し、試合後のインタビュー画面の後ろを会社の名前が並ぶボードにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/`（会議室 `prop_meettable`・`prop_meetchair`・`prop_monitor`・`bg_meeting_*`・`floor_meeting`、医務室＆帰り道 `prop_bed`・`prop_partition`・`prop_stool`・`prop_medshelf`・`prop_railing`・`prop_streetlamp`・`prop_streetlamp_glow`・`bg_medical_*`・`bg_road_*`・`floor_medical`・`floor_road`、インタビュー `bg_interview`・`prop_mic` の各素材および `.meta`、`TheaterSets.csv`・`TheaterScripts.csv`）、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/Resources/MainScreen/bg_interview.jpg`（と `.meta`）、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-053/unity_meeting.png`・`unity_medical.png`・`unity_road_evening.png`・`unity_road_night.png`・`unity_interview.png`・`unity_hero2d.png`
+- したこと：
+  - **手順 1（素材配置・CSV 更新）**：
+    - `ai/assets/T-053/`・`T-054/`・`T-055/` から FBX 11 種・PNG 11 種・背景 JPG 10 枚・床 JPG 3 枚を `Assets/SoccerLife/Resources/Theater/` へ配置し、`bg_interview.jpg` を `Assets/Resources/MainScreen/` にも配置。
+    - `TheaterSets.csv` は先頭 103 行（T-052 までの 5 舞台）が完全一致することを確認のうえ、4 舞台追加版（計 9 舞台、BOM なし・CRLF 維持）に更新。
+    - `TheaterScripts.csv` は `ai/assets/T-053/TheaterScripts.csv` に T-052 の `daily_locker_01` が含まれていなかったため、現行の 25 本（`daily_locker_01` 含む）を残した末尾に新規 4 本（`daily_meeting_01`・`daily_medical_01`・`daily_road_01`・`daily_interview_01`）を追記し、仕様どおり計 29 本とした（BOM なし・LF 維持）。
+  - **手順 2（読み込み設定）**：Unity 上で参照アセットから設定をコピーして再インポートし、`.meta` 差分 0 件を確認（FBX 11 種は `prop_table.fbx`〔法線 Import〕、物 PNG 11 種は `prop_table.png`、背景 JPG 10 枚は `bg_cafeteria_day.jpg`、床 JPG 3 枚は `floor_cafeteria.jpg`、`Assets/Resources/MainScreen/bg_interview.jpg` は `bg_locker_room.png` とそれぞれ同一設定・新規 GUID）。
+  - **手順 3（パッチ適用）**：`ai/assets/T-054/T-054.patch`（`TheaterSet.cs`、BOM なし・CRLF 維持）および `ai/assets/T-055/interview2d.patch`（`MatchScreenView.PostShow.cs`、BOM なし・LF 維持）をクリーンに適用。
+  - **手順 4（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **完了条件 1〜7 の確認状況（Unity 6000.3.26f1 実機検証・目視照合。1 回の実行あたり 1〜2 本に分割し都度 `Dispose()`＋`Resources.UnloadUnusedAssets()` を実施、タイトル画面が重ならない状態で撮影）**：
+    1. 台本 4 本の再生・配置・文字向き・面裏返りなし：OK（`daily_meeting_01`〔12/12〕・`daily_medical_01`〔12/12〕・`daily_road_01`〔12/12〕・`daily_interview_01`〔9/9〕すべて最後まで再生完了。モニターの文字〔`次の試合の分析`・`58%`・`パス`・`走力`・`守備`〕およびボードの文字〔`ドスコイ運送`・`モグモグ製パン`・`コツコツ銀行`・`ゴクゴク牧場`・`SOCCER LIFE`・`MATCH DAY LIVE`・`SL SPORTS`〕すべて左右正常、面の裏返り・欠けなし）。
+    2. 会議室・医務室の着席と空き席 2 人着席：OK（会議室の長机左右のいす 2 脚、医務室のベッド 2 席および丸いすで着席を確認。お尻が座面に付き、いすの背や机へのめり込み・2 人着席時の重なりなし）。
+    3. 帰り道の街灯の明かり：OK（夜に `prop_streetlamp_glow` が明るく見え、背景の光のにじみと位置一致〔丸影なし〕。昼と夕方も不自然に光りすぎないことを 3 時間帯すべて目視確認）。
+    4. インタビューの舞台：基本カメラ（`unity_interview.png`・会話ウィンドウ付き）では 2 人の顔とマイクが会話枠に隠れず、画面の下と左右に床やボードの切れ目は一切見えない。ただし **「カメラ：寄る」を使った場合**、画面下端（高さ約 50〜60px 付近）にボードの下端と床タイル（`floor_meeting`）の境目がわずかに見え、会話ウィンドウ左右の隙間に露出する（`気になったこと` にも記載）。
+    5. 笑顔の口の拡大確認：OK（インタビュー舞台の基本および「カメラ：寄る」の笑顔の口を拡大クロップして確認し、口の中に線や点は見えず前髪への顔はみ出しもなし。`_DepthPush` は現行値 `0.015f` のままで変更なし）。
+    6. 試合後の中継（2D）：OK（PlayMode で `GameSession` により試合結果を生成し `MatchScreenView.DrawPostShow` 全 4 場面を 1920×1080 で撮影・目視確認。step 1 ヒーローインタビュー〔`unity_hero2d.png`〕・step 2 監督インタビューで後ろがボード＋黒 22% となり、問い・答え・名札の文字が読みやすい。step 0 選手評価・step 3 順位表は従来どおりピッチ背景。横長 2400×1080 では `HorizontalEdgeInset = 240` により `canvas = Rect(-240, 0, 2400, 1080)` へ `ScaleMode.ScaleAndCrop` で描画し `OpDim(0.22f)` も同範囲を覆うため端まで埋まることを確認）。
+    7. 既存劇 2 本の回帰確認：OK（`season_hanami_01` の夜〔17/17・ちょうちんの明かり点灯を目視確認〕・`daily_cheer_01`〔13/13〕ともにエラー・警告なく従来どおり完了）。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`warningCount: 0`、`[Theater]` の警告も 0 件）
+- CHANGES_NEXT.md：
+  - `- 3Dの劇に、会議室・医務室・帰り道・インタビューの舞台を追加`
+  - `- 試合後のヒーローインタビューと監督インタビューに、会社の名前が並ぶボードの背景を追加`
+- コミット：`8f83dcc`（`T-053 3Dの劇：舞台4つ（会議室・医務室・帰り道・インタビュー）を足し、試合後のインタビュー画面の後ろを会社の名前が並ぶボードにする`）
+- 気になったこと：
+  - `ai/assets/T-053/TheaterScripts.csv` には T-052 の `daily_locker_01` が抜けて 28 本になっていたため、現行の 25 本に新規 4 本を足して計 29 本としています。
+  - インタビューの舞台で「カメラ：寄る」を使うと、画面下端に高さ約 50〜60px ほどボードの下端の切れ目（床のタイル `floor_meeting` との境目）が見えます（基本カメラでは見えません）。必要であればボードの `y` 位置か幅を少し下方向へ広げる調整をご検討ください。
+
+---
+
+## 2026-12-25 T-052 3Dの劇：舞台「ロッカールーム」（ロッカー・長いす・作戦ボード）を足し、デバッグの劇で見られるようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/`（`prop_locker`・`prop_longbench`・`prop_tacticboard` の `.fbx`/`.png`、`bg_locker_day`・`_evening`・`_night`、`floor_locker` の `.jpg` と各 `.meta`、`TheaterSets.csv`・`TheaterScripts.csv`）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-052/unity_locker_day.png`・`unity_locker_evening.png`・`unity_locker_night.png`（コードは未変更）
+- したこと：
+  - **手順 1・2（素材・CSV・読み込み設定の確認）**：
+    - 1 回目で配置済みの FBX 3 種・PNG 3 種・JPG 4 種・CSV 2 種（計 12 ファイル）が `ai/assets/T-052/` の原本と SHA256 完全一致であることを確認（CSV 2 種は BOM なし維持、`TheaterScripts.csv` は計 25 本）。
+    - `.meta` の読み込み設定を比較確認：FBX 3 種は `prop_table.fbx.meta` と同一（法線 `normalImportMode: 0`〔Import〕）、`prop_longbench.png`・`prop_tacticboard.png` は `prop_table.png.meta` と同一、`prop_locker.png` は Default／Standalone／Android すべて `maxTextureSize: 2048`、背景 3 枚は `bg_cafeteria_day.jpg.meta` と同一、床 1 枚は `floor_cafeteria.jpg.meta` と同一（いずれも新規 GUID）。
+  - **手順 3（変更履歴）**：`CHANGES_NEXT.md`（BOM あり維持）に指定の 1 行が入っていることを確認。
+  - **確認用の絵 3 枚の撮り直し**：`TheaterSet` の RenderTexture（1920×1080 MSAA 4x）から、`daily_locker_01` のステップ 8（A が作戦ボードの前でセリフを話し、B が長いすに座っている場面）を昼・夕方・夜で撮影し、`ai/assets/T-052/unity_locker_day.png`・`unity_locker_evening.png`・`unity_locker_night.png` に保存（タイトル画面の重なりなし）。
+  - **完了条件 1〜6 の確認状況（Unity 6000.3.26f1 実機検証・目視照合）**：
+    1. 最後まで再生でき一覧に戻る＆昼・夕方・夜の切替：OK（`daily_locker_01` を全 17/17 ステップ最後まで再生完了〔セリフ 7 回・最長 19 字・結果「ハルトとミオは作戦の話で盛り上がった」〕。`TheaterTestController` で結果タップ後に `IsPickerOpen = True`・`ActiveDirector = null` で一覧へ戻ることを確認。昼・夕方・夜で窓の外と部屋の色が変わることを 3 枚の画像で目視確認）。
+    2. 配置・文字の向き・面裏返りなし：OK（左にロッカー・右に作戦ボード。ロッカー番号は左から `5`・`10`・`7`・`11`、ユニフォームの `10`、作戦ボードの矢印いずれも左右正常。面の裏返り・欠けなし）。
+    3. 長いすの着席と 2 人目の空き席確認：OK（着席した役のお尻が座面にぴったり付き浮き・埋まりなし。長いすの 2 席に 2 人同時に座る確認も実施し、2 人とも座面に自然に接地して互いに重ならないことを目視確認）。
+    4. 頭のかぶりなし：OK（作戦ボード前の立ち役の頭でボードの絵の大部分が隠れず、座った役の顔も隠れないことを目視確認）。
+    5. 長いすの席と立ち位置の調整：調整不要（`TheaterSets.csv` の指示役の数値のままで問題なし）。
+    6. 既存劇 2 本の回帰確認：OK（`relation_friend_01`〔15/15 完了〕・`daily_cheer_01`〔13/13 完了〕ともにエラー・警告なく最後まで再生完了）。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Theater]` の警告も 0 件）
+- CHANGES_NEXT.md：`- 3Dの劇に、ロッカールームの舞台を追加`
+- コミット：`54a9a9d`（`T-052 3Dの劇：舞台「ロッカールーム」（ロッカー・長いす・作戦ボード）を足し、デバッグの劇で見られるようにする`）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-24 T-051 試合の3D化の第2段：サッカーの動き14種と場面5つを入れ、デバッグメニューのピッチで再生できるようにする（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Match3D/soccer_motion.bytes`（と `.meta`）、`Assets/SoccerLife/Scripts/Match3D/SoccerMotionData.cs`・`SoccerPoseMath.cs`・`SoccerPoseRig.cs`・`MatchPitchStage.Motion.cs`（と各 `.meta`）、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.cs`・`MatchPitchTestController.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Resources/Adv/AdvExpressions.csv`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-051/unity_goal.png`・`unity_celebrate.png`・`unity_slide.png`・`unity_dodge.png`・`unity_header.png`
 - したこと：

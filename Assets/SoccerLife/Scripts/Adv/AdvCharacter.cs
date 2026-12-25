@@ -87,6 +87,8 @@ namespace SoccerLife.Adv
         GameObject _model;
         Transform[] _bones;
         Quaternion[] _restRot;
+        Vector3 _armLRestPos;
+        Vector3 _armRRestPos;
         Vector3 _baseModelPos;
         Matrix4x4 _headFromModel = Matrix4x4.identity; // 元の姿勢での、モデルの座標 → 頭の骨の座標
 
@@ -102,6 +104,9 @@ namespace SoccerLife.Adv
         Transform[] _uniformBones;
         Texture _uniformTex;
         AdvOutfit _outfit = AdvOutfit.Uniform;
+        bool _smoothUniform;
+        const string UniformId = "uniform";
+        const float ShoulderShift = 0.033f; // 背の高さを 1 としたときの、肩を動かす量
 
         sealed class OutfitShape
         {
@@ -209,6 +214,7 @@ namespace SoccerLife.Adv
 
             SetupMaterials();
             CacheBones();
+            UseSmoothUniform();
             SetLayerRecursive(_root.transform, layer);
             SetHairColor(HairPresetColors[0]);
             ApplyClubColor(1);
@@ -522,7 +528,40 @@ namespace SoccerLife.Adv
                     _restRot[i] = b.localRotation;
                 }
             }
+            if (_bones[3] != null) _armLRestPos = _bones[3].localPosition;
+            if (_bones[5] != null) _armRRestPos = _bones[5].localPosition;
             if (_bones[2] != null) _headFromModel = _bones[2].worldToLocalMatrix * _model.transform.localToWorldMatrix;
+        }
+
+        /// <summary>
+        /// ユニフォームの体を、腕を上げてもすそが引っ張られず、肩と袖がつながって見える版（adv_uniform.fbx。点と絵の場所は同じで、骨の重みだけが違う）に替える。
+        /// 無ければ今までの体のまま。
+        /// </summary>
+        void UseSmoothUniform()
+        {
+            if (_bodyRenderer == null || Resources.Load<GameObject>(ModelPathPrefix + UniformId) == null) return;
+            var shape = LoadOutfit(UniformId);
+            if (shape == null) return;
+            var bones = new Transform[shape.BoneNames.Length];
+            for (int i = 0; i < bones.Length; i++)
+            {
+                bones[i] = FindUnder(_model.transform, shape.BoneNames[i]);
+                if (bones[i] == null) return;
+            }
+
+            _bodyRenderer.sharedMesh = shape.Mesh;
+            _bodyRenderer.bones = bones;
+            _smoothUniform = true;
+        }
+
+        /// <summary>腕を横より上へ上げたとき、肩ごと少し内側・上へ動かす（肩の上に段ができない）。raise＝元の形から上げた角度。</summary>
+        void LiftShoulder(Transform arm, float raise, Vector3 right, Vector3 up)
+        {
+            if (!_smoothUniform || _outfit != AdvOutfit.Uniform || arm == null || _bones[1] == null || raise <= 0f) return;
+            float a = raise * Mathf.Deg2Rad;
+            float side = Vector3.Dot(arm.position - _bones[1].position, right) >= 0f ? 1f : -1f;
+            float unit = ShoulderShift * _root.transform.lossyScale.y;
+            arm.position += (-right * side * (1f - Mathf.Cos(a)) + up * Mathf.Sin(a)) * unit;
         }
 
         static void SetLayerRecursive(Transform t, int layer)
@@ -861,6 +900,10 @@ namespace SoccerLife.Adv
                 case AdvOutfit.Track: return "track";
                 case AdvOutfit.CasualMale: return "hoodie";
                 case AdvOutfit.CasualFemale: return "knit";
+                case AdvOutfit.YukataFemale: return "yukataf";
+                case AdvOutfit.YukataMale: return "yukatam";
+                case AdvOutfit.Witch: return "witch";
+                case AdvOutfit.Vampire: return "vampire";
                 default: return "suit";
             }
         }
@@ -1151,6 +1194,7 @@ namespace SoccerLife.Adv
             if (_model == null || _bones == null) return null;
             for (int i = 0; i < _bones.Length; i++)
                 if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
+            ResetShoulders();
             _model.transform.localPosition = _baseModelPos;
             _externalPose = true;
             return _model.transform;
@@ -1170,12 +1214,19 @@ namespace SoccerLife.Adv
             b.localRotation = Quaternion.AngleAxis(deg, localAxis) * b.localRotation;
         }
 
+        void ResetShoulders()
+        {
+            if (_bones[3] != null) _bones[3].localPosition = _armLRestPos;
+            if (_bones[5] != null) _bones[5].localPosition = _armRRestPos;
+        }
+
         void ApplyPose(float dt)
         {
             if (_bones == null || _model == null) return;
             if (_externalPose) return; // 試合の動き（SoccerPoseRig）が骨を動かしている
             for (int i = 0; i < _bones.Length; i++)
                 if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
+            ResetShoulders();
 
             // 姿勢の補間（約 0.25 秒でなめらかにつなぐ）
             float blendStep = dt / PostureBlendDuration;
@@ -1265,6 +1316,8 @@ namespace SoccerLife.Adv
             Turn(_bones[1], up, spineYaw);
             Turn(_bones[1], right, spinePitch);
 
+            LiftShoulder(_bones[3], -armLSpread, right, up);
+            LiftShoulder(_bones[5], armRSpread, right, up);
             Turn(_bones[3], fwd, armLSpread);
             if (Mathf.Abs(armLPitch) > 0.001f) Turn(_bones[3], right, armLPitch);
             Turn(_bones[4], right, forearmLPitch);

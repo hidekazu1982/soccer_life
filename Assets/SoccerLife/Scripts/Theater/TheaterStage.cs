@@ -145,11 +145,24 @@ namespace SoccerLife.Theater
             }
         }
 
-        static TheaterTimeOfDay TimeOfDayFor(TheaterScriptDef s)
+        /// <summary>劇を始める時間帯。舞台で決まる（デバッグの劇も同じ）。</summary>
+        public static TheaterTimeOfDay TimeOfDayFor(TheaterScriptDef s)
         {
-            if (s.SetName == "帰り道") return TheaterTimeOfDay.Evening;
-            if (s.Trigger == "クリスマスイブ") return TheaterTimeOfDay.Night;
-            return TheaterTimeOfDay.Day;
+            if (s == null) return TheaterTimeOfDay.Day;
+            switch (s.SetName)
+            {
+                case "帰り道":
+                case "バレンタイン": return TheaterTimeOfDay.Evening;
+                case "七夕":
+                case "夏祭り":
+                case "ハロウィン":
+                case "大みそか":
+                case "クリスマス食堂":
+                case "クリスマスベンチ":
+                case "優勝": return TheaterTimeOfDay.Night;
+            }
+
+            return s.Trigger == "クリスマスイブ" ? TheaterTimeOfDay.Night : TheaterTimeOfDay.Day;
         }
 
         static TheaterActorInfo Actor(string role, Player p)

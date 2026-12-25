@@ -292,12 +292,8 @@ namespace SoccerLife.Theater
             _activeEmblem = pickedEmblem;
             if (!keepTime)
             {
-                if (script != null && script.SetName == "帰り道")
-                    _timeOfDay = TheaterTimeOfDay.Evening;
-                else if (!forceDay && script != null && script.Trigger == "クリスマスイブ")
-                    _timeOfDay = TheaterTimeOfDay.Night;
-                else
-                    _timeOfDay = TheaterTimeOfDay.Day;
+                _timeOfDay = TheaterStage.TimeOfDayFor(script);
+                if (forceDay && _timeOfDay == TheaterTimeOfDay.Night) _timeOfDay = TheaterTimeOfDay.Day;
             }
 
             _windowView = new TheaterWindowView();

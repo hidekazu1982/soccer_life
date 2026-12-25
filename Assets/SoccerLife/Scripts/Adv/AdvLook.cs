@@ -12,10 +12,18 @@ namespace SoccerLife.Adv
         /// <summary>男性の私服（パーカーとジーンズ）。</summary>
         CasualMale,
         /// <summary>女性の私服（ニットとキュロット）。</summary>
-        CasualFemale
+        CasualFemale,
+        /// <summary>女性の浴衣。夏祭りの劇。</summary>
+        YukataFemale,
+        /// <summary>男性の浴衣。夏祭りの劇。</summary>
+        YukataMale,
+        /// <summary>魔女の仮装。ハロウィンの劇。帽子は装飾 hat_witch。</summary>
+        Witch,
+        /// <summary>吸血鬼の仮装。ハロウィンの劇。</summary>
+        Vampire
     }
 
-    /// <summary>服の 4 つの色。Accent は、スーツ＝ネクタイ、ジャージ＝肩、パーカー＝中の T シャツ、ニット＝リボン。</summary>
+    /// <summary>服の 4 つの色。Accent は、スーツ＝ネクタイ、ジャージ＝肩、パーカー＝中の T シャツ、ニット＝リボン、浴衣＝柄（Bottom は帯）、魔女＝くつ下のしま（Bottom はリボンと帯）、吸血鬼＝マントの裏（Bottom は表）。</summary>
     public struct AdvOutfitColors
     {
         public Color Top;
@@ -100,6 +108,69 @@ namespace SoccerLife.Adv
             Wear(Rgb(168, 194, 150), Rgb(124, 92, 70), Rgb(206, 140, 60), Rgb(94, 64, 50)),
             Wear(Rgb(196, 96, 92), Rgb(66, 66, 82), Rgb(60, 60, 74), Rgb(66, 48, 44)),
         };
+
+        // 浴衣（布・帯・柄・鼻緒）
+        static readonly AdvOutfitColors[] YukataFemale =
+        {
+            Wear(Rgb(44, 58, 110), Rgb(214, 70, 92), Rgb(240, 140, 176), Rgb(190, 50, 70)),
+            Wear(Rgb(238, 232, 226), Rgb(92, 84, 160), Rgb(226, 96, 120), Rgb(60, 50, 90)),
+            Wear(Rgb(226, 150, 176), Rgb(120, 50, 90), Rgb(252, 226, 236), Rgb(120, 50, 90)),
+            Wear(Rgb(120, 180, 206), Rgb(236, 190, 90), Rgb(60, 90, 160), Rgb(60, 90, 160)),
+        };
+
+        static readonly AdvOutfitColors[] YukataMale =
+        {
+            Wear(Rgb(52, 66, 84), Rgb(196, 160, 96), Rgb(120, 142, 166), Rgb(40, 40, 50)),
+            Wear(Rgb(112, 46, 56), Rgb(40, 40, 52), Rgb(170, 96, 104), Rgb(30, 30, 40)),
+            Wear(Rgb(64, 92, 78), Rgb(214, 200, 170), Rgb(120, 156, 136), Rgb(40, 40, 50)),
+            Wear(Rgb(122, 126, 138), Rgb(44, 58, 110), Rgb(178, 182, 194), Rgb(36, 36, 46)),
+        };
+
+        // 魔女（服・リボンと帯・くつ下のしま・くつ）
+        static readonly AdvOutfitColors[] WitchColors =
+        {
+            Wear(Rgb(84, 58, 124), Rgb(240, 138, 44), Rgb(92, 70, 130), Rgb(48, 40, 54)),
+            Wear(Rgb(52, 48, 60), Rgb(150, 96, 196), Rgb(90, 60, 130), Rgb(40, 36, 46)),
+            Wear(Rgb(60, 88, 84), Rgb(240, 180, 60), Rgb(70, 110, 100), Rgb(48, 40, 54)),
+        };
+
+        // 吸血鬼（ベスト・マントの表・マントの裏・くつ）
+        static readonly AdvOutfitColors[] VampireColors =
+        {
+            Wear(Rgb(150, 34, 50), Rgb(38, 34, 46), Rgb(178, 36, 52), Rgb(30, 28, 34)),
+            Wear(Rgb(44, 50, 84), Rgb(30, 30, 40), Rgb(70, 90, 160), Rgb(26, 26, 32)),
+            Wear(Rgb(92, 62, 118), Rgb(34, 30, 44), Rgb(128, 80, 166), Rgb(30, 28, 34)),
+        };
+
+        static uint MixedHash(string key)
+        {
+            uint hash = Hash(key);
+            unchecked
+            {
+                hash ^= hash >> 16;
+                hash *= 0x85ebca6bu;
+                hash ^= hash >> 13;
+            }
+            return hash;
+        }
+
+        public static AdvOutfit YukataFor(bool male) { return male ? AdvOutfit.YukataMale : AdvOutfit.YukataFemale; }
+
+        /// <summary>ハロウィンの仮装。名前から決めるので、同じ人は毎年同じ（ユーザー決定）。男女では分けない。</summary>
+        public static AdvOutfit CostumeFor(string displayName)
+        {
+            return MixedHash("仮装" + (displayName ?? "")) % 2u == 0u ? AdvOutfit.Witch : AdvOutfit.Vampire;
+        }
+
+        /// <summary>季節の服（浴衣・仮装）の色。名前から決めるので、同じ人はいつも同じ。</summary>
+        public static AdvOutfitColors SeasonColorsFor(string displayName, AdvOutfit outfit)
+        {
+            var pool = outfit == AdvOutfit.YukataMale ? YukataMale
+                : outfit == AdvOutfit.Witch ? WitchColors
+                : outfit == AdvOutfit.Vampire ? VampireColors
+                : YukataFemale;
+            return pool[(int)(MixedHash("季節の服" + (displayName ?? "")) % (uint)pool.Length)];
+        }
 
         public static AdvOutfit CasualFor(bool male) { return male ? AdvOutfit.CasualMale : AdvOutfit.CasualFemale; }
 

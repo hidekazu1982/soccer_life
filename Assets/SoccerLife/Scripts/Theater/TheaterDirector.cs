@@ -83,6 +83,7 @@ namespace SoccerLife.Theater
             public Gender Gender;
             public string Title;
             public AdvCharacter Character;
+            public string BaseAccessory; // ふだんの装飾。面を外したら戻す
             public int ShadowIndex = -1;
             public bool Visible;
             public Vector3 Pos;
@@ -240,7 +241,7 @@ namespace SoccerLife.Theater
             return pool[start];
         }
 
-        /// <summary>私服で演じる劇か。デートの舞台と、恋人の 2 人の帰り道。</summary>
+        /// <summary>私服で演じる劇か。デートの舞台、恋人の 2 人の帰り道、クリスマスと大みそか（ユーザー決定）。</summary>
         public static bool WearsCasual(TheaterScriptDef script)
         {
             if (script == null) return false;
@@ -249,7 +250,10 @@ namespace SoccerLife.Theater
                 case "公園":
                 case "遊園地":
                 case "水族館":
-                case "ショッピング": return true;
+                case "ショッピング":
+                case "クリスマスベンチ":
+                case "クリスマス食堂":
+                case "大みそか": return true;
                 case "帰り道": return script.Stage == "恋人";
                 default: return false;
             }
@@ -262,9 +266,22 @@ namespace SoccerLife.Theater
             ch.SetHairColor(hairColor);
             ch.ApplyClubColor(clubEmblemIndex);
             bool male = gender == Gender.Male;
+            string season = null; // 季節の服に合わせる装飾
             if (WearsCasual(_script) && ch.SetOutfit(AdvLook.CasualFor(male)))
                 ch.SetOutfitColors(AdvLook.CasualColorsFor(displayName, male));
-            ch.SetAccessory(accessory ?? AdvAccessory.PickFor(displayName, gender == Gender.Male));
+            else if (_script != null && (_script.SetName == "夏祭り" || _script.SetName == "ハロウィン"))
+            {
+                var outfit = _script.SetName == "夏祭り" ? AdvLook.YukataFor(male) : AdvLook.CostumeFor(displayName);
+                if (ch.SetOutfit(outfit))
+                {
+                    ch.SetOutfitColors(AdvLook.SeasonColorsFor(displayName, outfit));
+                    if (outfit == AdvOutfit.YukataFemale) season = "flower";
+                    else if (outfit == AdvOutfit.Witch) season = "hat_witch";
+                }
+            }
+
+            string baseAccessory = accessory ?? season ?? AdvAccessory.PickFor(displayName, male);
+            ch.SetAccessory(baseAccessory);
             ch.SetVisible(false);
 
             var slot = new ActorSlot
@@ -274,6 +291,7 @@ namespace SoccerLife.Theater
                 Gender = gender,
                 Title = title,
                 Character = ch,
+                BaseAccessory = baseAccessory,
                 ShadowIndex = _set.RegisterActorShadow("Actor_" + role),
                 Visible = false,
             };
@@ -506,11 +524,11 @@ namespace SoccerLife.Theater
         bool _openingDone;
         bool _placing;
 
-        /// <summary>最初のセリフ（やしるし・カメラなど）より前の「登場・移動・座る・立つ・向く・表情」か。</summary>
+        /// <summary>最初のセリフ（やしるし・カメラなど）より前の「登場・移動・座る・立つ・向く・表情・面」か。</summary>
         static bool IsOpeningStep(TheaterStepDef s)
         {
             if (s == null || string.IsNullOrEmpty(s.Role)) return false;
-            return s.Cmd == "登場" || s.Cmd == "移動" || s.Cmd == "向く" || s.Cmd == "表情"
+            return s.Cmd == "登場" || s.Cmd == "移動" || s.Cmd == "向く" || s.Cmd == "表情" || s.Cmd == "面"
                 || (s.Cmd == "動き" && (s.Value == "座る" || s.Value == "立つ"));
         }
 
@@ -603,6 +621,10 @@ namespace SoccerLife.Theater
                     if (actor == null) { Warn(s, "表情に role がありません"); return; }
                     ApplyFace(actor, string.IsNullOrEmpty(s.Value) ? s.Face : s.Value, s);
                     break;
+                case "面":
+                    if (actor == null) { Warn(s, "面に role がありません"); return; }
+                    ExecuteMask(actor, s);
+                    break;
                 case "セリフ":
                     if (actor == null) { Warn(s, "セリフに role がありません"); return; }
                     ExecuteSpeech(actor, s);
@@ -629,6 +651,26 @@ namespace SoccerLife.Theater
                     Warn(s, "未知の命令 '" + s.Cmd + "'");
                     break;
             }
+        }
+
+        /// <summary>節分の鬼の面。値は「赤鬼をかぶる」「赤鬼をのせる」「青鬼をかぶる」「青鬼をのせる」「外す」。</summary>
+        void ExecuteMask(ActorSlot actor, TheaterStepDef s)
+        {
+            string id;
+            switch ((s.Value ?? "").Trim())
+            {
+                case "赤鬼をかぶる": id = "oni_red_face"; break;
+                case "赤鬼をのせる": id = "oni_red"; break;
+                case "青鬼をかぶる": id = "oni_blue_face"; break;
+                case "青鬼をのせる": id = "oni_blue"; break;
+                case "外す": id = actor.BaseAccessory; break;
+                default:
+                    Warn(s, "未知の面 '" + s.Value + "'");
+                    return;
+            }
+
+            actor.Character.SetAccessory(id);
+            if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
         }
 
         void StartHop(ActorSlot actor, Vector3 to)
