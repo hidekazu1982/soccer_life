@@ -112,6 +112,9 @@ namespace SoccerClub.UI
         /// <summary>本番の試合画面の 3D の場面（通常のビルドでも登録する）。未登録なら null で、試合は 2D のまま。</summary>
         public static IMatchScene3D MatchScene;
 
+        /// <summary>本編で見せる 3D の劇（通常のビルドでも登録する）。未登録なら null で、今までの会話のまま。</summary>
+        public static ITheaterStage Theater;
+
         /// <summary>3D のスライド中・ピンチ中・スライド離し直後で、キャラや吹き出しのタップを抑止すべきか。</summary>
         public static bool BlocksWorldTap;
 

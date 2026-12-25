@@ -163,6 +163,9 @@ namespace SoccerLife.Theater
         public string RecapText => _recapText;
         public string ResultText => _resultText;
 
+        /// <summary>結果の文の下に足す 1 行（本編の親密度・コンディション）。空なら足さない。</summary>
+        public string ResultNote { get; set; } = "";
+
         public string GetActorHairStyle(string role)
         {
             if (!string.IsNullOrEmpty(role) && _actors.TryGetValue(role, out var slot) && slot.Character != null)
@@ -601,6 +604,7 @@ namespace SoccerLife.Theater
                     break;
                 case "結果":
                     _resultText = ExpandNames(s.Line);
+                    if (!string.IsNullOrEmpty(ResultNote)) _resultText += "\n" + ResultNote;
                     _mode = PlayMode.Result;
                     break;
                 default:

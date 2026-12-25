@@ -712,6 +712,12 @@ namespace SoccerClub.UI
         /// </summary>
         public HashSet<string> Reserved { get; set; }
 
+        /// <summary>日常イベントを 3D の劇で始める（GameRunner が渡す）。合う台本が無ければ false で、今までの会話を出す。</summary>
+        public Func<GameSession.DailyTalkInfo, bool> TheaterDaily { get; set; }
+
+        /// <summary>「友達になる」を 3D の劇で始める（GameRunner が渡す）。</summary>
+        public Func<string, string, bool> TheaterFriend { get; set; }
+
         /// <summary>関係イベントのアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
         public bool PlayPendingRelation(GameSession session, IMainCrowd crowd)
         {
@@ -721,6 +727,7 @@ namespace SoccerClub.UI
             if (Active && _talkFriend) return false;
             ReleaseCues(crowd);
             End();
+            if (pending.Next == RelationStage.Friend && TheaterFriend != null && TheaterFriend(pending.A, pending.B)) return true;
             _crowd = crowd;
             crowd.CopyVisibleIds(_visible);
             if (!_visible.Contains(pending.A) || !_visible.Contains(pending.B)) return false;
@@ -855,6 +862,12 @@ namespace SoccerClub.UI
             if (Active && _talkFriend) return false;
             ReleaseCues(crowd);
             End();
+            if (TheaterDaily != null && TheaterDaily(session.TodayDailyTalk))
+            {
+                _seen.Add(DailyTalkKey(session.TodayDailyTalk));
+                return true;
+            }
+
             _crowd = crowd;
             crowd.CopyVisibleIds(_visible);
             _fill = _play;

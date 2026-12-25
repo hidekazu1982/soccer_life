@@ -502,7 +502,10 @@ namespace SoccerClub.Core
             if (UpdateTitle()) return;
             // 版 2.10：はじめからのクラブ選択中は、裏の（前のセーブの）メイン画面を止めておく。
             if (_choosingNewClub) return;
+            // 本編の劇（3D）の間は、日送りとメイン画面を止める。
+            if (UpdateTheater()) return;
             UpdateViewCamera(UnityEngine.Time.deltaTime);
+            if (TheaterPlaying) return;
             // support_event を開いている間は、日送り（オートも含む）と成長を止めて待つ。
             if (_supportOpen)
             {
@@ -848,6 +851,12 @@ namespace SoccerClub.Core
             {
                 Main3DHook.DrawTheater?.Invoke();
                 Main3DHook.DrawDebugOverlay?.Invoke();
+                return;
+            }
+            if (TheaterPlaying)
+            {
+                Main3DHook.Theater.Draw();
+                if (Debug.isDebugBuild) Main3DHook.DrawDebugOverlay?.Invoke();
                 return;
             }
             DrawGameGuiCore();
@@ -2641,6 +2650,7 @@ namespace SoccerClub.Core
                 _status = Session.CurrentStory.Title ?? "イベント";
             if (Session != null && !GameSaveStore.Write(Session))
                 _status = "オートセーブに失敗しました。";
+            TryStartSeasonTheater();
         }
 
         bool IsSigningMeeting()

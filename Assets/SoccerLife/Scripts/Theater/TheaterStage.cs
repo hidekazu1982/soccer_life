@@ -1,0 +1,285 @@
+using System.Collections.Generic;
+using SoccerClub.Core;
+using SoccerClub.Data;
+using SoccerClub.UI;
+using UnityEngine;
+
+namespace SoccerLife.Theater
+{
+    /// <summary>
+    /// 本編で見せる 3D の劇。通常のビルドでも動く（デバッグの台本一覧は TheaterTestController）。
+    /// 台本を選び、AUTO のセリフ送りと「倍速」を受け持つ。スキップは付けない（ユーザー決定）。
+    /// </summary>
+    public sealed class TheaterStage : MonoBehaviour, ITheaterStage
+    {
+        const string SpeedPrefKey = "theater_speed";
+        const string RecentPrefKey = "theater_recent";
+        const int RecentMax = 8;            // 最近見た 8 本は出さない（季節の劇は年 1 回なので見ない）
+        const float FastSpeed = 2f;
+        const float AutoSpeechWait = 1.4f;  // 全文が出てから次のセリフまで
+        const float AutoResultWait = 2.6f;
+        const float MaxFrameSeconds = 0.1f; // 読み込みの直後の長いコマで話が飛ばないように
+        static readonly Rect SpeedRect = new Rect(1676f, 28f, 216f, 72f);
+
+        /// <summary>場面が限られるので、ふだんの雑談では使わない台本（お見舞い・インタビュー）。</summary>
+        static readonly HashSet<string> NotForDaily = new HashSet<string> { "daily_medical_01", "daily_interview_01" };
+
+        List<TheaterScriptDef> _scripts;
+        TheaterDirector _director;
+        TheaterWindowView _window;
+        readonly List<TheaterDirector.ActiveMarkInfo> _marks = new List<TheaterDirector.ActiveMarkInfo>();
+        bool _auto;
+        bool _fast;
+        bool _pressed;
+        float _autoTime;
+        int _autoStep = -1;
+        GUIStyle _speedStyle;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Boot()
+        {
+            if (Application.isBatchMode) return;
+            var go = new GameObject("TheaterStage");
+            DontDestroyOnLoad(go);
+            Main3DHook.Theater = go.AddComponent<TheaterStage>();
+        }
+
+        void Awake()
+        {
+            _fast = PlayerPrefs.GetInt(SpeedPrefKey, 1) >= 2;
+        }
+
+        void OnDestroy()
+        {
+            Close(false);
+            if (ReferenceEquals(Main3DHook.Theater, this)) Main3DHook.Theater = null;
+        }
+
+        public bool IsPlaying { get { return _director != null; } }
+        public bool Auto { set { _auto = value; } }
+        public bool Fast { get { return _fast; } }
+        public TheaterDirector ActiveDirector { get { return _director; } }
+
+        public bool TryStart(TheaterRequest request)
+        {
+            if (request == null || request.A == null || request.B == null || _director != null) return false;
+            // デバッグの劇・キャラ確認とは同じレイヤーを使うので、同時に開かない
+            if (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen()) return false;
+            if (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen()) return false;
+            if (_scripts == null) _scripts = TheaterDirector.LoadScripts();
+
+            var recent = LoadRecent();
+            var script = Pick(_scripts, request, recent, n => Random.Range(0, n));
+            if (script == null) return false;
+
+            var actors = new[] { Actor("A", request.A), Actor("B", request.B) };
+            try
+            {
+                _window = new TheaterWindowView();
+                _director = new TheaterDirector(script, actors, request.EmblemIndex, TimeOfDayFor(script));
+                _director.ResultNote = request.Note ?? "";
+            }
+            catch (System.Exception e)
+            {
+                // 劇が作れなくても本編は止めない。今までの会話に戻す
+                Debug.LogException(e);
+                Close(false);
+                return false;
+            }
+
+            _pressed = false;
+            _autoTime = 0f;
+            _autoStep = -1;
+            if (request.Kind != TheaterKind.Season) SaveRecent(recent, script.ScriptId);
+            return true;
+        }
+
+        /// <summary>
+        /// 種類・きっかけ・関係・条件に合う台本から 1 本選ぶ。続きものの話は選ばない。
+        /// その関係だけの台本があれば「誰でも」より先に使う。最近見た物しか無ければ null（今までの会話に任せる）。
+        /// </summary>
+        public static TheaterScriptDef Pick(IList<TheaterScriptDef> scripts, TheaterRequest request, ICollection<string> recent, System.Func<int, int> random)
+        {
+            if (scripts == null) return null;
+            string kind = request.Kind == TheaterKind.Season ? "season" : request.Kind == TheaterKind.Relation ? "relation" : "daily";
+            string stage = StageLabel(request.Stage);
+            var exact = new List<TheaterScriptDef>();
+            var anyone = new List<TheaterScriptDef>();
+            for (int i = 0; i < scripts.Count; i++)
+            {
+                var s = scripts[i];
+                if (s == null || s.Kind != kind || s.Trigger != request.Trigger || !string.IsNullOrEmpty(s.Story)) continue;
+                if (request.Kind == TheaterKind.Daily && NotForDaily.Contains(s.ScriptId)) continue;
+                if (request.Kind != TheaterKind.Season && recent != null && recent.Contains(s.ScriptId)) continue;
+                if (!FitsPair(s, request.A, request.B)) continue;
+                if (s.Stage == stage) exact.Add(s);
+                else if (string.IsNullOrEmpty(s.Stage) || s.Stage == "誰でも") anyone.Add(s);
+            }
+
+            var pool = exact.Count > 0 ? exact : anyone;
+            return pool.Count > 0 ? pool[Mathf.Clamp(random(pool.Count), 0, pool.Count - 1)] : null;
+        }
+
+        static bool FitsPair(TheaterScriptDef s, Player a, Player b)
+        {
+            if (TheaterTestController.RequiresAdultActors(s) && (a.Age < 18 || b.Age < 18)) return false;
+            switch (s.Condition)
+            {
+                case null:
+                case "": return true;
+                case "異性": return a.Gender != b.Gender;
+                case "同性": return a.Gender == b.Gender;
+                default: return false; // 知らない条件の台本は使わない
+            }
+        }
+
+        static string StageLabel(RelationStage stage)
+        {
+            switch (stage)
+            {
+                case RelationStage.Friend: return "友達";
+                case RelationStage.BestFriend: return "親友";
+                case RelationStage.Lover: return "恋人";
+                case RelationStage.Married: return "夫婦";
+                default: return "知り合い";
+            }
+        }
+
+        static TheaterTimeOfDay TimeOfDayFor(TheaterScriptDef s)
+        {
+            if (s.SetName == "帰り道") return TheaterTimeOfDay.Evening;
+            if (s.Trigger == "クリスマスイブ") return TheaterTimeOfDay.Night;
+            return TheaterTimeOfDay.Day;
+        }
+
+        static TheaterActorInfo Actor(string role, Player p)
+        {
+            return new TheaterActorInfo
+            {
+                Role = role,
+                DisplayName = string.IsNullOrEmpty(p.Name) ? "選手" + role : p.Name,
+                Gender = p.Gender,
+                Title = PositionUtility.GroupOf(p.BestPosition()).ToString()
+            };
+        }
+
+        static List<string> LoadRecent()
+        {
+            var list = new List<string>();
+            var parts = PlayerPrefs.GetString(RecentPrefKey, "").Split('|');
+            for (int i = 0; i < parts.Length; i++)
+                if (parts[i].Length > 0) list.Add(parts[i]);
+            return list;
+        }
+
+        static void SaveRecent(List<string> recent, string id)
+        {
+            recent.Remove(id);
+            recent.Add(id);
+            while (recent.Count > RecentMax) recent.RemoveAt(0);
+            PlayerPrefs.SetString(RecentPrefKey, string.Join("|", recent.ToArray()));
+        }
+
+        void LateUpdate()
+        {
+            if (_director == null) return;
+            float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameSeconds) * (_fast ? FastSpeed : 1f);
+            _director.Tick(dt);
+            if (_auto) TickAuto(dt);
+            if (_director.IsFinished) Close(true);
+        }
+
+        void TickAuto(float dt)
+        {
+            bool speech = _director.Mode == TheaterDirector.PlayMode.Speech;
+            bool result = _director.Mode == TheaterDirector.PlayMode.Result;
+            if ((!speech && !result) || _director.IsSpeechRevealing || _autoStep != _director.CurrentStepIndex)
+            {
+                _autoStep = _director.CurrentStepIndex;
+                _autoTime = 0f;
+                return;
+            }
+
+            _autoTime += dt;
+            if (_autoTime < (result ? AutoResultWait : AutoSpeechWait)) return;
+            _autoTime = 0f;
+            _director.OnTap();
+        }
+
+        void Close(bool unload)
+        {
+            if (_director != null) _director.Dispose();
+            _director = null;
+            if (_window != null) _window.Dispose();
+            _window = null;
+            _marks.Clear();
+            if (unload) Resources.UnloadUnusedAssets();
+        }
+
+        public void Draw()
+        {
+            if (_director == null || _window == null) return;
+            var matrix = GUI.matrix;
+            var color = GUI.color;
+            GUI.matrix = Matrix4x4.identity;
+            GUI.color = Color.black;
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            float scale = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
+            GUI.matrix = Matrix4x4.TRS(
+                new Vector3((Screen.width - 1920f * scale) * 0.5f, (Screen.height - 1080f * scale) * 0.5f, 0f),
+                Quaternion.identity, new Vector3(scale, scale, 1f));
+
+            _window.DrawStageAndOverlay(_director, _marks, Time.unscaledTime);
+            DrawSpeedButton();
+            TakeTap();
+
+            GUI.color = color;
+            GUI.matrix = matrix;
+        }
+
+        void DrawSpeedButton()
+        {
+            if (_speedStyle == null)
+            {
+                _speedStyle = new GUIStyle(GUI.skin.label)
+                {
+                    font = JapaneseFont.Resolve(),
+                    fontSize = 32,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+            }
+
+            GUI.color = _fast ? new Color(0.96f, 0.62f, 0.16f, 0.95f) : new Color(0.10f, 0.13f, 0.20f, 0.72f);
+            GUI.DrawTexture(SpeedRect, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            _speedStyle.normal.textColor = Color.white;
+            GUI.Label(SpeedRect, _fast ? "倍速 ×2" : "倍速 ×1", _speedStyle);
+        }
+
+        /// <summary>押して離したときだけ反応する。劇を始めたタップの「離す」でセリフが進まないように、押した所から見る。</summary>
+        void TakeTap()
+        {
+            var e = Event.current;
+            if (e == null || !e.isMouse) return;
+            if (e.type == EventType.MouseDown && e.button == 0) _pressed = true;
+            else if (e.type == EventType.MouseUp && e.button == 0 && _pressed)
+            {
+                _pressed = false;
+                if (SpeedRect.Contains(e.mousePosition))
+                {
+                    _fast = !_fast;
+                    PlayerPrefs.SetInt(SpeedPrefKey, _fast ? 2 : 1);
+                }
+                else
+                {
+                    _autoTime = 0f;
+                    _director.OnTap(); // 終わったら LateUpdate で閉じる
+                }
+            }
+
+            e.Use();
+        }
+    }
+}

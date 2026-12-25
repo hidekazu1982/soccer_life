@@ -19,7 +19,7 @@ namespace SoccerClub.Core
     }
 
     /// <summary>
-    /// 日常の親密度イベント（版 1.89）。自クラブだけ。週（月〜日）に 2 日、1 日 1 回まで。
+    /// 日常の親密度イベント（版 1.89）。自クラブだけ。週（月〜日）に 1 日（版 2.59 で 2 日から変更）。
     /// メイン画面で話しかけるほう（A）の頭上に「話」のアイコンを出し、タップで立ち絵の会話（DailyTalk.csv）を見せる。
     /// 親密度は日の締め（AdvanceDay）で上がる。タップしなくても上がる（居残り練習と同じ）。高速シミュレーターでも同じ。
     /// 日と 2 人は週・日付から作った乱数で決める（ゲームの乱数の並びを変えず、セーブも要らない）。
@@ -29,10 +29,13 @@ namespace SoccerClub.Core
     public sealed partial class GameSession
     {
         /// <summary>1 週間に起きる回数（1 日 1 回まで）。</summary>
-        public const int DailyTalksPerWeek = 2;
+        public const int DailyTalksPerWeek = 1;
 
         /// <summary>きっかけなし（ランダム）の日常イベントで上がる親密度。</summary>
         public const int DailyTalkAffinity = 4;
+
+        /// <summary>日常イベントの 2 人のコンディションの上がり量（版 2.59）。能力は変えない（居残り練習に任せる）。</summary>
+        public const int DailyTalkCondition = 5;
 
         /// <summary>きっかけが有効な日数（起きた日を 0 日目として 3 日目まで）。</summary>
         public const int DailyTriggerDays = 3;
@@ -299,6 +302,8 @@ namespace SoccerClub.Core
             if (!TryClubPerson(info.PlayerIdA, out a, out unused) || a == null) return;
             if (!TryClubPerson(info.PlayerIdB, out b, out unused) || b == null) return;
             _relations.AddAffinity(a.Id, b.Id, info.Affinity > 0 ? info.Affinity : DailyTalkAffinity, info.Date);
+            a.AddCondition(DailyTalkCondition);
+            b.AddCondition(DailyTalkCondition);
         }
     }
 }
