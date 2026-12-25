@@ -258,8 +258,23 @@ namespace SoccerClub.UI
         {
             string id = player != null ? player.Id : staff != null ? staff.Id : null;
             if (string.IsNullOrEmpty(id) || club == null) return null;
-            string key = id + ":" + club.EmblemIndex;
+            bool photo = AvatarPhotos.EnabledInMatch;
+            string key = id + ":" + club.EmblemIndex + (photo ? ":3d" : "");
             if (cache != null && cacheKey == key) return cache;
+            if (photo)
+            {
+                var shot = player != null
+                    ? AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true)
+                    : AvatarPhotos.Stand(staff, club.EmblemIndex, AvatarLibrary.SheetHeight, AvatarOutfit.Suit, true);
+                if (shot != null)
+                {
+                    if (cache != null) UnityEngine.Object.Destroy(cache);
+                    cache = shot;
+                    cacheKey = key;
+                    return cache;
+                }
+            }
+
             if (!_avatars.Ready) _avatars.Load();
             if (!_avatars.Ready) return null;
             if (cache != null) UnityEngine.Object.Destroy(cache);

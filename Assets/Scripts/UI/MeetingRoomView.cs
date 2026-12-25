@@ -623,7 +623,7 @@ namespace SoccerClub.UI
             }
 
             if (club != null && _avatars.Ready)
-                _cutPortrait = Portrait(_cutSpeaker, AvatarLibrary.Kit(club.EmblemIndex));
+                _cutPortrait = Portrait(_cutSpeaker, club);
             _cutLines = BuildCutLines(notice, _cutSpeaker != null ? _cutSpeaker.Name : _cutDepartment);
         }
 
@@ -1267,11 +1267,11 @@ namespace SoccerClub.UI
             _gm = front != null ? front.GeneralManager : null;
             var position = player != null ? player.BestPosition() : Position.CF;
             _scout = FindScout(front, position);
-            _gmPortrait = Portrait(_gm, uniform);
+            _gmPortrait = Portrait(_gm, club);
             if (IsNoticeKind(story.Kind))
             {
                 _noticeSpeaker = NoticeSpeaker(session, story.Kind, out _noticeDepartment);
-                _noticePortrait = Portrait(_noticeSpeaker, uniform);
+                _noticePortrait = Portrait(_noticeSpeaker, club);
             }
 
             if (story.Kind == ClubStoryKind.Seasonal || story.Kind == ClubStoryKind.Party)
@@ -1281,22 +1281,22 @@ namespace SoccerClub.UI
                 if (_partner != null)
                 {
                     var partnerHair = PositionUtility.GroupColor(PositionUtility.GroupOf(_partner.BestPosition()));
-                    _partnerPortrait = _avatars.CreateStand(_partner.Id, uniform, partnerHair, AvatarLibrary.SheetHeight, talkFace: true, gender: _partner.Gender);
+                    _partnerPortrait = PlayerPhoto(_partner, club) ?? _avatars.CreateStand(_partner.Id, uniform, partnerHair, AvatarLibrary.SheetHeight, talkFace: true, gender: _partner.Gender);
                 }
             }
 
             if (story.Kind == ClubStoryKind.NewYear)
             {
                 _secretary = front != null ? front.Secretary : null;
-                _secretaryPortrait = Portrait(_secretary, uniform);
+                _secretaryPortrait = Portrait(_secretary, club);
             }
-            _scoutPortrait = Portrait(_scout, uniform);
+            _scoutPortrait = Portrait(_scout, club);
             if (!string.IsNullOrEmpty(id))
             {
                 var hair = player != null
                     ? PositionUtility.GroupColor(PositionUtility.GroupOf(position))
                     : AvatarLibrary.NaturalHair(id);
-                _playerPortrait = _avatars.CreateStand(id, uniform, hair, AvatarLibrary.SheetHeight, talkFace: true, gender: player != null ? player.Gender : (Gender?)null);
+                _playerPortrait = PlayerPhoto(player, club) ?? _avatars.CreateStand(id, uniform, hair, AvatarLibrary.SheetHeight, talkFace: true, gender: player != null ? player.Gender : (Gender?)null);
             }
         }
 
@@ -1329,11 +1329,24 @@ namespace SoccerClub.UI
         }
 
         /// <summary>GM とスカウト（強化部）。フロントなのでスーツ。</summary>
-        Texture2D Portrait(StaffMember staff, UniformKit uniform)
+        Texture2D Portrait(StaffMember staff, Club club)
         {
-            if (staff == null || string.IsNullOrEmpty(staff.Id)) return null;
+            if (staff == null || string.IsNullOrEmpty(staff.Id) || club == null) return null;
+            var photo = AvatarPhotos.Enabled
+                ? AvatarPhotos.Stand(staff, club.EmblemIndex, AvatarLibrary.SheetHeight, AvatarLibrary.OutfitOf(staff), true)
+                : null;
+            if (photo != null) return photo;
             return _avatars.CreateStand(
-                staff.Id, uniform, AvatarLibrary.NaturalHair(staff.Id), AvatarLibrary.SheetHeight, AvatarLibrary.OutfitOf(staff), talkFace: true, gender: staff.Gender);
+                staff.Id, AvatarLibrary.Kit(club.EmblemIndex), AvatarLibrary.NaturalHair(staff.Id), AvatarLibrary.SheetHeight, AvatarLibrary.OutfitOf(staff), talkFace: true, gender: staff.Gender);
+        }
+
+        /// <summary>選手の 3D の写真。使わない設定や、撮れないときは null。</summary>
+        static Texture2D PlayerPhoto(Player player, Club club)
+        {
+            if (player == null || !AvatarPhotos.Enabled) return null;
+            // Unity の「破棄ずみ」を本当の null に直す（?? でつなぐため）
+            var photo = AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true);
+            return photo != null ? photo : null;
         }
 
         static StaffMember FindScout(FrontOffice front, Position position)
@@ -1354,8 +1367,7 @@ namespace SoccerClub.UI
 
         void EnsureBackground()
         {
-            if (_background == null)
-                _background = Resources.Load<Texture2D>("MainScreen/bg_meeting_room");
+            _background = AvatarPhotos.MeetingRoomBackground();
         }
 
         void EnsureStyles(Font font)

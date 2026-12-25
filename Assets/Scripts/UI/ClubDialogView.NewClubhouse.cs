@@ -695,7 +695,7 @@ namespace SoccerClub.UI
 
         /// <summary>名前の枠（略号・名前・背番号と、2 行目の subtitle）、性別・誕生日・年齢、年俸、顔。</summary>
         /// appearances は選手の今シーズンの出場数。スタッフとフロントは -1（出さない）。posSub は略号の 2 行目（選手の CF など）。
-        void DrawNcDetailCommon(string id, string pos, Color posFill, Color posText, string name, string number, Gender gender, int age, Texture2D portrait, string salary, int appearances = -1, string posSub = null, string subtitle = null, Player photo = null, Club photoClub = null)
+        void DrawNcDetailCommon(string id, string pos, Color posFill, Color posText, string name, string number, Gender gender, int age, Texture2D portrait, string salary, int appearances = -1, string posSub = null, string subtitle = null, Player photo = null, Club photoClub = null, StaffMember staffPhoto = null)
         {
             // 版 1.78：顔は 539〜699。
             _ncShift = NcPlayerShift;
@@ -714,6 +714,10 @@ namespace SoccerClub.UI
             else if (photo != null)
             {
                 AvatarPhotos.DrawBust(portraitBox, photo, photoClub);
+            }
+            else if (staffPhoto != null)
+            {
+                AvatarPhotos.DrawBust(portraitBox, staffPhoto, photoClub);
             }
 
             NcOutline(new Rect(portraitBox.x - 20f, portraitBox.y - 20f, portraitBox.width + 40f, portraitBox.height + 40f), NcPanel, 20f, 40f);
@@ -942,9 +946,11 @@ namespace SoccerClub.UI
                 null,
                 staff.Gender,
                 staff.Age,
-                NcStaffStand(staff, club),
+                AvatarPhotos.Enabled ? null : NcStaffStand(staff, club),
                 MoneyText.Format(staff.AnnualSalary),
-                subtitle: NcStaffRoleName(staff.TeamRole));
+                subtitle: NcStaffRoleName(staff.TeamRole),
+                photoClub: club,
+                staffPhoto: AvatarPhotos.Enabled ? staff : null);
             _ncShift = 0f;
 
             // 版 1.78：ひとことは顔の右。顔の下に LV と役職ごとの 3 つ（監督はシステム・タイプ・起用方針）を 2 つずつ 2 行。

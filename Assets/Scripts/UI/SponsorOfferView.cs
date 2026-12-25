@@ -256,11 +256,17 @@ namespace SoccerClub.UI
         {
             string id = speaker != null ? speaker.Id : null;
             int emblem = club != null ? club.EmblemIndex : -1;
-            string key = (id ?? "") + ":" + emblem;
+            string key = (id ?? "") + ":" + emblem + (AvatarPhotos.Enabled ? ":3d" : "");
             if (_portraitKey == key) return;
             Clear();
             _portraitKey = key;
             if (string.IsNullOrEmpty(id) || club == null) return;
+            if (AvatarPhotos.Enabled)
+            {
+                _portrait = AvatarPhotos.Stand(speaker, club.EmblemIndex, AvatarLibrary.SheetHeight, AvatarLibrary.OutfitOf(speaker), true);
+                if (_portrait != null) return;
+            }
+
             if (!_libraryLoaded)
             {
                 _libraryLoaded = true;
@@ -280,8 +286,7 @@ namespace SoccerClub.UI
 
         void EnsureTextures()
         {
-            if (_background == null)
-                _background = Resources.Load<Texture2D>("MainScreen/bg_meeting_room");
+            _background = AvatarPhotos.MeetingRoomBackground();
             if (_button == null)
                 _button = Resources.Load<Texture2D>("MainScreen/button_01");
         }

@@ -68,6 +68,34 @@ namespace SoccerLife.Adv
             return Shoot(BustBottom, top - BustBottom, size, size);
         }
 
+        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen)
+        {
+            if (!DressStaff(look, mouthOpen, 0f)) return null;
+            int height = pixelHeight > 0 ? pixelHeight : AvatarLibrary.SheetHeight;
+            int width = Mathf.RoundToInt(height * AvatarLibrary.SheetWidth / (float)AvatarLibrary.SheetHeight);
+            float tall = Mathf.Max(StandHeight, Top() + TopMargin + FootMargin);
+            return Shoot(-FootMargin, tall, width, height);
+        }
+
+        public Texture2D StaffBust(StaffLook look, int size)
+        {
+            if (!DressStaff(look, false, BustYaw)) return null;
+            float top = Mathf.Clamp(Top() + TopMargin, BustTopMin, BustTopMax);
+            return Shoot(BustBottom, top - BustBottom, size, size);
+        }
+
+        /// <summary>スタッフの姿にする。選手の姿にしてから、髪の色と服を替え、装飾はメガネだけ残す。</summary>
+        bool DressStaff(StaffLook look, bool mouthOpen, float yaw)
+        {
+            if (!Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw)) return false;
+            _character.SetHairColor(look.Hair);
+            if (!_character.AccessoryId.StartsWith("glasses")) _character.SetAccessory("");
+            if (!look.Suit) return true;
+            if (!_character.SetSuit(true)) return false; // 2D の絵を使ってもらう
+            _character.SetSuitColors(look.SuitColor, AdvCharacter.ClubFirstColor(look.EmblemIndex), look.ShoeColor);
+            return true;
+        }
+
         bool Dress(string displayName, bool male, int emblemIndex, bool swapColors, bool mouthOpen, float yaw)
         {
             _lastUse = Time.unscaledTime;
@@ -77,6 +105,7 @@ namespace SoccerLife.Adv
             _character.SetHairStyle(style);
             _character.SetHairColor(AdvLook.HairColorFor(displayName));
             _character.SetAccessory(AdvAccessory.PickFor(displayName, male));
+            _character.SetSuit(false);
             _character.ApplyClubColor(emblemIndex, swapColors);
             _character.SetYaw(yaw);
             _character.PoseForPhoto(mouthOpen);

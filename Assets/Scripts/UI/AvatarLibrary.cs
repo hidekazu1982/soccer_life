@@ -452,15 +452,27 @@ namespace SoccerClub.UI
         }
 
         /// <summary>スーツの塗り。BodyFills と同じ並び: 肌、4th 靴、3rd ネクタイ（クラブの 1st）、2nd シャツ、1st スーツ。最後は髪。</summary>
+        /// <summary>スーツの色。ID から決まる（3D の写真でも同じ色を使う）。</summary>
+        public static Color32 SuitColor(string id)
+        {
+            return SuitColors[Hash((id ?? "") + "#suit") % SuitColors.Length];
+        }
+
+        /// <summary>スーツのときの靴の色。ID から決まる。</summary>
+        public static Color32 SuitShoeColor(string id)
+        {
+            return SuitColors[Hash((id ?? "") + "#shoes") % SuitColors.Length];
+        }
+
         static Color32[] SuitColorsFor(string id, UniformKit kit, Color32 hair)
         {
             return new[]
             {
                 SkinColor(id),
-                SuitColors[Hash(id + "#shoes") % SuitColors.Length],
+                SuitShoeColor(id),
                 kit.First,
                 ShirtColor,
-                SuitColors[Hash(id + "#suit") % SuitColors.Length],
+                SuitColor(id),
                 hair
             };
         }

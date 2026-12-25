@@ -2227,9 +2227,23 @@ namespace SoccerClub.UI
         Texture2D PortraitOfStaff(StaffMember staff, Club club)
         {
             if (staff == null || club == null) return null;
-            if (_portrait != null && _portraitId == staff.Id && _portraitEmblem == club.EmblemIndex && _portraitGroup == -2)
+            // -2 は 2D の絵、-4 は 3D の写真
+            int group = AvatarPhotos.Enabled ? -4 : -2;
+            if (_portrait != null && _portraitId == staff.Id && _portraitEmblem == club.EmblemIndex && _portraitGroup == group)
                 return _portrait;
             ReleasePortrait();
+            if (group == -4)
+            {
+                // 顔の写真は使い回しているので Destroy しない。まだ撮れていなければ次のコマを待つ
+                var shot = CirclePhoto(AvatarPhotos.Bust(staff, club));
+                if (shot == null) return null;
+                _portrait = shot;
+                _portraitId = staff.Id;
+                _portraitEmblem = club.EmblemIndex;
+                _portraitGroup = group;
+                return shot;
+            }
+
             if (!_avatars.Ready) _avatars.Load();
             if (!_avatars.Ready) return null;
             var stand = _avatars.CreateStand(staff.Id, AvatarLibrary.Kit(club.EmblemIndex), AvatarLibrary.NaturalHair(staff.Id), PortraitPixels, AvatarLibrary.OutfitOf(staff), gender: staff.Gender);
@@ -2241,6 +2255,34 @@ namespace SoccerClub.UI
             _portraitEmblem = club.EmblemIndex;
             _portraitGroup = -2;
             return circle;
+        }
+
+        /// <summary>正方形の顔の写真を、白い地の円に切り抜く。</summary>
+        static Texture2D CirclePhoto(Texture2D bust)
+        {
+            if (bust == null) return null;
+            var source = bust.GetPixels32();
+            int size = FrontBustSize;
+            float radius = size * 0.5f;
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x + 0.5f - radius;
+                    float dy = y + 0.5f - radius;
+                    if (dx * dx + dy * dy > radius * radius) continue;
+                    pixels[(size - 1 - y) * size + x] = OverWhite(SampleBust(source, bust.width, bust.height, (x + 0.5f) / size, (y + 0.5f) / size));
+                }
+            }
+
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            return tex;
         }
 
         static Texture2D CircleBust(Texture2D stand)

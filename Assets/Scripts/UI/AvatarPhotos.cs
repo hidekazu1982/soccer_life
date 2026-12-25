@@ -16,6 +16,24 @@ namespace SoccerClub.UI
 
         /// <summary>頭から肩までの正方形の絵。swapColors＝シャツとパンツの色を入れ替える。使い終わったら Destroy する。</summary>
         Texture2D Bust(string name, bool male, int emblemIndex, bool swapColors, int size);
+
+        /// <summary>スタッフの立ち絵。枠は選手と同じ。使い終わったら Destroy する。</summary>
+        Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen);
+
+        /// <summary>スタッフの頭から肩までの正方形の絵。使い終わったら Destroy する。</summary>
+        Texture2D StaffBust(StaffLook look, int size);
+    }
+
+    /// <summary>スタッフの見た目。髪型は名前から、服と髪の色は 2D の絵と同じ決め方。</summary>
+    public struct StaffLook
+    {
+        public string Name;
+        public bool Male;
+        public int EmblemIndex;     // スーツのときは、クラブの 1 色目がネクタイの色になる
+        public Color32 Hair;
+        public bool Suit;
+        public Color32 SuitColor;
+        public Color32 ShoeColor;
     }
 
     /// <summary>選手の顔と立ち絵を、3D のキャラの写真で出す。設定が 2D のときや、用意が無いときは使わない（今までの 2D の絵のまま）。</summary>
@@ -23,6 +41,11 @@ namespace SoccerClub.UI
     {
         /// <summary>メイン画面を 3D で見せるか（表示の設定）。初めは 3D。</summary>
         public const string MainView3DPrefKey = "main_view_3d";
+
+        const string MeetingRoom2D = "MainScreen/bg_meeting_room";
+        const string MeetingRoom3D = "MainScreen/bg_meeting_room_3d";
+        const int GreyHairAge = 55;     // この年齢から髪を灰色にする
+        static readonly Color32 GreyHair = new Color32(0x8E, 0x90, 0x96, 255);
 
         const int BustSize = 256;
         const int BustCacheMax = 80;    // 256×256 の絵 80 枚で約 20MB
@@ -34,6 +57,8 @@ namespace SoccerClub.UI
         static readonly List<string> BustOrder = new List<string>(); // 前ほど、使っていない時間が長い
         static int _bustFrame = -1;
         static int _bustCount;
+        static Texture2D _meetingRoom;
+        static string _meetingRoomPath;
 
         public static bool WantsMain3D()
         {
@@ -56,6 +81,52 @@ namespace SoccerClub.UI
             return stand;
         }
 
+        /// <summary>会議室の背景。3D の写真を使うときは 3D の部屋、使わないときは今までの絵。</summary>
+        public static Texture2D MeetingRoomBackground()
+        {
+            string path = Enabled ? MeetingRoom3D : MeetingRoom2D;
+            if (_meetingRoom != null && _meetingRoomPath == path) return _meetingRoom;
+            _meetingRoomPath = path;
+            _meetingRoom = Resources.Load<Texture2D>(path);
+            if (_meetingRoom == null) _meetingRoom = Resources.Load<Texture2D>(MeetingRoom2D);
+            return _meetingRoom;
+        }
+
+        static StaffLook LookOf(StaffMember staff, int emblemIndex, AvatarOutfit outfit)
+        {
+            return new StaffLook
+            {
+                Name = staff.Name ?? "",
+                Male = staff.Gender == Gender.Male,
+                EmblemIndex = emblemIndex,
+                Hair = staff.Age >= GreyHairAge ? GreyHair : AvatarLibrary.NaturalHair(staff.Id),
+                Suit = outfit == AvatarOutfit.Suit,
+                SuitColor = AvatarLibrary.SuitColor(staff.Id),
+                ShoeColor = AvatarLibrary.SuitShoeColor(staff.Id),
+            };
+        }
+
+        /// <summary>スタッフの立ち絵。撮れなければ null（呼んだ側で 2D の絵を使う）。</summary>
+        public static Texture2D Stand(StaffMember staff, int emblemIndex, int pixelHeight, AvatarOutfit outfit, bool talkFace)
+        {
+            if (Studio == null || staff == null) return null;
+            var look = LookOf(staff, emblemIndex, outfit);
+            var stand = Studio.StaffStand(look, pixelHeight, false);
+            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.StaffStand(look, pixelHeight, true));
+            return stand;
+        }
+
+        /// <summary>スタッフの顔の絵（正方形）。選手の Bust と同じく使い回すので、呼んだ側で Destroy しない。</summary>
+        public static Texture2D Bust(StaffMember staff, Club club)
+        {
+            if (Studio == null || staff == null || club == null) return null;
+            var outfit = AvatarLibrary.OutfitOf(staff);
+            string key = "staff:" + staff.Id + ":" + (staff.Name ?? "") + ":" + club.EmblemIndex + ":" + (int)outfit + (staff.Age >= GreyHairAge ? ":g" : "");
+            var texture = FindBust(key);
+            if (texture != null || !TakeBustTurn()) return texture;
+            return KeepBust(key, Studio.StaffBust(LookOf(staff, club.EmblemIndex, outfit), BustSize));
+        }
+
         /// <summary>
         /// 顔の絵（正方形）。同じ人は撮り直さず使い回すので、呼んだ側で Destroy しない。
         /// 1 コマに撮る数を決めてあるので、まだ撮れていない間は null（枠だけを描いて、次のコマを待つ）。
@@ -64,27 +135,40 @@ namespace SoccerClub.UI
         {
             if (Studio == null || player == null || club == null) return null;
             string key = (player.Name ?? "") + ":" + (int)player.Gender + ":" + club.EmblemIndex + (swapColors ? ":s" : "");
-            Texture2D texture;
-            if (Busts.TryGetValue(key, out texture) && texture != null)
-            {
-                if (BustOrder[BustOrder.Count - 1] != key)
-                {
-                    BustOrder.Remove(key);
-                    BustOrder.Add(key);
-                }
+            var texture = FindBust(key);
+            if (texture != null || !TakeBustTurn()) return texture;
+            return KeepBust(key, Studio.Bust(player.Name ?? "", player.Gender == Gender.Male, club.EmblemIndex, swapColors, BustSize));
+        }
 
-                return texture;
+        static Texture2D FindBust(string key)
+        {
+            Texture2D texture;
+            if (!Busts.TryGetValue(key, out texture) || texture == null) return null;
+            if (BustOrder[BustOrder.Count - 1] != key)
+            {
+                BustOrder.Remove(key);
+                BustOrder.Add(key);
             }
 
+            return texture;
+        }
+
+        /// <summary>このコマで、もう 1 枚撮ってよいか。よければ 1 枚分を数える。</summary>
+        static bool TakeBustTurn()
+        {
             if (_bustFrame != UnityEngine.Time.frameCount)
             {
                 _bustFrame = UnityEngine.Time.frameCount;
                 _bustCount = 0;
             }
 
-            if (_bustCount >= BustsPerFrame) return null;
+            if (_bustCount >= BustsPerFrame) return false;
             _bustCount++;
-            texture = Studio.Bust(player.Name ?? "", player.Gender == Gender.Male, club.EmblemIndex, swapColors, BustSize);
+            return true;
+        }
+
+        static Texture2D KeepBust(string key, Texture2D texture)
+        {
             if (texture == null) return null;
             BustOrder.Remove(key);
             BustOrder.Add(key);
@@ -103,7 +187,16 @@ namespace SoccerClub.UI
         /// <summary>顔の絵を枠いっぱいに描く。まだ撮れていなければ何も描かない。</summary>
         public static void DrawBust(Rect area, Player player, Club club, float alpha = 1f, bool swapColors = false)
         {
-            var texture = Bust(player, club, swapColors);
+            DrawBust(area, Bust(player, club, swapColors), alpha);
+        }
+
+        public static void DrawBust(Rect area, StaffMember staff, Club club, float alpha = 1f)
+        {
+            DrawBust(area, Bust(staff, club), alpha);
+        }
+
+        static void DrawBust(Rect area, Texture2D texture, float alpha)
+        {
             if (texture == null) return;
             // 横長・縦長の枠では、幅と高さの小さいほうに合わせて下にそろえる
             float size = Mathf.Min(area.width, area.height);
