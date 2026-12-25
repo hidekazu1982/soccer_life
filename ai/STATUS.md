@@ -14,6 +14,32 @@
 
 ---
 
+## 2026-12-26 T-073 3D の劇「友達になる」の台本を 5 本足す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-073/unity_friend_02.png`、`ai/assets/T-073/unity_friend_03.png`、`ai/assets/T-073/unity_friend_04.png`、`ai/assets/T-073/unity_friend_05.png`、`ai/assets/T-073/unity_friend_06.png`
+- したこと：
+  - **手順 1（CSV 比較・置き換え・再読み込み）**：
+    - `Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`（659 行・44 本・LF・BOM なし）と `ai/assets/T-073/TheaterScripts.csv`（736 行・49 本・LF・BOM なし）を比較し、先頭 659 行（44 本）が 1 文字も違わず完全一致（`prefixDiffCount=0`）することを確認したうえで置き換え（SHA-256 `B30EFA3B2F355FB9BCDBB7A0FE0C31C906A228E1AFBD685F5B29167018955936` 一致、`.meta`・コードは未変更）。
+    - Unity で `AssetDatabase.ImportAsset(..., ForceUpdate)` を実行し、`TheaterDirector.LoadScripts()` の合計が **49 本**（`relation_friend_01`〜`06` の 6 本が `Kind=relation`, `Trigger=友達になる`, `Stage=知り合い` として読み込み済み）であることを確認。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 1 行を追記。
+  - **手順 3（後処理）**：PlayMode 終了後、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+  - **完了条件 1〜2 の確認結果（Unity 6000.3.26f1 PlayMode 実機検証・目視照合）**：
+    1. 5 本それぞれの通し再生・重なり・座り・撮影（1 回の実行で 1 本・1 枚ずつ、`TheaterStage.TryStart` 経由で実クラブ「アヒル・ヴィレッジ」の選手ペアで再生）：OK
+       - `relation_friend_02`（食堂・15 ステップ・`unity_friend_02.png`）：A=`くり`(Female, `w08`) / B=`えびふらい`(Male, `m06`)。全 15 ステップ完走（`sawResult=True`, `4.83s`）、最小役者間距離 `1.440m`（重なりなし）。食堂の机の左右のいすに 2 人が座り、顔が髪で隠れないことを目視確認。
+       - `relation_friend_03`（帰り道・夕方・15 ステップ・`unity_friend_03.png`）：A=`こーひー`(Male, `m06`) / B=`けい`(Female, `w07`)。全 15 ステップ完走（`sawResult=True`, `7.77s`）、最小役者間距離 `0.851m`（重なりなし）。夕方の帰り道で 2 人が並んで会話することを目視確認。
+       - `relation_friend_04`（ロッカールーム・15 ステップ・`unity_friend_04.png`）：A=`みつき`(Female, `w09`) / B=`みのり`(Female, `w05`)。全 15 ステップ完走（`sawResult=True`, `8.62s`）、最小役者間距離 `0.750m`（重なりなし）。ロッカールームで 2 人が重ならず並んで話すことを目視確認。
+       - `relation_friend_05`（公園・私服・16 ステップ・`unity_friend_05.png`）：A=`むぎちゃ`(Female, `w01`) / B=`さく`(Male, `u04`)。全 16 ステップ完走（`sawResult=True`, `7.67s`）、最小役者間距離 `0.780m`（重なりなし）。公園のベンチに私服の 2 人が並んで座り、顔が髪で隠れないことを目視確認。
+       - `relation_friend_06`（ベンチ・16 ステップ・`unity_friend_06.png`）：A=`さくや`(Male, `m05`) / B=`はるな`(Female, `w01`)。全 16 ステップ完走（`sawResult=True`, `9.66s`）、最小役者間距離 `0.780m`（重なりなし）。練習場のベンチに 2 人が並んで座り、顔が髪で隠れないことを目視確認。
+    2. `TheaterStage.Pick` 検証：OK
+       - `recent` に `relation_friend_01` を入れて乱数 `0..4` で呼ぶと、`relation_friend_02`, `relation_friend_03`, `relation_friend_04`, `relation_friend_05`, `relation_friend_06` のすべてが選ばれ、`01` は選ばれないことを確認。
+       - `recent` に `relation_friend_01`〜`06` の 6 本すべてを入れると `null`（今までの会話へフォールバック）が返ることを確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件、`[Theater]` の警告 0 件、プロジェクト由来の新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 選手が友達になる 3D の劇を 5 本追加`
+- コミット：（直後に仮コミット `10b2b01` へスクリーンショット 5 枚・`ai/STATUS.md`・`ai/TASKS.md` を統合して T-073 の 1 コミットにする）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-072 会話の画面の立ち絵：ウサ耳や帽子でキャラが小さくなるのをやめ、2 人の会話で体が窓に隠れないようにする（作業役）
 - 変えたファイル：`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/MatchScreenView.Locker.cs`、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`Assets/Scripts/UI/MeetingRoomView.cs`、`Assets/Scripts/UI/MiniEventSpotlight.cs`、`Assets/Scripts/UI/SkillTrainingView.cs`、`Assets/Scripts/UI/SponsorOfferView.cs`、`Assets/Scripts/UI/SupportEventView.cs`、`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-072/unity_talk_left.png`、`ai/assets/T-072/unity_talk_both.png`、`ai/assets/T-072/unity_meeting.png`、`ai/assets/T-072/unity_interview.png`
 - したこと：
