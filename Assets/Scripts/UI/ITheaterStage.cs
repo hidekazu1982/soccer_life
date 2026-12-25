@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using SoccerClub.Core;
 using SoccerClub.Data;
 
@@ -30,6 +31,15 @@ namespace SoccerClub.UI
         public string Note;
     }
 
+    /// <summary>優勝の場面。並ぶ人は、キャプテン（まん中でカップを持つ人）・GK・そのほかの順。</summary>
+    public sealed class AwardRequest
+    {
+        public string Title;
+        public string Sub;
+        public List<Player> Players = new List<Player>();
+        public int EmblemIndex;
+    }
+
     /// <summary>
     /// 本編で見せる 3D の劇。3D 側（SoccerLife.Theater.TheaterStage）が起動時に Main3DHook.Theater へ登録する。通常のビルドでも動く。
     /// </summary>
@@ -37,6 +47,9 @@ namespace SoccerClub.UI
     {
         /// <summary>合う台本があれば始めて true。無ければ何もせず false（呼んだ側は今までの会話を出す）。</summary>
         bool TryStart(TheaterRequest request);
+
+        /// <summary>優勝の場面を始める。始められなければ false。</summary>
+        bool TryStartAward(AwardRequest request);
 
         bool IsPlaying { get; }
 

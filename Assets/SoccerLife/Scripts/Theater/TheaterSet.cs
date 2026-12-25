@@ -106,6 +106,7 @@ namespace SoccerLife.Theater
         Material _lanternGlowMat;
         GameObject _lanternGlowGo;
         readonly List<Material> _propMats = new List<Material>();
+        readonly Dictionary<string, Material> _spawnedMats = new Dictionary<string, Material>(); // SpawnProp で足した物。同じ物は材質を使い回す
         // 名前が _glow で終わる物（街灯の明かりなど）。光の影響を受けず、夜も明るいまま描く
         readonly List<Material> _glowMats = new List<Material>();
         TheaterTimeOfDay _timeOfDay = TheaterTimeOfDay.Day;
@@ -473,6 +474,52 @@ namespace SoccerLife.Theater
             }
         }
 
+        /// <summary>舞台を作ったあとに物を 1 つ足す（優勝のカップ・メダル・テープなど）。parent は舞台の中の物。丸影は付けない。</summary>
+        public Transform SpawnProp(string assetName, Transform parent)
+        {
+            if (_disposed || parent == null) return null;
+            var prefab = Resources.Load<GameObject>(ResourcePrefix + assetName);
+            if (prefab == null)
+            {
+                Debug.LogWarning("[Theater] 物のモデルが見つかりません: " + ResourcePrefix + assetName);
+                return null;
+            }
+
+            var holder = new GameObject("Prop_" + assetName);
+            holder.transform.SetParent(parent, false);
+            var go = UnityEngine.Object.Instantiate(prefab, holder.transform, false);
+            go.name = assetName;
+            Material mat;
+            if (!_spawnedMats.TryGetValue(assetName, out mat))
+            {
+                bool glow = assetName.EndsWith("_glow", StringComparison.Ordinal);
+                var glowShader = glow ? Shader.Find("SoccerLife/TheaterBackdrop") : null;
+                mat = new Material(glowShader != null ? glowShader : Shader.Find("SoccerLife/Diorama") ?? Shader.Find("Standard")) { name = "theater_prop_" + assetName };
+                mat.mainTexture = Resources.Load<Texture2D>(ResourcePrefix + assetName);
+                mat.SetColor("_Color", Color.white);
+                if (glowShader != null) _glowMats.Add(mat);
+                else
+                {
+                    mat.SetFloat("_Wrap", 0.55f);
+                    mat.SetFloat("_ShadowStrength", 0f);
+                    _propMats.Add(mat);
+                }
+
+                _ownedMaterials.Add(mat);
+                _spawnedMats[assetName] = mat;
+            }
+
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+
+            SetLayerRecursive(holder.transform, TheaterLayer);
+            return holder.transform;
+        }
+
         void CreateLanternGlow(Vector3 lanternPos, float lanternScale)
         {
             var shShader = Shader.Find("SoccerLife/TheaterBlobShadow");
@@ -773,6 +820,7 @@ namespace SoccerLife.Theater
                 DestroySafe(_ownedMaterials[i]);
             _ownedMaterials.Clear();
             _propMats.Clear();
+            _spawnedMats.Clear();
             _actorShadows.Clear();
             if (_sharedQuadMesh != null)
             {

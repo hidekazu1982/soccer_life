@@ -26,6 +26,7 @@ namespace SoccerLife.Theater
 
         List<TheaterScriptDef> _scripts;
         TheaterDirector _director;
+        AwardScene _award;
         TheaterWindowView _window;
         readonly List<TheaterDirector.ActiveMarkInfo> _marks = new List<TheaterDirector.ActiveMarkInfo>();
         bool _auto;
@@ -55,14 +56,14 @@ namespace SoccerLife.Theater
             if (ReferenceEquals(Main3DHook.Theater, this)) Main3DHook.Theater = null;
         }
 
-        public bool IsPlaying { get { return _director != null; } }
+        public bool IsPlaying { get { return _director != null || _award != null; } }
         public bool Auto { set { _auto = value; } }
         public bool Fast { get { return _fast; } }
         public TheaterDirector ActiveDirector { get { return _director; } }
 
         public bool TryStart(TheaterRequest request)
         {
-            if (request == null || request.A == null || request.B == null || _director != null) return false;
+            if (request == null || request.A == null || request.B == null || IsPlaying) return false;
             // デバッグの劇・キャラ確認とは同じレイヤーを使うので、同時に開かない
             if (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen()) return false;
             if (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen()) return false;
@@ -91,6 +92,26 @@ namespace SoccerLife.Theater
             _autoTime = 0f;
             _autoStep = -1;
             if (request.Kind != TheaterKind.Season) SaveRecent(recent, script.ScriptId);
+            return true;
+        }
+
+        public bool TryStartAward(AwardRequest request)
+        {
+            if (request == null || request.Players == null || request.Players.Count == 0 || IsPlaying) return false;
+            if (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen()) return false;
+            if (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen()) return false;
+            try
+            {
+                _award = new AwardScene(request);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogException(e);
+                Close(false);
+                return false;
+            }
+
+            _pressed = false;
             return true;
         }
 
@@ -195,11 +216,35 @@ namespace SoccerLife.Theater
 
         void LateUpdate()
         {
+            if (_award != null)
+            {
+                TickAward();
+                return;
+            }
+
             if (_director == null) return;
             float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameSeconds) * (_fast ? FastSpeed : 1f);
             _director.Tick(dt);
             if (_auto) TickAuto(dt);
             if (_director.IsFinished) Close(true);
+        }
+
+        void TickAward()
+        {
+            float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameSeconds) * (_fast ? FastSpeed : 1f);
+            try
+            {
+                _award.Tick(dt, _auto);
+            }
+            catch (System.Exception e)
+            {
+                // 途中で作れなくても本編は止めない
+                Debug.LogException(e);
+                Close(true);
+                return;
+            }
+
+            if (_award.IsFinished) Close(true);
         }
 
         void TickAuto(float dt)
@@ -221,6 +266,8 @@ namespace SoccerLife.Theater
 
         void Close(bool unload)
         {
+            if (_award != null) _award.Dispose();
+            _award = null;
             if (_director != null) _director.Dispose();
             _director = null;
             if (_window != null) _window.Dispose();
@@ -231,7 +278,7 @@ namespace SoccerLife.Theater
 
         public void Draw()
         {
-            if (_director == null || _window == null) return;
+            if (_award == null && (_director == null || _window == null)) return;
             var matrix = GUI.matrix;
             var color = GUI.color;
             GUI.matrix = Matrix4x4.identity;
@@ -243,7 +290,8 @@ namespace SoccerLife.Theater
                 new Vector3((Screen.width - 1920f * scale) * 0.5f, (Screen.height - 1080f * scale) * 0.5f, 0f),
                 Quaternion.identity, new Vector3(scale, scale, 1f));
 
-            _window.DrawStageAndOverlay(_director, _marks, Time.unscaledTime);
+            if (_award != null) _award.Draw();
+            else _window.DrawStageAndOverlay(_director, _marks, Time.unscaledTime);
             DrawSpeedButton();
             TakeTap();
 
@@ -288,7 +336,8 @@ namespace SoccerLife.Theater
                 else
                 {
                     _autoTime = 0f;
-                    _director.OnTap(); // 終わったら LateUpdate で閉じる
+                    if (_award != null) _award.OnTap();
+                    else _director.OnTap(); // 終わったら LateUpdate で閉じる
                 }
             }
 

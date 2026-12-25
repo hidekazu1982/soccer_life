@@ -1884,6 +1884,8 @@ namespace SoccerClub.Core
             var adv3d = new Color(0.56f, 0.34f, 0.68f, 1f);
             _debugMenu.Add("劇（3D）", "劇のキャラを表示（開始／終了）", adv3d, DebugToggleAdvPreview);
             _debugMenu.Add("劇（3D）", "劇を再生", adv3d, DebugOpenTheater);
+            _debugMenu.Add("劇（3D）", "優勝の場面（リーグ）", adv3d, () => DebugPlayAward(ClubTitle.League));
+            _debugMenu.Add("劇（3D）", "優勝の場面（カップ）", adv3d, () => DebugPlayAward(ClubTitle.Cup));
 
             // 試合（3D）：ピッチ・観客席の見た目と重さの確認。
             var match3d = new Color(0.24f, 0.55f, 0.32f, 1f);
@@ -2488,6 +2490,7 @@ namespace SoccerClub.Core
 
             if (_phase == DayPhase.Settlement)
             {
+                if (StartAward(Session != null ? Session.TitleWonIn(_liveFixture) : ClubTitle.None)) return; // 終わったら FinishTheater が次の日へ進める
                 FinishAdvancedDay();
                 return;
             }

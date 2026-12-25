@@ -14,6 +14,119 @@
 
 ---
 
+## 2026-12-25 T-067 リーグ優勝とカップ優勝の場面を、3D で見せる（作業役）
+- 変えたファイル：`Assets/Scripts/Competition/CupService.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/Core/GameSession.Title.cs`（と `.meta`）、`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Theater/AwardScene.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-067/unity_hold.png`、`ai/assets/T-067/unity_lift.png`、`ai/assets/T-067/unity_banner_cup.png`
+- したこと：
+  - **手順 1（パッチ適用・改行コード統一・コンパイル修正）**：
+    - `ai/assets/T-067/T-067.patch` を 9 ファイル（既存 7・新規 2）へ適用し、BOM なし・改行コードを既存ファイルに統一（`CupService.cs`・`GameRunner.cs`・`TheaterSet.cs`・`AdvCharacter.cs` は CRLF、ほか 5 ファイルは LF）。Unity で新規 2 ファイルの `.meta` を生成。
+    - 実 Unity コンパイル時に `AwardScene.cs(101,42): error CS0103: The name 'Gender' does not exist in the current context` が発生したため、`AwardScene.cs` の先頭に `using SoccerClub.Core;` を 1 行追加して解決（`enum Gender` は `SoccerClub.Core` 定義）。再コンパイル成功・エラー 0 件を確認。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 1 行を追記。
+  - **手順 3（後処理）**：PlayMode 終了後、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False`、`PlayerPrefs`（`main_view_3d=1`, `match_view_3d=1`, `theater_speed=(unset)`）を確認。
+  - **完了条件 1〜7 の確認結果（Unity 6000.3.26f1 実機検証・目視照合）**：
+    1. キャプテン一致・11 人の立ち位置と重なり：OK
+       - `GameRunner.AwardPlayers` のキャプテン選出（先発で `Overall` 最大）がロッカールームの `MatchScreenView.PickCaptain` と同一ロジックであることを確認（実クラブ例：FCカピバラ＝このは OVR 236.1、アヒル・ヴィレッジ＝みのり）。
+       - `unity_hold.png`・`unity_lift.png`・`unity_banner_cup.png` を 1 枚ずつ撮影して目視確認。11 人が台の上に立ち足が台に埋まったり浮いたりせず、前の列の頭で後ろの列の顔が隠れないことを確認。
+    2. カップ・手の寄り確認・小物と跳ね追従：OK
+       - **胸に持つ形（引き＋まん中の人の寄り）**：両手がカップの持ち手にぴったり添えられ破綻なし（`trophyX=[1999.860, 2000.140]`, `trophyY=[0.470, 0.833]`, `trophyZ=[0.160, 0.354]`、`forearm.L=(1999.870, 0.752, 0.106)`, `forearm.R=(2000.130, 0.752, 0.106)`）。
+       - **掲げる軌跡と頭上停止（引き＋まん中の人の寄り）**：掲げ途中は `local(0, 0.05, 0.24) → (0, 0.17, 0.29) → (0, 0.44, 0.36) → (0, 0.74, 0.24) → (0, 0.95, 0.05) → (0, 0.99, 0.02)` と前へ膨らんで顔・頭を突き抜けずに頭上で停止（`head Y=0.840`, `trophyY=[1.405, 1.855]`, `forearm.L/R Y=0.807`）。T-068 の腕の上げ方変更後の寄り絵でも肩・袖の破綻はなく、2 頭身表現として見本（`優勝の見本.png` の下）と同様に両手は顔の横でバンザイ・カップは頭上に乗る形になっていることを確認（コード未変更）。
+       - メダル・丸い板・賞状が体に埋まらず、跳ねたときに `hips`/`spine` に追従して一緒に動くことを確認（`plateMaxDy=0.089m`, `certMaxDy=0.089m`）。
+    3. テープ・帯の文字：OK
+       - 金と銀のテープ 84 本が降り続け、顔の前（`z > 0` かつ `|x| < 1.85`）を通る本数が `0` 本であることを数値および `unity_lift.png`・`unity_banner_cup.png` で目視確認。
+       - PlayMode 実画面（1920×1080）で `unity_banner_cup.png` を撮影し、「カップ優勝！」とクラブ名および「▼」・右上「倍速 ×1」がきれいに出ることを確認。文字幅実測：`カップ優勝！` `488 px`、全クラブ最長名 `レッサーパンダ・ローヴァーズ`（14 文字）`539 px`、18 文字テスト名 `スーパーウルトラミラクルワンダフルFC` `702 px`（いずれも帯幅 1920 px 内に余裕で収まりはみ出さない）。
+    4. タップ・AUTO・倍速・離す保護：OK
+       - 手動タップ：構築前タップ無視（`True`）、1 回目タップで即掲げ（`True`）、掲げて 0.5s のタップで終わらない（`True`）、掲げて 1.1s のタップで終了（`True`）。
+       - AUTO：2.3s で未掲げ（`True`）、2.5s で掲げ（`True`）、掲げて 6.4s で未終了（`True`）、6.6s で終了（`True`）。
+       - 倍速：`TheaterStage.TickAward` で `dt * (_fast ? 2f : 1f)` が掛かり、PlayMode 実画面（`unity_banner_cup.png`）右上に「倍速 ×1」ボタンが表示されることを確認。
+       - 始めたタップの「離す」保護：`TheaterStage.TryStartAward` で `_pressed = false` にリセットし、`MouseDown` 後の `MouseUp` のみ `OnTap()` を呼ぶことを確認。
+    5. 本編の判定・日付進行・月末収支・スポンサー：OK
+       - 実 `GameSession` で `TitleWonIn` を全ケース検証：リーグ途中=`None`、リーグ最終戦 1 位=`League`、リーグ最終戦 2 位=`None`、カップ準決勝（Round 4 Leg 2 勝ち）=`None`、カップ決勝 第 1 戦（Round 5 Leg 1 勝ち）=`None`、カップ決勝 第 2 戦勝ち=`Cup`（`Cup.Champion == PlayerClub`）、カップ決勝 第 2 戦負け=`None`。
+       - `GameRunner` の `Settlement` 終了時に `StartAward` が `true` の場合は `FinishAdvancedDay()` を保留し、優勝場面終了時の `FinishTheater()` で 1 回だけ `FinishAdvancedDay()` を呼ぶため日付は 1 日だけ進み（実 `AdvanceDay` で +1 日確認）、同関数内の `TryCreateSponsorOffer`・`HasMonthReport`（実月末跨ぎで `True` 確認）・`OpenSponsorNotice` も従来どおり動作することを確認。
+    6. 2D 設定：OK
+       - `PlayerPrefs` `main_view_3d = 0` のとき `AvatarPhotos.WantsMain3D() == false` となり、`PlayAward` が `false` を返して優勝場面を出さずに従来どおり `FinishAdvancedDay()` へ進むことを確認（確認後 `main_view_3d = 1` に復元）。
+    7. 構築 1 コマ時間・fps・5 回くり返しメモリとテクスチャ数：OK（増え続けない）
+       - 始まりで 1 コマが止まる時間（最大コマ）：初回（リソース初回読み込み含む）コンストラクタ `90.0 ms`、12 コマ構築の最大 **`287.8 ms`**（step 0＝1 人目生成。全 12 コマ：`287.8, 127.8, 9.4, 40.2, 44.4, 54.1, 34.7, 3.1, 44.9, 2.5, 37.8, 19.7 ms`）。2 回目以降（キャッシュ後）の最大 **`2.7 ms`**（step 11＝テープ構築）。
+       - 場面の fps（掲げてテープ 84 本＋全員跳ね＋1920×1080 描画中の最も重い状態、ウォームアップ 4 コマ＋計測 36 コマ）：平均 **`0.56 ms/f`（`1787.1 fps`）**・最大 `0.87 ms/f`（エディタ計測のため実機の重さは端末で確認）。
+       - 5 回くり返し前後（`UnloadUnusedAssets`＋`GC.Collect` 後）：
+         - 開始前：**`712.09 MB`** / Texture2D **`1,592`** / Material `142` / Mesh `151`
+         - 5 回後：**`713.19 MB`** / Texture2D **`1,592`** / Material `142` / Mesh `151`
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件、`[Adv]`・`[Theater]` の警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- リーグ優勝とカップ優勝の表彰式を 3D で見せる場面を追加`
+- コミット：（直後に `f871ca7` へスクリーンショット 3 枚・`ai/STATUS.md`・`ai/TASKS.md` を統合して 1 コミットにする）
+- 気になったこと：
+  - 指示役へ：`ai/assets/T-067/T-067.patch` の `AwardScene.cs` に `using SoccerClub.Core;` が抜けており、`Gender.Male` で CS0103 コンパイルエラーが出たため、先頭に 1 行追加して直しています。
+  - カップを掲げた状態のまん中の人の寄り確認では、2 頭身キャラの頭が大きいため手（顔の横、`forearm.L/R Y=0.807`）と頭上のカップ（`trophyY=[1.405, 1.855]`）は頭 1 個分ほど離れていますが、見本（`優勝の見本.png` の下）と同じ配置であり、T-068 の腕の上げ方変更後も肩・袖の破綻はなく自然なバンザイ姿勢になっているためコードは変えていません。
+
+---
+
+## 2026-12-25 T-068 ユニフォームを、胴と袖がつながった 1 枚の布に作り直す。腕の上げ方も直す（作業役・残り確認完了）
+- 変えたファイル：`ai/assets/T-068/unity_save.png`、`ai/STATUS.md`、`ai/TASKS.md`（コード・素材・`CHANGES_NEXT.md`・既存スクリーンショット 4 枚は途中コミット `f0fca0b` と同一。`unity_save.png` を加えて T-068 の 1 コミット `8c7cb41` に統合）
+- したこと：
+  - 指示役の注意（2026-12-25 21:15）の順に従い、残りの 4 項目をすべて完了。済んだ条件 1〜5 はやり直しなし。
+  - **1. 手順 3（シーン開き直し・Console 確認）**：OK
+    - 開始時および全確認終了後に `Assets/Scenes/SampleScene.unity` を保存せず開き直し、`isDirty=False`, `isPlaying=False`、`PlayerPrefs`（`main_view_3d=1`, `match_view_3d=1`, `theater_speed=(unset)`）を確認。
+    - Console のエラー 0 件、`[Adv]`・`[Theater]`・`[Match3D]` の警告 0 件（Unity 標準の Account API 警告 1 件のみ）。
+  - **2. 条件 7（`AdvPortraitStudio` の顔・立ち絵）**：OK
+    - PlayMode で実 `AvatarPhotos.Studio`（`SoccerLife.Adv.AdvPortraitStudio`）から顔（`Bust("あおい", false, 11, false, 512)`・512×512）と立ち絵（`Stand("たくみ", true, 1, 1024, false)`・831×1024）を 1 枚ずつ撮影し目視確認。えりと肩に白っぽい跡や段差がなく、あご下・袖のつながりともきれいに出ることを確認。
+  - **3. 条件 6（横っ飛びのセーブ `unity_save.png`・両クラブ色・足首と手首）**：OK
+    - PlayMode で `MatchPitchStage(11, 0, false)` の `"save"` 場面（14 人・`t=3.367s`）を撮影し、`unity_match.png` は作り直さず `ai/assets/T-068/unity_save.png` として配置。ホーム（赤）・アウェイ（水色）・GK（黄）の 3 クラブ色が正しく分かれ、横っ飛びでボールを止める GK の姿勢が崩れないことを目視確認。
+    - あわせて `gk_dive_l` クリップ（`t=0.60s`）の寄り画像でも、横っ飛び中の脇・袖・肩のつながりおよび手首・足首の向きが自然で破綻がないことを確認。
+  - **4. 条件 8（試合 3D の fps：入れる前と後）**：OK
+    - 入れる前（途中コミット時の実測：`goal` 場面 14 人・1920×1080・120 コマ × 3 回）：run 1 `1.494 ms/f`（`669.4 fps`）／run 2 `1.454 ms/f`（`687.8 fps`）／run 3 `1.730 ms/f`（`578.0 fps`）、平均 **`1.559 ms/f`（`641.3 fps`）**・中央値 **`669.4 fps`**。
+    - 入れた後（PlayMode `MatchPitchStage(11, 0, false)` `"goal"` 場面 14 人・1920×1080・ウォームアップ 4 コマ＋計測 36 コマ＝計 40 コマ × 3 回）：
+      - run 1：`2.442 ms/f`（`409.5 fps`、`total=87.92 ms`）
+      - run 2：`1.266 ms/f`（`789.9 fps`、`total=45.58 ms`）
+      - run 3：`0.839 ms/f`（`1192.1 fps`、`total=30.20 ms`）
+      - 3 回平均（計 108 コマ）：**`1.516 ms/f`（`659.7 fps`）**・中央値 **`789.9 fps`**（変更前とほぼ同等。エディタ計測のため実機の重さは端末で確認）。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件、`[Adv]`・`[Theater]`・`[Match3D]` の警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：コミット `8c7cb41` にて指定の 2 行を追記済み
+  - `- ユニフォームの形を、腕を上げても肩と袖が離れて見えないように変更`
+  - `- 手を振る動きを、手のひらを前に向けてひじから先を振る形に変更`
+- コミット：`8c7cb41`（`T-068 ユニフォームを、胴と袖がつながった 1 枚の布に作り直す。腕の上げ方も直す`、`f0fca0b` に `ai/assets/T-068/unity_save.png` を加えて 1 コミットに統合）
+- 気になったこと：なし
+
+---
+
+## 2026-12-25 T-068 ユニフォームを、胴と袖がつながった 1 枚の布に作り直す。腕の上げ方も直す（作業役・Unity MCP 未接続のため中断）
+- 変えたファイル：`ai/STATUS.md`、`ai/TASKS.md`（コード・素材・`CHANGES_NEXT.md`・スクリーンショットは途中コミット `f0fca0b` から変更なし）
+- したこと：
+  - T-068 の残り 4 項目（手順 3・条件 7・条件 6・条件 8）に着手しようとしたが、今回の Antigravity セッションに `unity-mcp` のツールが 1 つも登録されておらず（`Unity_ReadConsole`・`Unity_RunCommand` 等が 0 件、`mcp/unity-mcp` フォルダも空、`EnableMCPTools: true` のサブエージェントでも 0 件）、Unity エディタ上の確認・撮影・シーン開き直しを実行できなかった。
+  - `ai/RULES.md` に従い Unity の終了操作は行わず、状態を `未着手（続きから）` に戻して停止した。
+  - **済んだ条件**：途中コミット `f0fca0b` および前回の記録と同一（変更なし）。
+  - **残りの条件（次の回で Unity MCP 接続後に確認すること）**：指示役の注意（2026-12-25 21:15）の順番どおり以下 4 点を実施。
+    1. 手順 3：開いているシーンを開き直して変更の印を消し（保存しない）、Console を確認。
+    2. 条件 7：`AdvPortraitStudio` の写真（顔と立ち絵を 1 枚ずつ）を確認。
+    3. 条件 6：横っ飛びのセーブを 1 枚撮影し、`unity_match.png` は作り直さず `ai/assets/T-068/unity_save.png` として配置。両クラブ色・足首・手首の動きを最終確認。
+    4. 条件 8：試合 3D の変更後 fps を 1 回 40 コマまで × 3 回に分けて計測（数字は `string.Format` で文字列化してログ出力。2 回続けて返事が来なければ計測はやめ、「測れなかった」と書いて確認待ちにする）。
+- Unity Console のエラー：確かめられなかった（今回のセッションで `unity-mcp` ツールが 0 件のため `Unity_ReadConsole` 等を呼び出せなかった）
+- CHANGES_NEXT.md：途中コミット `f0fca0b` にて指定の 2 行を追記済み（今回追加変更なし）
+- コミット：`f0fca0b`（途中コミットのまま維持。今回コード・素材の変更なし）
+- 気になったこと：
+  - **セッション起動時の Unity MCP ツール未登録**：`Logs/traces.jsonl` を確認したところ、`2026-12-25 21:13:21`（`12:13:21Z`）に `Client connected: NamedPipe-4`、`21:13:44` に `MCP client info: antigravity-client vv1.0.0`、`21:13:48` に `Sent handshake (unity-mcp protocol v2.0, tools=8)` および `Connection auto-approved: previously accepted by user` が記録されていますが、その後の MCP 通信はなく、Antigravity 側のツール一覧には `unity-mcp` のツールが 0 件の状態でセッションが開始されていました。`Client connected` からハンドシェイク完了まで約 27 秒（`START` の `21:12:46` から約 62 秒）かかっており、クライアント側の MCP 起動時タイムアウトでツール一覧取得前に打ち切られた可能性があります。
+
+---
+
+## 2026-12-25 T-068 ユニフォームを、胴と袖がつながった 1 枚の布に作り直す。腕の上げ方も直す（作業役・続きの確認中断）
+- 変えたファイル：`ai/STATUS.md`、`ai/TASKS.md`（コード・素材・`CHANGES_NEXT.md`・スクリーンショットは途中コミット `f0fca0b` から変更なし）
+- したこと：
+  - T-068 の残りの条件（条件 8 の変更後 fps・条件 6 のセーブ差し替え・条件 7 の `AdvPortraitStudio` 確認・手順 3 の後処理）の確認に着手。
+  - 開始直後の `Unity_GetConsoleLogs` が 3 分タイムアウトしたため、`ai/RULES.md` に従い 5 分待機後に `Builds/agy-status.txt` を確認（`UNITY RESTARTED` なし）。その後 `Unity_ReadConsole` で疎通回復し、エラー 0 件（環境由来の Account API 警告 1 件のみ）を確認。
+  - 条件 8（変更後の試合 3D fps 計測：14 人 `adv_body_soccer` `verts=16,010, tris=24,255`・1920×1080 RenderTexture・120 フレーム × 3 回）の 1 回目実行は成功したが、`result.Log` の書式指定子 `{2:F3}` が展開されず数値が出力されなかったため、`string.Format` へ直して 2 回目を実行したところ 3 分タイムアウトが発生。直後の `Unity_ReadConsole` も 3 分タイムアウトし、`Builds/agy-status.txt` にも `UNITY RESTARTED` は記録されなかった。
+  - 開始から約 20 分が経過し 22 分リミットが近いため、`ai/RULES.md` に従い Unity の終了操作は行わず、状態を `未着手（続きから）` に戻して停止。
+  - **済んだ条件**：途中コミット `f0fca0b` の記録と同一（条件 1〜5 完了、条件 6・7・8 は一部完了。今回追加で、変更後の試合 3D が新ユニフォームのメッシュ `adv_body_soccer` `verts=16,010, tris=24,255` 14 人構成で 120×3 フレーム完走しエラーが出ないことまで確認）。
+  - **残りの条件（次の回で確認すること）**：
+    - 条件 8 の残り：**入れた後**の試合 3D の fps 数値取得（次回は同じ 120×3 一括ループを再実行せず、1 回あたり 30〜60 フレーム程度に軽く分けるか `EditorApplication.update` で分散計測する）。
+    - 条件 6 の残り：`unity_match.png` のセーブコマを横っ飛びセーブへ差し替え、両クラブ色と足首・手首の動きを最終確認する。
+    - 条件 7 の残り：本編の選手写真（`AdvPortraitStudio`）の顔・立ち絵を最終確認する。
+    - 手順 3（後処理）＆最終 Console 確認：開いているシーン（`Assets/Scenes/SampleScene.unity`）を保存せず開き直して `isDirty=False` を確認、PlayMode 終了確認、最終の Console でエラー 0・`[Adv]`・`[Theater]`・`[Match3D]` の警告 0 を確認し、差し替えた絵を含めてコミットを T-068 の 1 つにまとめる。
+- Unity Console のエラー：0 件（5 分待機後の `Unity_ReadConsole` 時点。環境由来の Account API 警告 1 件のみ。最終再確認は次回実施）
+- CHANGES_NEXT.md：途中コミット `f0fca0b` にて指定の 2 行を追記済み（今回追加変更なし）
+- コミット：`f0fca0b`（途中コミットのまま維持。今回コード・素材の変更なし）
+- 気になったこと：
+  - **Unity MCP の応答停止**：EditMode の `Unity_RunCommand` で「14 人の `AdvCharacter` + `SoccerPoseRig` を生成し 1920×1080 RenderTexture へ `cam.Render()` を 370 回（ウォームアップ 10＋120×3）実行する」スクリプトを 2 回続けて実行したところ、2 回目で 3 分タイムアウトし、直後の `Unity_ReadConsole` も 3 分タイムアウトしました。`Builds/agy-status.txt` に `UNITY RESTARTED` の記録は出ていないため、Unity プロセス自体は `Responding` のまま MCP 側（またはエディタのドメイン再読み込み・メインスレッド）が応答を返さなくなっている可能性があります。次回は同じ 370 回一括レンダリングの形では動かさず、フレーム数を軽く分割して計測します。
+
+---
+
 ## 2026-12-25 T-068 ユニフォームを、胴と袖がつながった 1 枚の布に作り直す。腕の上げ方も直す（作業役・途中コミット）
 - 変えたファイル：`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader`、`Assets/SoccerLife/Resources/Adv/adv_uniform.fbx`、`Assets/SoccerLife/Resources/Adv/adv_body_uniform.png`、`Assets/SoccerLife/Resources/Adv/adv_body_uniform.png.meta`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Match3D/SoccerPoseMath.cs`、`Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-068/unity_wave.png`、`ai/assets/T-068/unity_stand_walk_sit.png`、`ai/assets/T-068/unity_colors.png`、`ai/assets/T-068/unity_match.png`
 - したこと：

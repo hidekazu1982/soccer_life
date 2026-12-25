@@ -120,6 +120,19 @@ namespace SoccerClub.Competition
             }
         }
 
+        /// <summary>決勝の回戦（ベスト 16 が 2 回戦）。</summary>
+        public const int FinalRound = 5;
+
+        /// <summary>今シーズンのカップの優勝クラブ。決勝が終わるまでは null。</summary>
+        public Club Champion
+        {
+            get
+            {
+                List<Club> winners;
+                return _laterWinners.TryGetValue(FinalRound, out winners) && winners != null && winners.Count > 0 ? winners[0] : null;
+            }
+        }
+
         public Club ResolveTie(string tieId, MatchResult first, MatchResult second)
         {
             var tie = Ties[tieId];

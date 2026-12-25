@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using SoccerClub.Data;
+using SoccerClub.Match;
 using SoccerClub.UI;
 
 namespace SoccerClub.Core
@@ -12,6 +14,7 @@ namespace SoccerClub.Core
     {
         bool _theaterShown;
         bool _theaterSeason;
+        bool _theaterAward;
         string _theaterFriendA;
         string _theaterFriendB;
 
@@ -46,7 +49,15 @@ namespace SoccerClub.Core
             _theaterFriendA = null;
             _theaterFriendB = null;
             _theaterSeason = false;
+            bool award = _theaterAward;
+            _theaterAward = false;
             if (Session == null) return;
+            if (award)
+            {
+                if (_phase == DayPhase.Settlement) FinishAdvancedDay();
+                return;
+            }
+
             if (!string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b))
                 Session.CompleteRelationEvent(a, b, RelationStage.Friend);
             if (season && _phase == DayPhase.Story && IsSeasonalMeeting())
@@ -82,6 +93,71 @@ namespace SoccerClub.Core
             }
 
             return started;
+        }
+
+        /// <summary>
+        /// 優勝の場面（リーグとカップ）。試合リザルトを閉じたときに見せ、終わったら次の日へ進む。
+        /// メイン画面の設定が 2D のとき、3D が使えないときは出さない（今までどおり進む）。
+        /// </summary>
+        bool StartAward(ClubTitle title)
+        {
+            if (!PlayAward(title, _liveFixture)) return false;
+            _theaterAward = true;
+            return true;
+        }
+
+        bool PlayAward(ClubTitle title, Competition.Fixture fixture)
+        {
+            if (title == ClubTitle.None || Main3DHook.Theater == null || TheaterPlaying || !AvatarPhotos.WantsMain3D() || AdvPreviewOpen) return false;
+            var club = Session != null ? Session.PlayerClub : null;
+            if (club == null) return false;
+            var players = AwardPlayers(club, fixture);
+            if (players.Count == 0) return false;
+            if (!Main3DHook.Theater.TryStartAward(new AwardRequest
+                {
+                    Title = title == ClubTitle.League ? "リーグ優勝！" : "カップ優勝！",
+                    Sub = club.Name,
+                    Players = players,
+                    EmblemIndex = club.EmblemIndex
+                })) return false;
+            _theaterShown = true;
+            Main3DHook.Theater.Auto = _autoPlay || _fullAuto;
+            return true;
+        }
+
+        /// <summary>並ぶ 11 人。決めた試合の先発から。まん中はキャプテン（先発でいちばん総合力の高い人。ロッカールームと同じ決め方）、次が GK。</summary>
+        static List<Player> AwardPlayers(Club club, Competition.Fixture fixture)
+        {
+            LineupSlot[] xi = null;
+            if (fixture != null && fixture.Result != null)
+                xi = fixture.Home == club ? fixture.Result.HomeXi : fixture.Result.AwayXi;
+            if (xi == null || xi.Length == 0 || xi[0] == null) xi = new ManagerLineupAi().BuildSheet(club).StartingXi;
+
+            var rest = new List<Player>();
+            Player keeper = null;
+            for (int i = 0; i < xi.Length; i++)
+            {
+                if (xi[i] == null || xi[i].Player == null || rest.Contains(xi[i].Player)) continue;
+                rest.Add(xi[i].Player);
+                if (xi[i].Slot == Position.GK) keeper = xi[i].Player;
+            }
+
+            Player captain = null;
+            for (int i = 0; i < rest.Count; i++)
+                if (captain == null || rest[i].Overall > captain.Overall) captain = rest[i];
+
+            var line = new List<Player>();
+            if (captain != null) line.Add(captain);
+            if (keeper != null && keeper != captain) line.Add(keeper);
+            for (int i = 0; i < rest.Count; i++)
+                if (!line.Contains(rest[i])) line.Add(rest[i]);
+            return line;
+        }
+
+        /// <summary>デバッグメニューから見るだけ。日は進めない。</summary>
+        bool DebugPlayAward(ClubTitle title)
+        {
+            return UnityEngine.Debug.isDebugBuild && PlayAward(title, null);
         }
 
         /// <summary>日常イベント。親密度とコンディションは、今までどおり日の締め（ApplyDailyTalk）で反映する。</summary>

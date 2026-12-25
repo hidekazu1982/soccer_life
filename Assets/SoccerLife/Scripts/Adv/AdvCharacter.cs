@@ -715,6 +715,38 @@ namespace SoccerLife.Adv
             }
         }
 
+        /// <summary>腕の形。優勝の場面で使う（Normal は今までの立ち姿）。</summary>
+        public enum ArmPose
+        {
+            Normal,
+            /// <summary>胸の前で物を持つ。</summary>
+            Hold,
+            /// <summary>両手を横に上げて喜ぶ。</summary>
+            Cheer,
+            /// <summary>両手を高く上げる（カップを掲げる）。</summary>
+            Lift
+        }
+
+        ArmPose _armPose = ArmPose.Normal;
+        float _armBlend;
+        float _armSpread = 40f;
+        float _armPitch;
+
+        public void SetArms(ArmPose pose, bool immediate = false)
+        {
+            _armPose = pose;
+            if (!immediate) return;
+            _armBlend = pose == ArmPose.Normal ? 0f : 1f;
+            _armSpread = ArmSpreadOf(pose);
+            _armPitch = pose == ArmPose.Hold ? -66f : 0f;
+        }
+
+        // 正の数＝腕を下げる、負の数＝上げる
+        static float ArmSpreadOf(ArmPose pose)
+        {
+            return pose == ArmPose.Hold ? 40f : pose == ArmPose.Lift ? -105f : pose == ArmPose.Cheer ? -82f : 28f;
+        }
+
         /// <summary>歩いた距離に応じて歩きの足の位相を進める。</summary>
         public void AdvanceWalkDistance(float meters)
         {
@@ -1338,6 +1370,23 @@ namespace SoccerLife.Adv
                         extraLift += 0.055f * Mathf.Sin(Mathf.Min(1f, gNorm * 2.2f) * Mathf.PI);
                         break;
                 }
+            }
+
+            // 腕の形（優勝の場面）。体のひねりは、持った物がずれないように止める
+            float armStep = dt / 0.35f;
+            _armBlend = Mathf.MoveTowards(_armBlend, _armPose == ArmPose.Normal ? 0f : 1f, armStep);
+            if (_armBlend > 0.001f)
+            {
+                _armSpread = Mathf.MoveTowards(_armSpread, ArmSpreadOf(_armPose), armStep * 145f);
+                _armPitch = Mathf.MoveTowards(_armPitch, _armPose == ArmPose.Hold ? -66f : 0f, armStep * 66f);
+                float wave = _armPose == ArmPose.Cheer ? 16f * Mathf.Sin(_animTime * 5.2f) : 0f;
+                spineYaw *= 1f - _armBlend;
+                armLSpread = Mathf.Lerp(armLSpread, _armSpread + wave, _armBlend);
+                armRSpread = Mathf.Lerp(armRSpread, -(_armSpread - wave), _armBlend);
+                armLPitch = Mathf.Lerp(armLPitch, _armPitch, _armBlend);
+                armRPitch = Mathf.Lerp(armRPitch, _armPitch, _armBlend);
+                forearmLPitch = Mathf.Lerp(forearmLPitch, 0f, _armBlend);
+                forearmRPitch = Mathf.Lerp(forearmRPitch, 0f, _armBlend);
             }
 
             Turn(_bones[1], up, spineYaw);
