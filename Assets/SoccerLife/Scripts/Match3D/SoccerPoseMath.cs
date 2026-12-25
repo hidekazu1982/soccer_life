@@ -133,22 +133,23 @@ namespace SoccerLife.Match3D
         /// 1つの頂点の重み（15本ぶん）を直す。すねの下を足首へ、前腕の先を手首へ分け、
         /// 腕に付いていたシャツの脇の点を背中へ移す（腕を上げたときに脇が三角にとがるのを防ぐ）。
         /// 位置は x＝左、z＝上（キャラの背＝1）。
+        /// fixArmpit＝false なら脇は直さない（胴と袖がつながった adv_uniform は、脇の重みを作るときに付けてある）。
         /// </summary>
-        public static void FixWeights(float[] w, float x, float z)
+        public static void FixWeights(float[] w, float x, float z, bool fixArmpit = true)
         {
             float foot = 1f - Smooth(.034f, .062f, z);
             Move(w, 8, 11, foot);
             Move(w, 10, 12, foot);
-            FixArm(w, x, z, 1f, 3, 4, 13);
-            FixArm(w, x, z, -1f, 5, 6, 14);
+            FixArm(w, x, z, 1f, 3, 4, 13, fixArmpit);
+            FixArm(w, x, z, -1f, 5, 6, 14, fixArmpit);
         }
 
-        static void FixArm(float[] w, float x, float z, float side, int upper, int fore, int hand)
+        static void FixArm(float[] w, float x, float z, float side, int upper, int fore, int hand, bool fixArmpit)
         {
             float l = (float)Math.Sqrt(ArmDirX * ArmDirX + ArmDirZ * ArmDirZ), dx = side * ArmDirX / l, dz = ArmDirZ / l;
             float along = (x - side * .232f) * dx + (z - .255f) * dz;
             Move(w, fore, hand, Smooth(-.012f, .012f, along));
-            if (x * side <= 0f) return;
+            if (!fixArmpit || x * side <= 0f) return;
             float outward = (x - side * .125f) * (-dz * side) + (z - .37f) * (dx * side);
             float bad = 1f - Smooth(-.070f, -.055f, outward);
             Move(w, upper, 1, bad);

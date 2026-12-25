@@ -126,6 +126,7 @@ namespace SoccerLife.Match3D
             Matrix4x4 meshToModel = _model.worldToLocalMatrix * meshToWorld;
             var verts = src.vertices;
             var weights = src.boneWeights;
+            bool fixArmpit = !src.name.StartsWith("adv_uniform");
             var w = new float[SoccerPoseMath.BoneCount];
             for (int v = 0; v < weights.Length; v++)
             {
@@ -135,7 +136,7 @@ namespace SoccerLife.Match3D
                     & Add(w, toPose, bw.boneIndex2, bw.weight2) & Add(w, toPose, bw.boneIndex3, bw.weight3);
                 if (!known) continue; // 知らない骨が付いた点はそのまま
                 var p = meshToModel.MultiplyPoint3x4(verts[v]) / _scale;
-                SoccerPoseMath.FixWeights(w, -p.x, p.y);
+                SoccerPoseMath.FixWeights(w, -p.x, p.y, fixArmpit);
                 weights[v] = Pack(w, toMesh);
             }
             mesh.bindposes = newBinds;

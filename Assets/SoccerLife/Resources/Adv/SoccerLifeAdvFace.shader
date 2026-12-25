@@ -7,6 +7,7 @@ Shader "SoccerLife/AdvFace"
         _MainTex ("Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
         _BottomFade ("Bottom Fade (UV, face board only)", Range(0, 0.2)) = 0
+        _BottomStart ("Bottom Fade Start (UV, face board only)", Range(0, 0.2)) = 0
         _DepthPush ("View Push (m, face board only)", Float) = 0
         // 部品の合成は SrcAlpha（5）のまま。合成した絵（色にアルファが掛かっている）を板に貼るときだけ One（1）にする
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src Blend (parts = SrcAlpha, face board = One)", Float) = 5
@@ -31,6 +32,7 @@ Shader "SoccerLife/AdvFace"
             float4 _MainTex_ST;
             fixed4 _Color;
             float _BottomFade;
+            float _BottomStart;
             float _DepthPush;
             float _SrcBlend;
 
@@ -64,7 +66,7 @@ Shader "SoccerLife/AdvFace"
                 // 板に貼るときだけ下端を透明にする（部品の合成では 0 のまま）。
                 if (_BottomFade > 0.0)
                 {
-                    fixed fade = smoothstep(0.0, _BottomFade, i.uv.y);
+                    fixed fade = smoothstep(_BottomStart, _BottomFade, i.uv.y);
                     c.a *= fade;
                     // One で貼るときは色にもアルファが掛かっているので、色も同じだけ薄くする
                     if (_SrcBlend < 1.5) c.rgb *= fade;

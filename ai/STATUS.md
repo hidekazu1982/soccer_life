@@ -14,6 +14,74 @@
 
 ---
 
+## 2026-12-25 T-068 ユニフォームを、胴と袖がつながった 1 枚の布に作り直す。腕の上げ方も直す（作業役・途中コミット）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvFace.shader`、`Assets/SoccerLife/Resources/Adv/adv_uniform.fbx`、`Assets/SoccerLife/Resources/Adv/adv_body_uniform.png`、`Assets/SoccerLife/Resources/Adv/adv_body_uniform.png.meta`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Match3D/SoccerPoseMath.cs`、`Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-068/unity_wave.png`、`ai/assets/T-068/unity_stand_walk_sit.png`、`ai/assets/T-068/unity_colors.png`、`ai/assets/T-068/unity_match.png`
+- したこと：
+  - **手順 1（zip 展開・パッチ適用・改行コード統一）**：
+    - `ai/assets/T-068/T-068.zip` を展開し、`adv_uniform.fbx` を差し替え（既存 `adv_uniform.fbx.meta` は変更せず維持：`isReadable: 1`・`animationType: 2`・`guid: bd1ca176e52a45daaa6eef13e7dec114`）、新規の `adv_body_uniform.png` と `.meta` を配置（`adv_body.png.meta` と GUID 以外完全一致・GUID 重複 0 件）。
+    - `ai/assets/T-068/T-068.patch` を 4 ファイルへクリーンに適用し、BOM なし・改行コードを既存ファイルどおり統一（`SoccerLifeAdvFace.shader`・`AdvCharacter.cs` は CRLF、`SoccerPoseMath.cs`・`SoccerPoseRig.cs` は LF）。
+    - Unity で `AssetDatabase.Refresh`・コンパイル成功を確認（エラー 0 件・警告 0 件）。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **時間配分ルール（22 分経過）による途中コミット**：実装・コンパイル・下記「済んだ条件」および 4 枚のスクリーンショット撮影まで完了した状態で途中コミットを作成し、状態を `未着手（続きから）` にして停止。
+  - **済んだ条件（Unity 6000.3.26f1 実機検証・目視照合）**：
+    1. 立つ・歩く・座る・うなずく・手を振るの見た目：OK
+       - `unity_stand_walk_sit.png`（立つ・歩く・座る・うなずく × 正面・斜め）および `unity_wave.png`（振る両端 × 正面・斜め）を撮影し目視確認。肩と袖が 1 枚の布で滑らかにつながり、すき間・折れた線・とがり・すその引っ張りがないことを確認（見本と同じ形）。
+    2. 手を振る動き：OK
+       - `unity_wave.png` および 15 コマ連続画像（約 15 fps、`0.00s〜1.00s`）を目視確認。手のひらが前・親指が顔側を向き、ひじが反って見えず、始まり・途中・終わりで腕の急な回転や跳びがなく、手が顔に埋まらないことを確認。
+    3. えり・肩・あご下の見た目（髪型 11 種・男女・スーツ・浴衣）：OK
+       - 髪型 11 種（男女・ユニフォーム）＋スーツ（男女）＋浴衣（男女）の計 15 パネルの首元・肩アップを撮影し目視確認。えりと肩に白っぽい跡が出ず、あごの下に肌の色の段や切れ目が出ないことを確認。
+    4. 色（明るい色・白・黒を含む 4 通り）：OK
+       - `unity_colors.png`（明るい黄色 `#FBFF00`〔club12〕・白 `#FFFFFF`〔club3 swap〕・黒 `#000000`〔club1 swap〕・赤 `#C11A37`〔club11〕の全身＋手振りアップ）を撮影し目視確認。胴・袖・えり・パンツ・ソックス・靴の色が正しく、袖とえりのふちがシャツより少し暗い色になっていることを確認。
+    5. 服の切り替え復元・足元の高さ・背の高さ：OK
+       - 新 `adv_uniform_shared`：`verts=16,010`, `tris=24,255`（仕様どおり約 24,300 三角形）。
+       - `BakeMesh` のバウンズ：変更前 `minY=-0.2933, maxY=0.2933, size=(0.6639, 0.5867, 1.0232)` → 変更後 `minY=-0.2933, maxY=0.2933, size=(0.6586, 0.5867, 1.0232)` で足元の高さ・背の高さとも完全一致。
+       - `Uniform → YukataFemale → Uniform`（`maxD=0, changedPx=0`）および `Uniform → Suit → Uniform`（`maxD=0, changedPx=0`）で形・絵とも完全に元に戻ることを確認。
+    6. 試合の 3D（一部完了）：
+       - `unity_match.png`（走る・パス・シュート・ヘディング・GK・喜ぶ）および 14 人試合場面（`goal`）を撮影し、脇・袖・肩の崩れがないことと、ホーム／アウェイのクラブカラー表示を目視確認。ただし `unity_match.png` のセーブコマが横っ飛びではなく構えクリップになっていたため、次の回で横っ飛びセーブと両クラブ色がよりはっきり分かる形に差し替え予定。
+    7. 本編の選手の写真（顔・立ち絵）（一部完了）：
+       - `AdvPortraitStudio` と同一の画角・光設定（`Fov=14`, `BustYaw=18`, `SunTravelDir`）で顔・立ち絵を撮影し、えりと肩がきれいに出ることを目視確認（実 `AdvPortraitStudio` 経由の PlayMode 確認は次回の残り）。
+    8. 試合の 3D の fps（入れる前のみ計測済み）：
+       - **入れる前**（`goal` 場面 14 人・1920×1080 RenderTexture・`SoccerPoseRig.Apply`＋`Camera.Render()` 120 フレーム × 3 回実測）：run 1 `1.494 ms/f`（`669.4 fps`）／run 2 `1.454 ms/f`（`687.8 fps`）／run 3 `1.730 ms/f`（`578.0 fps`）、平均 **`1.559 ms/f`（`641.3 fps`）**・中央値 **`669.4 fps`**。
+  - **残りの条件（次の回で確認すること）**：
+    - 条件 8 の残り：**入れた後**の試合 3D の fps を、入れる前と同じ条件（`goal` 場面 14 人・1920×1080・120 フレーム）で単体計測して STATUS に追記する。
+    - 条件 6 の残り：`unity_match.png` のセーブコマを横っ飛びセーブへ差し替え、両クラブ色と足首・手首の動きを最終確認する。
+    - 条件 7 の残り：本編の選手写真（`AdvPortraitStudio`）の顔・立ち絵を最終確認する。
+    - 手順 3（後処理）＆最終 Console 確認：開いているシーン（`Assets/Scenes/SampleScene.unity`）を保存せず開き直して `isDirty=False` を確認、PlayMode 終了確認、最終の `Unity_GetConsoleLogs` でエラー 0・`[Adv]`・`[Theater]`・`[Match3D]` の警告 0 を確認する。
+- Unity Console のエラー：0 件（パッチ適用・リフレッシュ後の `Unity_GetConsoleLogs` でエラー 0 件・警告 0 件。最終再確認は次回実施）
+- CHANGES_NEXT.md：
+  - `- ユニフォームの形を、腕を上げても肩と袖が離れて見えないように変更`
+  - `- 手を振る動きを、手のひらを前に向けてひじから先を振る形に変更`
+- コミット：（直後に作成する途中コミット）
+- 気になったこと：
+  - **バッチ 3 実行時のタイムアウト**：試合 3D の fps 計測＋6 動作撮影＋14 人シーン撮影＋ポートレート撮影を 1 回の `Unity_RunCommand` にまとめたところ、全画像（`unity_match.png` 等）のファイル書き出し完了直後に 3 分タイムアウトが発生しました（Unity の終了操作は行っていません）。次回は `ai/RULES.md` に従い、同じ形の複合コマンドを動かさず、fps 計測・セーブ撮影・後処理を 1 つずつ軽いコマンドに分けて実行します。
+  - **PlayMode 遷移の挙動**：`Unity_RunCommand` 内で `EditorApplication.isPlaying = true`（または `EnterPlaymode`）を実行して PlayMode に入った直後、次の `Unity_RunCommand` 実行時の `RefreshV2` タイミングで PlayMode が終了して EditMode に戻る現象がありました（そのため試合 3D の変更前 fps は `MatchPitchStage` と同じ 14 人＋ピッチ＋観客席＋`SoccerPoseRig`＋1920×1080 RenderTexture 構成を EditMode で組んで計測しています）。
+
+---
+
+## 2026-12-25 T-066 季節の舞台・浴衣・仮装・鬼の面・帽子を入れ、ユニフォームの腕の付け根を直す（作業役・残り確認完了）
+- 変えたファイル：`ai/STATUS.md`、`ai/TASKS.md`（コード・素材・`CHANGES_NEXT.md`・`ai/theater-commands.md`・スクリーンショット 9 枚はコミット `9368554` から変更なし）
+- したこと：
+  - 指示役の「続きの回への注意（2026-12-25 18:20）」および `ai/RULES.md` の「Unity を固まらせない決まり」に従い、残っていた **条件 7（夏祭り・ハロウィン）** と **手順 4** を Unity 6000.3.26f1 の PlayMode で 1 本ずつ・別フレームに分けて検証完了（済んだ条件および腕・袖の直し〔T-068 へ移行〕はやり直しなし、`T-066_arm.patch` は未適用）。
+  - **条件 7（夏祭り・ハロウィン）の確認結果**：OK
+    - **夏祭り**（`DebugOpenSeasonal("summer")` → 別コマンドで上限付き再生 → 別フレームで `UpdateTheater`）：
+      - 開始：`frame=14425`, `playing=True`, `script=season_summer_01`, `set=夏祭り`, `tod=Night`, `story=Seasonal:夏祭り`
+      - 再生：`frame=15714`, `iter=47`, `finished=True`, `step=19`, `mode=Finished`
+      - 終了遷移：`frame=16645`, `playingBefore=False`（`LateUpdate` で自動クローズ済み）, `beforeStory=Seasonal:夏祭り` → `afterStory=(null)`（正常に次へ遷移）
+      - ※前回 `storyCleared=False` になった原因は、コードの不具合ではなく、テスト側で節分と夏祭りの `FinishMeeting()` を同一フレーム内で連続呼び出ししたため `_storyStepFrame == UnityEngine.Time.frameCount` に掛かっていたためと確認。
+    - **ハロウィン**（`DebugOpenSeasonal("halloween")` → 別コマンドで上限付き再生 → 別フレームで `UpdateTheater`）：
+      - 開始：`frame=18848`, `playing=True`, `script=season_halloween_01`, `set=ハロウィン`, `tod=Night`, `story=Seasonal:ハロウィン`
+      - 再生：`frame=19759`, `iter=39`, `elapsed=34ms`, `finished=True`, `step=17`, `mode=Finished`
+      - 終了遷移：`frame=20545`, `playingBefore=False`, `beforeStory=Seasonal:ハロウィン` → `afterStory=(null)`（正常に次へ遷移）
+  - **手順 4（後処理）**：OK
+    - PlayMode を終了し、`Assets/Scenes/SampleScene.unity` を保存せず `EditorSceneManager.OpenScene` で開き直して `isPlaying=False`, `isDirty=False` を確認。
+    - `PlayerPrefs` は変更しておらず `main_view_3d=1`, `theater_speed=(unset)` のまま維持。
+- Unity Console のエラー：0 件（`Unity_GetConsoleLogs` で `errorCount: 0`、`[Adv]`・`[Theater]` の警告 0 件。環境由来の Unity AI Toolkit Account API タイムアウト警告 1 件のみ）
+- CHANGES_NEXT.md：コミット `9368554` にて指定の 4 行を追記済み（今回追加変更なし）
+- コミット：`9368554`（`T-066 季節の舞台・浴衣・仮装・鬼の面・帽子を入れ、ユニフォームの腕の付け根を直す`、コード・素材等の変更なしのため T-066 のコミットは 1 つのまま維持）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-25 T-066 季節の舞台・浴衣・仮装・鬼の面・帽子を入れ、ユニフォームの腕の付け根を直す（作業役・途中コミット）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Adv/AdvAccessory.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvLook.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterTestController.cs`、`Assets/SoccerLife/Resources/Adv/`（新規 `adv_uniform.fbx`・`adv_yukataf.fbx`・`adv_yukatam.fbx`・`adv_witch.fbx`・`adv_vampire.fbx`・`adv_body_yukataf.png`・`adv_body_yukatam.png`・`adv_body_witch.png`・`adv_body_vampire.png` と各 `.meta` 9 つ、入れ替え `AdvAccessories.bytes`・`AdvAccessoryTable.csv`）、`Assets/SoccerLife/Resources/Theater/`（新規の季節・優勝の舞台素材および各 `.meta`、入れ替え `TheaterSets.csv`・`TheaterScripts.csv`）、`CHANGES_NEXT.md`、`ai/theater-commands.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-066/unity_setsubun.png`・`unity_valentine.png`・`unity_tanabata.png`・`unity_summer.png`・`unity_halloween.png`・`unity_newyearseve.png`・`unity_xmas_bench.png`・`unity_xmas_cafeteria.png`・`unity_arm.png`
 - したこと：
