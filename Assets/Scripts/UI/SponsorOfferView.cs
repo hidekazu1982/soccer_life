@@ -105,7 +105,10 @@ namespace SoccerClub.UI
             // 立ち絵は元の解像度（999px）で作り、CharacterRect（1188px）へ引き伸ばす。
             // この画面では担当者がずっと話しているので、常にふわふわさせる。
             if (_portrait != null)
-                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(CharacterRect, _portrait), true), AvatarLibrary.Face(_portrait, true), ScaleMode.StretchToFill, true);
+            {
+                var rect = AvatarPhotos.Enabled ? AvatarPhotos.TalkStandRect(CharacterRect) : CharacterRect;
+                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(rect, _portrait), true), AvatarLibrary.Face(_portrait, true), ScaleMode.StretchToFill, true);
+            }
 
             string speakerName = speaker != null && !string.IsNullOrEmpty(speaker.Name)
                 ? speaker.Name

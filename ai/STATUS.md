@@ -14,6 +14,38 @@
 
 ---
 
+## 2026-12-26 T-074 会話の画面の立ち絵を窓の上に上げ、試合後のインタビューを決めた構図に直す（作業役）
+- 変えたファイル：`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/MiniEventSpotlight.cs`、`Assets/Scripts/UI/MatchScreenView.Locker.cs`、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`Assets/Scripts/UI/MeetingRoomView.cs`、`Assets/Scripts/UI/SkillTrainingView.cs`、`Assets/Scripts/UI/SponsorOfferView.cs`、`Assets/Scripts/UI/SupportEventView.cs`、`Assets/Resources/MainScreen/interview_mic.png`、`Assets/Resources/MainScreen/interview_mic.png.meta`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-074/unity_locker_manager.png`、`ai/assets/T-074/unity_locker_captain.png`、`ai/assets/T-074/unity_interview.png`、`ai/assets/T-074/unity_interview_manager.png`、`ai/assets/T-074/unity_meeting.png`、`ai/assets/T-074/unity_training.png`、`ai/assets/T-074/unity_sponsor.png`、`ai/assets/T-074/unity_support.png`
+- したこと：
+  - **事前確認（既存の会話画面の窓隠れチェック）**：
+    - 変更前の実画面（会議室 `T-072/unity_meeting.png`・スポンサー契約 `T-063/unity_sponsor.png`・施設提案 `T-063/unity_support.png`・スキル特訓 `T-065/unity_track.png`・ロッカールーム `T-063/unity_locker.png`）を確認。いずれも 2D 用の枠 `(29, 27, 965, 1188)`（および右側同高さ）を使っており、3D 立ち絵の体（胸元〜腰）がメッセージ窓と名前の札に隠れていたため、全 5 画面とも対象とした（`SupportEventView.CalloutCharacter` の小さい呼び出しは変更なし）。
+  - **しくみ 1（会話の画面の立ち絵配置）**：
+    - `AvatarPhotos.TalkStandRect(Rect sheet)` を新設（高さ 764・下端 936・幅 `764 × SheetWidth ÷ SheetHeight`、横中心は元の枠と同一）。`MiniEventSpotlight` の重複計算を `AvatarPhotos.TalkStandRect` 呼び出しへ統一。
+    - 3D の写真のときだけ `AvatarPhotos.TalkStandRect` を使うよう変更：`MatchScreenView.Locker`（監督・キャプテン、キャプテンの右スライドインは維持、`AvatarPhotos.EnabledInMatch` 判定）、`MeetingRoomView.DrawFigure`、`SkillTrainingView`（`DrawProposal`・`DrawAwakening`）、`SponsorOfferView.Draw`、`SupportEventView.Draw`（大きい立ち絵のみ、`CalloutCharacter` は未変更）。
+  - **しくみ 2（試合後のインタビュー構図・マイク配置）**：
+    - `ai/assets/T-074/interview_mic.png` を `Assets/Resources/MainScreen/interview_mic.png` に配置し、インポート設定を `bg_interview.jpg` と同一（`maxTextureSize: 2048`・`enableMipMap: 1`・Android 設定一致）かつ `alphaIsTransparency: 1` に設定。
+    - `MatchScreenView.PostShow.DrawInterview` で 3D 写真（`AvatarPhotos.EnabledInMatch && texture != null`）のとき、選手・監督の枠を `(1013 + 120*(1-alpha), 29, 1030, 1268)` にして `StandArea`・右からの入り・口パクを維持しつつ下端は画面端で自然に切れる形に変更。
+    - マイクを `(198, 658, 1200, 1200)` に選手より手前・札と文字の板より奥で描画（頭の先が口の左下に来て顔にかからないことを実機確認したため位置の修正は不要）。
+    - 名前と評価の札を `(64 - 120*(1-alpha), 744, 620, 170)` へ移し、左から入る動きに変更。題字・問い・答えの板は未変更。
+  - **完了条件 1〜3 の確認結果（Unity 6000.3.26f1 PlayMode 1920×1080 実機撮影・目視照合）**：
+    1. ロッカールーム（`unity_locker_manager.png`・`unity_locker_captain.png` および `LockerTeam` 確認撮影）：OK
+       - 監督（スーツ）・キャプテン（ウサ耳 `みのり`・ユニフォーム）とも胸元〜腰が名前の札より上にくっきり見え、頭が左上の題字・試合情報にかからないことを確認。
+       - `LockerTeam`（「おう！！」の文字）を撮影して確認し、2 人の間の胸の高さに収まりどちらの顔にもかからないため文字位置はそのまま維持。
+    2. 試合後のインタビュー（`unity_interview.png`・`unity_interview_manager.png` およびウサ耳選手 `みのり` 確認撮影）：OK
+       - 通常選手（`くり`）・ウサ耳選手（`みのり`）・監督（`こーら`）のすべてで、顔が文字の板や「次へ ▶」ボタン（`(1330, 984, 210, 68)`）に隠れず、マイクの頭が口の左下に来て顔にかからず、左の名前・評価の札とも重ならないことを確認。
+    3. 2D の設定および他画面の確認（`unity_meeting.png`・`unity_training.png`・`unity_sponsor.png`・`unity_support.png` および潜在スキル目覚め・2D 設定確認撮影）：OK
+       - `match_view_3d = 0`（2D 設定）でロッカールームとインタビューを撮影し、立ち絵・バストアップ・名前札が従来の位置に出ること（マイクなし）を確認（確認後 `1` に復元）。
+       - 会議室・スキル特訓（提案および潜在スキルの目覚め）・スポンサー契約・施設提案のすべてで、胸元〜腰がメッセージ窓と名前札の上に出ることを確認。
+  - **後処理**：`CHANGES_NEXT.md`（BOM あり・LF 維持）へ指定の 2 行を追記。PlayMode 終了後、`main_view_3d=1`, `match_view_3d=1` を確認し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・プロジェクト由来の新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- ロッカールームなどの会話で、体がメッセージの窓に隠れないように位置と大きさを調整`
+  - `- 試合後のインタビューを、選手を大きく見せてマイクを向ける構図に変更`
+- コミット：（直後に仮コミット `b5d119c` へスクリーンショット 8 枚・`CHANGES_NEXT.md`・`ai/STATUS.md`・`ai/TASKS.md` を統合して T-074 の 1 コミットにする）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-073 3D の劇「友達になる」の台本を 5 本足す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-073/unity_friend_02.png`、`ai/assets/T-073/unity_friend_03.png`、`ai/assets/T-073/unity_friend_04.png`、`ai/assets/T-073/unity_friend_05.png`、`ai/assets/T-073/unity_friend_06.png`
 - したこと：

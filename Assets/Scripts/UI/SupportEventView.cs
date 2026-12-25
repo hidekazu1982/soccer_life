@@ -149,7 +149,10 @@ namespace SoccerClub.UI
             else
                 Fill(screen, new Color(0.12f, 0.14f, 0.16f, 1f), 0f);
             if (_portrait != null)
-                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(CharacterRect, _portrait), true), AvatarLibrary.Face(_portrait, true), ScaleMode.StretchToFill, true);
+            {
+                var rect = AvatarPhotos.Enabled ? AvatarPhotos.TalkStandRect(CharacterRect) : CharacterRect;
+                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(rect, _portrait), true), AvatarLibrary.Face(_portrait, true), ScaleMode.StretchToFill, true);
+            }
 
             DrawMessage(suggestion, speaker);
             return suggestion.Kind == SupportKind.Facility

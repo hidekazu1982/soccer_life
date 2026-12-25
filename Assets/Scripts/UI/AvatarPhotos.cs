@@ -94,6 +94,16 @@ namespace SoccerClub.UI
             return new Rect(area.x, area.yMax - height, area.width, height);
         }
 
+        const float TalkStandHeight = 764f;
+        const float TalkStandBottom = 936f;
+
+        /// <summary>会話の画面で 3D の写真を描く枠。2D 用の枠（sheet）と横の中心をそろえ、高さ 764・下端 936 に上げて胸元を窓の上に出す。</summary>
+        public static Rect TalkStandRect(Rect sheet)
+        {
+            float width = TalkStandHeight * AvatarLibrary.SheetWidth / AvatarLibrary.SheetHeight;
+            return new Rect(sheet.center.x - width * 0.5f, TalkStandBottom - TalkStandHeight, width, TalkStandHeight);
+        }
+
         /// <summary>立ち絵の縦の長さが、いつもの枠（SheetWidth×SheetHeight）の何倍か。1 以上。</summary>
         public static float StandTall(Texture2D stand)
         {

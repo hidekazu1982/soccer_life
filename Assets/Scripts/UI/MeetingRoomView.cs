@@ -824,6 +824,7 @@ namespace SoccerClub.UI
                 FrameY + 46f * SheetScale,
                 1622f * SheetScale,
                 1998f * SheetScale);
+            if (AvatarPhotos.Enabled) rect = AvatarPhotos.TalkStandRect(rect);
             // 実際の画面（背景を広げた範囲）の外にあるときは描かない。
             var visible = FullScreenRect();
             if (rect.xMin >= visible.xMax || rect.xMax <= visible.xMin) return;

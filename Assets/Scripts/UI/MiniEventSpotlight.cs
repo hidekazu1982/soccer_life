@@ -19,10 +19,8 @@ namespace SoccerClub.UI
         static readonly Rect RightCharacter = Sheet(879f, 42f);
 
         // 版 2.67：3D の写真（2 頭身）は、上の位置だと体がちょうどメッセージ枠の高さに来て隠れる。小さくして上げ、枠の上に胸元まで見せる。
-        const float PhotoHeight = 764f;
-        const float PhotoBottom = 936f;
-        static readonly Rect LeftPhoto = Photo(LeftCharacter);
-        static readonly Rect RightPhoto = Photo(RightCharacter);
+        static readonly Rect LeftPhoto = AvatarPhotos.TalkStandRect(LeftCharacter);
+        static readonly Rect RightPhoto = AvatarPhotos.TalkStandRect(RightCharacter);
 
         // message_facility（200:2 / 200:10）。枠 800×200、名前 400×60、所属 200×60、本文 720×120。
         const float LeftBoxX = 31f;
@@ -197,13 +195,6 @@ namespace SoccerClub.UI
         static Rect Sheet(float frameX, float frameY)
         {
             return new Rect(frameX + 212f * Scale, frameY + 46f * Scale, 1622f * Scale, 1998f * Scale);
-        }
-
-        /// <summary>3D の写真の枠。中心の横の位置は 2D の枠と同じ。</summary>
-        static Rect Photo(Rect sheet)
-        {
-            float width = PhotoHeight * AvatarLibrary.SheetWidth / AvatarLibrary.SheetHeight;
-            return new Rect(sheet.center.x - width * 0.5f, PhotoBottom - PhotoHeight, width, PhotoHeight);
         }
 
         static void Fill(Rect rect, Color color, float radius)

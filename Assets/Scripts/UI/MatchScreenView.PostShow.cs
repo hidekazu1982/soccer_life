@@ -54,6 +54,7 @@ namespace SoccerClub.UI
         GUIStyle _psInfo;
         Font _psFont;
         Texture2D _psInterviewBoard;
+        Texture2D _psInterviewMic;
 
         /// <summary>インタビューの後ろのボード（Resources/MainScreen/bg_interview）を画面いっぱいに描く。絵が無ければ false。</summary>
         bool DrawInterviewBoard()
@@ -332,8 +333,8 @@ namespace SoccerClub.UI
 
             // 話す人（右）。版 2.07：枠には入れず、キャラクターを胸から上（バストアップ）で大きく出す。
             // 版 2.08：歩きの小さな絵（168）を伸ばすと荒いので、会議室と同じ正面の立ち絵（999）を作って使う。監督はスーツ。答えを出している間は口パク。
-            var bust = new Rect(1180f + 120f * (1f - alpha), 110f, 700f, 700f);
             var texture = PsStand(player, position, staff, club);
+            bool usePhoto = AvatarPhotos.EnabledInMatch && texture != null;
             bool talking = false;
             if (lines != null && lines.Length >= 4)
             {
@@ -342,38 +343,54 @@ namespace SoccerClub.UI
                 talking = lt >= 0.7f && (lt - 0.7f) * PsTypeSpeed < (ans ?? "").Length;
             }
             if (texture != null) texture = AvatarLibrary.Face(texture, talking);
-            if (texture != null)
+            if (usePhoto)
             {
-                // 絵の上から 75% ほど（頭から胸まで。キャラクターは頭が大きいので多めに）が枠の高さに入るように伸ばし、下を切る。
-                // ウサ耳などで絵が上に長い人は、大きさを変えず、枠を上へ広げて描く。
-                float tall = AvatarPhotos.StandTall(texture);
-                float h = bust.height / 0.75f;
-                float over = h * (tall - 1f);
-                h *= tall;
-                float w = h * (texture.width / (float)texture.height);
-                GUI.BeginGroup(new Rect(bust.x, bust.y - over, bust.width, bust.height + over));
+                var figure = new Rect(1013f + 120f * (1f - alpha), 29f, 1030f, 1268f);
                 GUI.color = white;
-                GUI.DrawTexture(new Rect((bust.width - w) * 0.5f, 0f, w, h), texture, ScaleMode.StretchToFill, true);
-                GUI.EndGroup();
+                GUI.DrawTexture(AvatarPhotos.StandArea(figure, texture), texture, ScaleMode.StretchToFill, true);
+                if (_psInterviewMic == null) _psInterviewMic = Resources.Load<Texture2D>("MainScreen/interview_mic");
+                if (_psInterviewMic != null)
+                    GUI.DrawTexture(new Rect(198f, 658f, 1200f, 1200f), _psInterviewMic, ScaleMode.StretchToFill, true);
                 GUI.color = Color.white;
-            }
-            else if (player != null)
-            {
-                BcDrawFace(bust, player, position, club, alpha, 0.8f * bust.height / 130f * 0.75f);
             }
             else
             {
-                var emblem = Emblem(club);
-                if (emblem != null)
+                var bust = new Rect(1180f + 120f * (1f - alpha), 110f, 700f, 700f);
+                if (texture != null)
                 {
+                    // 絵の上から 75% ほど（頭から胸まで。キャラクターは頭が大きいので多めに）が枠の高さに入るように伸ばし、下を切る。
+                    // ウサ耳などで絵が上に長い人は、大きさを変えず、枠を上へ広げて描く。
+                    float tall = AvatarPhotos.StandTall(texture);
+                    float h = bust.height / 0.75f;
+                    float over = h * (tall - 1f);
+                    h *= tall;
+                    float w = h * (texture.width / (float)texture.height);
+                    GUI.BeginGroup(new Rect(bust.x, bust.y - over, bust.width, bust.height + over));
                     GUI.color = white;
-                    GUI.DrawTexture(new Rect(bust.x + 120f, bust.y + 160f, bust.width - 240f, bust.height - 320f), emblem, ScaleMode.ScaleToFit, true);
+                    GUI.DrawTexture(new Rect((bust.width - w) * 0.5f, 0f, w, h), texture, ScaleMode.StretchToFill, true);
+                    GUI.EndGroup();
                     GUI.color = Color.white;
+                }
+                else if (player != null)
+                {
+                    BcDrawFace(bust, player, position, club, alpha, 0.8f * bust.height / 130f * 0.75f);
+                }
+                else
+                {
+                    var emblem = Emblem(club);
+                    if (emblem != null)
+                    {
+                        GUI.color = white;
+                        GUI.DrawTexture(new Rect(bust.x + 120f, bust.y + 160f, bust.width - 240f, bust.height - 320f), emblem, ScaleMode.ScaleToFit, true);
+                        GUI.color = Color.white;
+                    }
                 }
             }
 
             // 名前の札：名前、その下に評価（大きく）と MOM・得点など。監督は所属と順位。
-            var plateRect = new Rect(1220f + 120f * (1f - alpha), 760f, 620f, 170f);
+            var plateRect = usePhoto
+                ? new Rect(64f - 120f * (1f - alpha), 744f, 620f, 170f)
+                : new Rect(1220f + 120f * (1f - alpha), 760f, 620f, 170f);
             BcTex(plateRect, _opBench, BcAlpha(BcNavy, alpha));
             BcFit(new Rect(plateRect.x + 20f, plateRect.y + 6f, plateRect.width - 60f, 64f), plate, _psPlate, white, 40, 22);
             if (!string.IsNullOrEmpty(score))
