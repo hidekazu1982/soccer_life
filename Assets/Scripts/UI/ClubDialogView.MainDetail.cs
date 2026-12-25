@@ -83,9 +83,11 @@ namespace SoccerClub.UI
                 null,
                 staff.Gender,
                 staff.Age,
-                NcStaffStand(staff, club),
+                AvatarPhotos.Enabled ? null : NcStaffStand(staff, club),
                 MoneyText.Format(staff.AnnualSalary),
-                subtitle: FrontRoleLabel(staff.FrontRole));
+                subtitle: FrontRoleLabel(staff.FrontRole),
+                photoClub: club,
+                staffPhoto: AvatarPhotos.Enabled ? staff : null);
             _ncShift = 0f;
             DrawNcVoiceArea(session, staff.Id, NcStaffVoiceFor(session, staff, NcFrontCode(staff.FrontRole), true));
             NcLevelCell(NcGridCell(0, 0, 2), staff.Level);

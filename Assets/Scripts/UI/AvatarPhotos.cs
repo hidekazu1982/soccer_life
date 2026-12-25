@@ -31,7 +31,7 @@ namespace SoccerClub.UI
         public bool Male;
         public int EmblemIndex;     // スーツのときは、クラブの 1 色目がネクタイの色になる
         public Color32 Hair;
-        public bool Suit;
+        public bool Suit;           // false なら現場のスタッフのジャージ（クラブの色）
         public Color32 SuitColor;
         public Color32 ShoeColor;
     }

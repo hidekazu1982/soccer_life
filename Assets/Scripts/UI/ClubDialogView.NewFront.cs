@@ -111,9 +111,11 @@ namespace SoccerClub.UI
                 null,
                 staff.Gender,
                 staff.Age,
-                NcStaffStand(staff, club),
+                AvatarPhotos.Enabled ? null : NcStaffStand(staff, club),
                 MoneyText.Format(staff.AnnualSalary),
-                subtitle: FrontRoleLabel(staff.FrontRole));
+                subtitle: FrontRoleLabel(staff.FrontRole),
+                photoClub: club,
+                staffPhoto: AvatarPhotos.Enabled ? staff : null);
             _ncShift = 0f;
 
             // 版 1.78：ひとことは顔の右。顔の下に LV・部署人数・在籍・上限を 2 つずつ 2 行。

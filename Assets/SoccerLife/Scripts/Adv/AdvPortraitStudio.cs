@@ -90,7 +90,13 @@ namespace SoccerLife.Adv
             if (!Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw)) return false;
             _character.SetHairColor(look.Hair);
             if (!_character.AccessoryId.StartsWith("glasses")) _character.SetAccessory("");
-            if (!look.Suit) return true;
+            if (!look.Suit)
+            {
+                // 現場のスタッフはジャージ。素材が使えなければユニフォームのまま
+                if (_character.SetOutfit(AdvOutfit.Track)) _character.SetOutfitColors(AdvLook.TrackColorsFor(look.EmblemIndex));
+                return true;
+            }
+
             if (!_character.SetSuit(true)) return false; // 2D の絵を使ってもらう
             _character.SetSuitColors(look.SuitColor, AdvCharacter.ClubFirstColor(look.EmblemIndex), look.ShoeColor);
             return true;
@@ -105,7 +111,7 @@ namespace SoccerLife.Adv
             _character.SetHairStyle(style);
             _character.SetHairColor(AdvLook.HairColorFor(displayName));
             _character.SetAccessory(AdvAccessory.PickFor(displayName, male));
-            _character.SetSuit(false);
+            _character.SetOutfit(AdvOutfit.Uniform);
             _character.ApplyClubColor(emblemIndex, swapColors);
             _character.SetYaw(yaw);
             _character.PoseForPhoto(mouthOpen);

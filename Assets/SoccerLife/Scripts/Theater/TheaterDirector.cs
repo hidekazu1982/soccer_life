@@ -240,12 +240,30 @@ namespace SoccerLife.Theater
             return pool[start];
         }
 
+        /// <summary>私服で演じる劇か。デートの舞台と、恋人の 2 人の帰り道。</summary>
+        public static bool WearsCasual(TheaterScriptDef script)
+        {
+            if (script == null) return false;
+            switch (script.SetName)
+            {
+                case "公園":
+                case "遊園地":
+                case "水族館":
+                case "ショッピング": return true;
+                case "帰り道": return script.Stage == "恋人";
+                default: return false;
+            }
+        }
+
         void CreateActor(string role, string displayName, Gender gender, string title, Color hairColor, int clubEmblemIndex, string hairStyle = null, string accessory = null)
         {
             if (string.IsNullOrEmpty(hairStyle)) hairStyle = PickHairStyle(displayName, gender);
             var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, hairStyle);
             ch.SetHairColor(hairColor);
             ch.ApplyClubColor(clubEmblemIndex);
+            bool male = gender == Gender.Male;
+            if (WearsCasual(_script) && ch.SetOutfit(AdvLook.CasualFor(male)))
+                ch.SetOutfitColors(AdvLook.CasualColorsFor(displayName, male));
             ch.SetAccessory(accessory ?? AdvAccessory.PickFor(displayName, gender == Gender.Male));
             ch.SetVisible(false);
 

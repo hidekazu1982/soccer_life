@@ -36,8 +36,7 @@ namespace SoccerLife.Adv
         const string DefaultHairStyle = "w05";
         const string ModelPathPrefix = "Adv/adv_";
         const string BodyTexPath = "Adv/adv_body";
-        const string SuitModelPath = "Adv/adv_suit";
-        const string SuitTexPath = "Adv/adv_body_suit";
+        const string OutfitTexPathPrefix = "Adv/adv_body_"; // 体は adv_〈服の番号〉.fbx
         const string HairTexPathPrefix = "Adv/adv_hair_";
 
         /// <summary>劇のキャラの髪型。adv_〈番号〉.fbx と adv_hair_〈番号〉.png の組。</summary>
@@ -97,16 +96,21 @@ namespace SoccerLife.Adv
         Texture2D _accessoryTex;
         string _accessoryId = "";
 
-        // スーツ（体の形・骨の並び・絵を差し替える）
+        // 服（体の形・骨の並び・絵を差し替える）
         SkinnedMeshRenderer _bodyRenderer;
         Mesh _uniformMesh;
         Transform[] _uniformBones;
         Texture _uniformTex;
-        bool _suit;
+        AdvOutfit _outfit = AdvOutfit.Uniform;
 
-        // スーツの形は 1 つだけ作り、全キャラで使い回す
-        static Mesh _suitMesh;
-        static string[] _suitBoneNames;
+        sealed class OutfitShape
+        {
+            public Mesh Mesh;
+            public string[] BoneNames;
+        }
+
+        // 服の形は種類ごとに 1 つだけ作り、全キャラで使い回す
+        static readonly Dictionary<string, OutfitShape> OutfitShapes = new Dictionary<string, OutfitShape>();
 
         Material _bodyMat;
         Material _hairMat;
@@ -766,76 +770,116 @@ namespace SoccerLife.Adv
             return RgbToColor(clubs[Mathf.Clamp(emblemIndex - 1, 0, clubs.Length - 1)].Color1st);
         }
 
-        public bool IsSuit => _suit;
+        /// <summary>クラブの 2 色目（ジャージの肩の色）。</summary>
+        public static Color ClubSecondColor(int emblemIndex)
+        {
+            var clubs = WorldFactory.Clubs;
+            if (clubs == null || clubs.Length == 0) return Color.white;
+            return RgbToColor(clubs[Mathf.Clamp(emblemIndex - 1, 0, clubs.Length - 1)].Color2nd);
+        }
 
-        /// <summary>
-        /// 体をスーツに替える（false でユニフォームに戻す）。頭・顔・髪・装飾・骨はそのまま。
-        /// 色は、スーツなら SetSuitColors、ユニフォームなら ApplyClubColor で付け直す。
-        /// </summary>
+        public AdvOutfit Outfit => _outfit;
+        public bool IsSuit => _outfit == AdvOutfit.Suit;
+
+        /// <summary>体をスーツに替える（false でユニフォームに戻す）。</summary>
         public bool SetSuit(bool on)
         {
-            if (on == _suit) return true;
+            return SetOutfit(on ? AdvOutfit.Suit : AdvOutfit.Uniform);
+        }
+
+        /// <summary>
+        /// 服を替える。頭・顔・髪・装飾・骨はそのまま、体の形と絵だけを差し替える。素材が使えなければ false で、今の服のまま。
+        /// 色は、ユニフォームなら ApplyClubColor、ほかは SetOutfitColors で付け直す。
+        /// </summary>
+        public bool SetOutfit(AdvOutfit outfit)
+        {
+            if (outfit == _outfit) return true;
             if (_bodyRenderer == null || _bodyMat == null) return false;
-            if (!on)
+            if (outfit == AdvOutfit.Uniform)
             {
                 _bodyRenderer.sharedMesh = _uniformMesh;
                 _bodyRenderer.bones = _uniformBones;
                 _bodyMat.mainTexture = _uniformTex;
-                _suit = false;
+                _outfit = outfit;
                 return true;
             }
 
-            var texture = Resources.Load<Texture2D>(SuitTexPath);
-            if (texture == null || !LoadSuitMesh())
+            string id = OutfitId(outfit);
+            var texture = Resources.Load<Texture2D>(OutfitTexPathPrefix + id);
+            var shape = LoadOutfit(id);
+            if (texture == null || shape == null)
             {
-                Debug.LogWarning("[Adv] スーツの体（" + SuitModelPath + "・" + SuitTexPath + "）が使えないので、ユニフォームのままにします");
+                Debug.LogWarning("[Adv] 服 " + id + " の体が使えないので、今の服のままにします");
                 return false;
             }
 
-            var bones = new Transform[_suitBoneNames.Length];
+            var bones = new Transform[shape.BoneNames.Length];
             for (int i = 0; i < bones.Length; i++)
             {
-                bones[i] = FindUnder(_model.transform, _suitBoneNames[i]);
+                bones[i] = FindUnder(_model.transform, shape.BoneNames[i]);
                 if (bones[i] != null) continue;
-                Debug.LogWarning("[Adv] スーツの骨 " + _suitBoneNames[i] + " が体にありません");
+                Debug.LogWarning("[Adv] 服 " + id + " の骨 " + shape.BoneNames[i] + " が体にありません");
                 return false;
             }
 
-            _uniformMesh = _bodyRenderer.sharedMesh;
-            _uniformBones = _bodyRenderer.bones;
-            _uniformTex = _bodyMat.mainTexture;
-            _bodyRenderer.sharedMesh = _suitMesh;
+            // 元に戻すための控えは、ユニフォームのときだけ取る（服から服へ続けて替えても失わない）
+            if (_outfit == AdvOutfit.Uniform)
+            {
+                _uniformMesh = _bodyRenderer.sharedMesh;
+                _uniformBones = _bodyRenderer.bones;
+                _uniformTex = _bodyMat.mainTexture;
+            }
+
+            _bodyRenderer.sharedMesh = shape.Mesh;
             _bodyRenderer.bones = bones;
             _bodyMat.mainTexture = texture;
-            _suit = true;
+            _outfit = outfit;
             return true;
         }
 
         /// <summary>スーツ（上着とズボン）・ネクタイ・靴の色。</summary>
         public void SetSuitColors(Color suit, Color tie, Color shoes)
         {
-            if (_bodyMat == null || !_suit) return;
-            _bodyMat.SetFloat("_KeyColorOn", 1f);
-            _bodyMat.SetColor("_ShirtColor", suit);
-            _bodyMat.SetColor("_ShortsColor", suit);
-            _bodyMat.SetColor("_SocksColor", tie);
-            _bodyMat.SetColor("_CleatColor", shoes);
+            SetOutfitColors(new AdvOutfitColors { Top = suit, Bottom = suit, Accent = tie, Shoes = shoes });
         }
 
-        /// <summary>スーツの形を読み、骨の元の姿勢を今の体に合わせ直す（書き出しごとの骨の向きや大きさの違いを消す）。</summary>
-        bool LoadSuitMesh()
+        /// <summary>服の 4 つの色。ユニフォームのときは何もしない（ApplyClubColor を使う）。</summary>
+        public void SetOutfitColors(AdvOutfitColors colors)
         {
-            if (_suitMesh != null) return true;
-            var suit = Resources.Load<GameObject>(SuitModelPath);
+            if (_bodyMat == null || _outfit == AdvOutfit.Uniform) return;
+            _bodyMat.SetFloat("_KeyColorOn", 1f);
+            _bodyMat.SetColor("_ShirtColor", colors.Top);
+            _bodyMat.SetColor("_ShortsColor", colors.Bottom);
+            _bodyMat.SetColor("_SocksColor", colors.Accent);
+            _bodyMat.SetColor("_CleatColor", colors.Shoes);
+        }
+
+        static string OutfitId(AdvOutfit outfit)
+        {
+            switch (outfit)
+            {
+                case AdvOutfit.Track: return "track";
+                case AdvOutfit.CasualMale: return "hoodie";
+                case AdvOutfit.CasualFemale: return "knit";
+                default: return "suit";
+            }
+        }
+
+        /// <summary>服の形を読み、骨の元の姿勢を今の体に合わせ直す（書き出しごとの骨の向きや大きさの違いを消す）。</summary>
+        OutfitShape LoadOutfit(string id)
+        {
+            OutfitShape shape;
+            if (OutfitShapes.TryGetValue(id, out shape) && shape.Mesh != null) return shape;
+            var model = Resources.Load<GameObject>(ModelPathPrefix + id);
             var body = Resources.Load<GameObject>(ModelPathPrefix + _hairStyle);
-            if (suit == null || body == null) return false;
+            if (model == null || body == null) return null;
             SkinnedMeshRenderer source = null;
-            foreach (var r in suit.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            foreach (var r in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (r.name.StartsWith("adv_body")) source = r;
-            if (source == null || source.sharedMesh == null) return false;
+            if (source == null || source.sharedMesh == null) return null;
 
             var mesh = UnityEngine.Object.Instantiate(source.sharedMesh);
-            mesh.name = "adv_suit_shared";
+            mesh.name = "adv_" + id + "_shared";
             mesh.hideFlags = HideFlags.DontSave;
             var from = source.bones;
             var names = new string[from.Length];
@@ -846,18 +890,18 @@ namespace SoccerLife.Adv
                 var to = FindUnder(body.transform, names[i]);
                 if (to == null)
                 {
-                    Debug.LogWarning("[Adv] スーツの骨 " + names[i] + " が体にありません");
+                    Debug.LogWarning("[Adv] 服 " + id + " の骨 " + names[i] + " が体にありません");
                     DestroySafe(mesh);
-                    return false;
+                    return null;
                 }
 
-                binds[i] = RestMatrix(body.transform, to).inverse * RestMatrix(suit.transform, from[i]) * binds[i];
+                binds[i] = RestMatrix(body.transform, to).inverse * RestMatrix(model.transform, from[i]) * binds[i];
             }
 
             mesh.bindposes = binds;
-            _suitMesh = mesh;
-            _suitBoneNames = names;
-            return true;
+            shape = new OutfitShape { Mesh = mesh, BoneNames = names };
+            OutfitShapes[id] = shape;
+            return shape;
         }
 
         /// <summary>元の姿勢での、骨の座標 → モデルを置いた場所の座標（モデルの大きさを含む）。</summary>
