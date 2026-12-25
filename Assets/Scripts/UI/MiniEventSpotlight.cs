@@ -18,6 +18,12 @@ namespace SoccerClub.UI
         static readonly Rect LeftCharacter = Sheet(-178f, 42f);
         static readonly Rect RightCharacter = Sheet(879f, 42f);
 
+        // 版 2.67：3D の写真（2 頭身）は、上の位置だと体がちょうどメッセージ枠の高さに来て隠れる。小さくして上げ、枠の上に胸元まで見せる。
+        const float PhotoHeight = 764f;
+        const float PhotoBottom = 936f;
+        static readonly Rect LeftPhoto = Photo(LeftCharacter);
+        static readonly Rect RightPhoto = Photo(RightCharacter);
+
         // message_facility（200:2 / 200:10）。枠 800×200、名前 400×60、所属 200×60、本文 720×120。
         const float LeftBoxX = 31f;
         const float RightBoxX = 1088f;
@@ -87,10 +93,12 @@ namespace SoccerClub.UI
                 // 版 2.11：16:9 の枠ではなく実際の画面全体に広げる（横長の端末で左右が切れていた）。比率を保って覆い、はみ出しは上下を切る。
                 GUI.DrawTexture(MatchBackdrop.FullScreen(), background, ScaleMode.ScaleAndCrop, false);
             bool result = cue.Beat >= 2;
+            var leftArea = AvatarPhotos.StandArea(photo ? LeftPhoto : LeftCharacter, _left);
+            var rightArea = AvatarPhotos.StandArea(photo ? RightPhoto : RightCharacter, _right);
             if (_left != null)
-                GUI.DrawTexture(TalkMotion.Apply(LeftCharacter, cue.Beat == 0 || result), AvatarLibrary.Face(_left, cue.Beat == 0 || result), ScaleMode.StretchToFill, true);
+                GUI.DrawTexture(TalkMotion.Apply(leftArea, cue.Beat == 0 || result), AvatarLibrary.Face(_left, cue.Beat == 0 || result), ScaleMode.StretchToFill, true);
             if (_right != null)
-                GUI.DrawTexture(TalkMotion.Apply(RightCharacter, cue.Beat == 1 || result), AvatarLibrary.Face(_right, cue.Beat == 1 || result), ScaleMode.StretchToFill, true);
+                GUI.DrawTexture(TalkMotion.Apply(rightArea, cue.Beat == 1 || result), AvatarLibrary.Face(_right, cue.Beat == 1 || result), ScaleMode.StretchToFill, true);
 
             if (result)
             {
@@ -189,6 +197,13 @@ namespace SoccerClub.UI
         static Rect Sheet(float frameX, float frameY)
         {
             return new Rect(frameX + 212f * Scale, frameY + 46f * Scale, 1622f * Scale, 1998f * Scale);
+        }
+
+        /// <summary>3D の写真の枠。中心の横の位置は 2D の枠と同じ。</summary>
+        static Rect Photo(Rect sheet)
+        {
+            float width = PhotoHeight * AvatarLibrary.SheetWidth / AvatarLibrary.SheetHeight;
+            return new Rect(sheet.center.x - width * 0.5f, PhotoBottom - PhotoHeight, width, PhotoHeight);
         }
 
         static void Fill(Rect rect, Color color, float radius)

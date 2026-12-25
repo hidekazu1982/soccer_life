@@ -106,7 +106,7 @@ namespace SoccerClub.UI
             DrawBackground(0.5f);
             EnsureStand(coach.Id, club, coach, null);
             if (_stand != null)
-                GUI.DrawTexture(TalkMotion.Apply(CharacterRect, true), AvatarLibrary.Face(_stand, true), ScaleMode.StretchToFill, true);
+                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(CharacterRect, _stand), true), AvatarLibrary.Face(_stand, true), ScaleMode.StretchToFill, true);
 
             var group = SkillCatalog.TrainingGroup(coach);
             string groupLabel = GroupLabel(group);
@@ -228,7 +228,7 @@ namespace SoccerClub.UI
 
             EnsureStand(player.Id, club, null, player);
             if (_stand != null)
-                GUI.DrawTexture(TalkMotion.Apply(CharacterRect, true), AvatarLibrary.Face(_stand, true), ScaleMode.StretchToFill, true);
+                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(CharacterRect, _stand), true), AvatarLibrary.Face(_stand, true), ScaleMode.StretchToFill, true);
 
             var group = PositionUtility.GroupOf(player.BestPosition());
             DrawMessage(GroupLabel(group), player.Name, AwakeLine(player));

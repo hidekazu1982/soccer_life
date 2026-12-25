@@ -11,14 +11,15 @@ namespace SoccerClub.UI
     /// </summary>
     public interface IPortraitStudio
     {
-        /// <summary>立ち絵。枠は 2D の立ち絵（AvatarLibrary.SheetWidth×SheetHeight）と同じ比率で、足元は下、頭は上に入る。使い終わったら Destroy する。</summary>
-        Texture2D Stand(string name, bool male, int emblemIndex, int pixelHeight, bool mouthOpen);
+        /// <summary>立ち絵。枠は 2D の立ち絵（AvatarLibrary.SheetWidth×SheetHeight）と同じ比率で、足元は下、頭は上に入る。使い終わったら Destroy する。
+        /// keepSize＝背の高い髪や耳があってもキャラの大きさを変えず、絵を上へ伸ばす（描くときは AvatarPhotos.StandArea を使う）。false なら全体を小さくして枠に入れる。</summary>
+        Texture2D Stand(string name, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize);
 
         /// <summary>頭から肩までの正方形の絵。swapColors＝シャツとパンツの色を入れ替える。使い終わったら Destroy する。</summary>
         Texture2D Bust(string name, bool male, int emblemIndex, bool swapColors, int size);
 
         /// <summary>スタッフの立ち絵。枠は選手と同じ。使い終わったら Destroy する。</summary>
-        Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen);
+        Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize);
 
         /// <summary>スタッフの頭から肩までの正方形の絵。使い終わったら Destroy する。</summary>
         Texture2D StaffBust(StaffLook look, int size);
@@ -71,14 +72,34 @@ namespace SoccerClub.UI
         /// <summary>試合の中継・テロップ・試合後の画面で写真を使うか（試合画面の設定に合わせる）。</summary>
         public static bool EnabledInMatch { get { return Studio != null && MatchScreenView.Wants3D(); } }
 
-        /// <summary>立ち絵。talkFace なら口を開いた絵も撮り、AvatarLibrary.Face で交互に出せるようにする。撮れなければ null。</summary>
+        /// <summary>
+        /// 立ち絵。撮れなければ null。talkFace（会話の画面）なら口を開いた絵も撮り、AvatarLibrary.Face で交互に出せるようにする。
+        /// 会話の画面では、ウサ耳や帽子があっても全員を同じ大きさで撮る。絵が枠より上に長くなるので、StandArea で広げた枠に描く。
+        /// </summary>
         public static Texture2D Stand(string name, Gender gender, int emblemIndex, int pixelHeight, bool talkFace)
         {
             if (Studio == null || string.IsNullOrEmpty(name)) return null;
             bool male = gender == Gender.Male;
-            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false);
-            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, true));
+            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false, talkFace);
+            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, true, true));
             return stand;
+        }
+
+        /// <summary>立ち絵を描く枠。絵が上に長いとき（ウサ耳など）は、足元と幅はそのままで、上へ広げる。ふつうの絵なら area のまま。</summary>
+        public static Rect StandArea(Rect area, Texture2D stand)
+        {
+            float tall = StandTall(stand);
+            if (tall <= 1f) return area;
+            float height = area.height * tall;
+            return new Rect(area.x, area.yMax - height, area.width, height);
+        }
+
+        /// <summary>立ち絵の縦の長さが、いつもの枠（SheetWidth×SheetHeight）の何倍か。1 以上。</summary>
+        public static float StandTall(Texture2D stand)
+        {
+            if (stand == null || stand.width <= 0) return 1f;
+            float tall = stand.height * (float)AvatarLibrary.SheetWidth / (stand.width * (float)AvatarLibrary.SheetHeight);
+            return tall > 1.01f ? tall : 1f; // 端数の丸めは無視する
         }
 
         /// <summary>会議室の背景。3D の写真を使うときは 3D の部屋、使わないときは今までの絵。</summary>
@@ -111,8 +132,8 @@ namespace SoccerClub.UI
         {
             if (Studio == null || staff == null) return null;
             var look = LookOf(staff, emblemIndex, outfit);
-            var stand = Studio.StaffStand(look, pixelHeight, false);
-            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.StaffStand(look, pixelHeight, true));
+            var stand = Studio.StaffStand(look, pixelHeight, false, talkFace);
+            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.StaffStand(look, pixelHeight, true, true));
             return stand;
         }
 

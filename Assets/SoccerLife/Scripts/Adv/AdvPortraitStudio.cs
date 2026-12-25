@@ -51,13 +51,19 @@ namespace SoccerLife.Adv
             if (_root != null && Time.unscaledTime - _lastUse > IdleCloseSeconds) Close();
         }
 
-        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen)
+        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize)
         {
             if (!Dress(displayName, male, emblemIndex, false, mouthOpen, 0f)) return null;
+            return ShootStand(pixelHeight, keepSize);
+        }
+
+        /// <summary>とがった髪やウサ耳で枠から出る人は、keepSize なら大きさを変えずに絵を上へ伸ばし、そうでなければ全体を小さくして枠に入れる。</summary>
+        Texture2D ShootStand(int pixelHeight, bool keepSize)
+        {
             int height = pixelHeight > 0 ? pixelHeight : AvatarLibrary.SheetHeight;
             int width = Mathf.RoundToInt(height * AvatarLibrary.SheetWidth / (float)AvatarLibrary.SheetHeight);
-            // とがった髪やウサ耳で枠から出る人は、全体を小さくして入れる
             float tall = Mathf.Max(StandHeight, Top() + TopMargin + FootMargin);
+            if (keepSize) height = Mathf.RoundToInt(height * tall / StandHeight);
             return Shoot(-FootMargin, tall, width, height);
         }
 
@@ -68,13 +74,10 @@ namespace SoccerLife.Adv
             return Shoot(BustBottom, top - BustBottom, size, size);
         }
 
-        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen)
+        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize)
         {
             if (!DressStaff(look, mouthOpen, 0f)) return null;
-            int height = pixelHeight > 0 ? pixelHeight : AvatarLibrary.SheetHeight;
-            int width = Mathf.RoundToInt(height * AvatarLibrary.SheetWidth / (float)AvatarLibrary.SheetHeight);
-            float tall = Mathf.Max(StandHeight, Top() + TopMargin + FootMargin);
-            return Shoot(-FootMargin, tall, width, height);
+            return ShootStand(pixelHeight, keepSize);
         }
 
         public Texture2D StaffBust(StaffLook look, int size)

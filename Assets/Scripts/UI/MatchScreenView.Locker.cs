@@ -125,7 +125,7 @@ namespace SoccerClub.UI
             if (manager != null)
             {
                 GUI.color = managerSpeaks ? Color.white : new Color(0.7f, 0.7f, 0.7f, 1f);
-                GUI.DrawTexture(TalkMotion.Apply(LkManagerFigure, managerSpeaks && typing), AvatarLibrary.Face(manager, managerSpeaks && typing), ScaleMode.StretchToFill, true);
+                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(LkManagerFigure, manager), managerSpeaks && typing), AvatarLibrary.Face(manager, managerSpeaks && typing), ScaleMode.StretchToFill, true);
                 GUI.color = Color.white;
             }
 
@@ -139,7 +139,7 @@ namespace SoccerClub.UI
                     var rect = LkCaptainFigure;
                     rect.x += (GameRunner.ReferenceWidth + GameRunner.HorizontalEdgeInset - rect.x) * (1f - enter);
                     bool talking = step == LockerCaptain && typing;
-                    GUI.DrawTexture(TalkMotion.Apply(rect, talking), AvatarLibrary.Face(captain, talking), ScaleMode.StretchToFill, true);
+                    GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(rect, captain), talking), AvatarLibrary.Face(captain, talking), ScaleMode.StretchToFill, true);
                 }
             }
 

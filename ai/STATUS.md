@@ -14,6 +14,42 @@
 
 ---
 
+## 2026-12-26 T-072 会話の画面の立ち絵：ウサ耳や帽子でキャラが小さくなるのをやめ、2 人の会話で体が窓に隠れないようにする（作業役）
+- 変えたファイル：`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/MatchScreenView.Locker.cs`、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`Assets/Scripts/UI/MeetingRoomView.cs`、`Assets/Scripts/UI/MiniEventSpotlight.cs`、`Assets/Scripts/UI/SkillTrainingView.cs`、`Assets/Scripts/UI/SponsorOfferView.cs`、`Assets/Scripts/UI/SupportEventView.cs`、`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-072/unity_talk_left.png`、`ai/assets/T-072/unity_talk_both.png`、`ai/assets/T-072/unity_meeting.png`、`ai/assets/T-072/unity_interview.png`
+- したこと：
+  - **手順 1（パッチ適用・改行コードと BOM 維持・コンパイル）**：
+    - `ai/assets/T-072/T-072.patch` を 9 ファイルへ適用し、改行コードと BOM を既存ファイルに合わせて維持（`AdvPortraitStudio.cs` は CRLF・BOM なし、`SponsorOfferView.cs` は LF・BOM あり、ほか 7 ファイルは LF・BOM なし）。
+    - Unity で `AssetDatabase.Refresh` を実行し、エラー 0 件・新しい警告 0 件でコンパイル成功を確認。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **手順 3（後処理）**：PlayMode 終了後、`PlayerPrefs` の `main_view_3d=1` を確認し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+  - **完了条件 1〜6 の確認結果（Unity 6000.3.26f1 PlayMode 実機検証・目視照合・ピクセル計測）**：
+    1. 2 人の会話での顔の大きさ比較（ウサ耳 vs 耳無し・`unity_talk_left.png`）：OK（差 3% 以内）
+       - 所属選手の耳無し（`くり` / `hair=w08` / `acc=`）とウサ耳（`みのり` / `hair=w05` / `acc=ears_bunny`）で立ち絵を生成：`くり` `811×999`（`StandTall=1.0000`）、`みのり` `811×1232`（`StandTall=1.2332`）。帽子持ち（`けんた13`）も `811×1055`（`StandTall=1.0561`）でキャラ本体を縮めずに上へ伸びることを確認。
+       - 実画面 `unity_talk_left.png`（1920×1080）上で左右の瞳中心間距離を計測：左（耳無し `くり`）**`151.48 px`**、右（ウサ耳 `みのり`）**`152.26 px`**、差 **`0.78 px`（`0.51%` ≤ 3%）**。単体 Stand テクスチャ（`811×999` vs `811×1232`）上でも瞳中心間距離 `208.67 px` vs `203.56 px`（差 `2.45%` ≤ 3%、変更前の縮小版 `talkFace=false` は `162.31 px` で差 `22.2%`）。
+    2. 窓の上の胸元表示（左だけ話す・右が返事をする・結果の 3 場面・`unity_talk_left.png`・`unity_talk_both.png`）：OK
+       - 左だけ話す（beat=0・`unity_talk_left.png`）・右が返事をする（beat=1・`unity_talk_both.png`）・結果（beat=2・確認用撮影）の 3 場面とも、メッセージ窓の上に 2 人とも黄色いシャツの胸元〜腰（ズボン上端）がしっかり見えることを確認。
+       - 足元が見える場面（左だけ話すときの右の人、結果のときの両方の人）の見え方：足元下端が `y=936`（画面下端 1080 から 144px 上）にあり、3D の広場背景の上に靴底が見える。広場の段差や芝の上に靴が重なるとわずかに浮いて見える箇所はあるものの、立ち絵としての配置バランスは自然で見本どおり（大きく不自然には見えない）。
+    3. 口パクと話すときの伸び縮み（ウサ耳含む）：OK
+       - ウサ耳（`みのり`）の口閉じ vs 口開き（`AvatarLibrary.Face(stand, true)`）：どちらも `811×1232`（`StandTall=1.2332`）、非透明領域バウンズは `x=[150,703], y=[4,1209]` で完全一致、口以外の領域（上部 `y>559`・下部 `y<299`）のピクセル差はともに **`0 px`** でずれなし。耳無し（`くり`）も `811×999`・バウンズ `x=[133,703], y=[4,925]` で完全一致。
+       - `TalkMotion.Apply(AvatarPhotos.StandArea(baseRect, tBunny), true)`：`StandArea` が足元 `yMax=936.00` と幅 `620.14` を保ったまま上へ広がり（`height=942.19`）、`TalkMotion.Apply` 後も `yMaxDiff=0.0000`, `cxDiff=0.0000` で足元・中央基準のまま伸び縮みし、絵のずれや大きさ変化なし。
+    4. 会議室・試合後インタビュー・スポンサー契約（`unity_meeting.png`・`unity_interview.png`）：OK
+       - 会議室（`unity_meeting.png`）：ウサ耳の選手（`みのり`）と耳無しの GM（スーツ）が同じ大きさで並び、横・縦のつぶれなし。ウサ耳の先は仕様どおり画面上端で自然に切れる。
+       - 試合後のヒーローインタビュー（`unity_interview.png`）：ウサ耳の選手（`みのり`）が耳の無い選手と同じ大きさ・比率で表示され、横や縦につぶれないことを確認。
+       - スポンサー契約（営業部 `そうた`・耳無し・確認用撮影）：従来と同じ大きさ・位置・見え方であることを目視確認。
+    5. クラブハウスの選手詳細（ウサ耳）：OK
+       - `AvatarPhotos.Stand(みのり, ..., talkFace=false)` が `811×999`（`StandTall=1.0000`）で枠内に収まることを確認。また実 `ClubDialogView.DrawMainDetail`（`みのり`）を撮影して目視確認し、前と同じように詳細パネルの枠内にきれいに収まることを確認。
+    6. 設定を 2D にしたときの 2 人の会話：OK
+       - `PlayerPrefs` `main_view_3d = 0` にすると `AvatarPhotos.Enabled == false` になり、`MiniEventSpotlight` で 2D の立ち絵が従来位置（`LeftCharacter`・`RightCharacter`）に出ることを撮影・目視確認（確認後 `main_view_3d = 1` に復元）。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・プロジェクト由来の新しい警告 0 件。Unity AI Assistant パッケージの Account API 警告 1 件および PlayMode 遷移時の MCP Handshake キャンセル警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 会話の画面で、ウサギ耳や帽子の選手だけ小さく見えるのを修正`
+  - `- 2人の会話で、選手の体がメッセージの窓に隠れないように位置と大きさを調整`
+- コミット：（直後に `67f10ed` へスクリーンショット 4 枚・`ai/STATUS.md`・`ai/TASKS.md` を統合して T-072 の 1 コミットにする）
+- 気になったこと：
+  - PlayMode 遷移直後に最初の計測コマンドを続けて送った際、ドメインリロードと重なり MCP 応答が 3 分タイムアウトしました（`Builds/agy-status.txt` に `UNITY RESTARTED` なし）。決まりどおり `Unity_ReadConsole` で疎通を確認してから続け、以降はすべて正常に完了しました。
+
+---
+
 ## 2026-12-26 T-071 あごの下の穴をふさぎ、髪型 w09 のおでこをふさぐ余分な髪を取る（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Adv/adv_uniform.fbx`、`Assets/SoccerLife/Resources/Adv/adv_w09.fbx`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-071/unity_chin.png`、`ai/assets/T-071/unity_w09.png`
 - したこと：

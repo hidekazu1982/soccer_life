@@ -345,9 +345,13 @@ namespace SoccerClub.UI
             if (texture != null)
             {
                 // 絵の上から 75% ほど（頭から胸まで。キャラクターは頭が大きいので多めに）が枠の高さに入るように伸ばし、下を切る。
+                // ウサ耳などで絵が上に長い人は、大きさを変えず、枠を上へ広げて描く。
+                float tall = AvatarPhotos.StandTall(texture);
                 float h = bust.height / 0.75f;
+                float over = h * (tall - 1f);
+                h *= tall;
                 float w = h * (texture.width / (float)texture.height);
-                GUI.BeginGroup(bust);
+                GUI.BeginGroup(new Rect(bust.x, bust.y - over, bust.width, bust.height + over));
                 GUI.color = white;
                 GUI.DrawTexture(new Rect((bust.width - w) * 0.5f, 0f, w, h), texture, ScaleMode.StretchToFill, true);
                 GUI.EndGroup();
