@@ -76,6 +76,7 @@ namespace SoccerLife.Theater
         string _groundAsset = "";
         float _groundTile = 4f;
         bool _indoor;
+        bool _stageLights;
         string _fixedLight = ""; // light_fixed の行。時間帯を変えても光を変えない（「昼」か「水中」）
         readonly Dictionary<string, Vector3> _wings = new Dictionary<string, Vector3>();
         readonly List<Material> _ownedMaterials = new List<Material>();
@@ -670,6 +671,30 @@ namespace SoccerLife.Theater
             }
             if (_lanternGlowGo != null) _lanternGlowGo.SetActive(tod == TheaterTimeOfDay.Night);
             if (_shadowMat != null) _shadowMat.SetColor("_Color", shadowTint);
+        }
+
+        /// <summary>
+        /// 舞台の上だけを照明で明るくする（優勝の場面）。物は昼のような暖かい光、背景と地面は夜のまま。
+        /// SetTimeOfDay を呼ぶと元に戻るので、そのあとに呼ぶ。
+        /// </summary>
+        public void UseStageLights()
+        {
+            var light = new Color(1.00f, 0.97f, 0.90f, 1f);
+            var shade = new Color(0.80f, 0.76f, 0.80f, 1f);
+            if (_groundMat != null && _light != null && !_stageLights)
+            {
+                // 地面は物と同じ光を受けるので、光が変わった分だけ地面の色で打ち消す
+                Color night = _light.color;
+                Color nightShade = _groundMat.GetColor("_ShadeColor");
+                Color k = new Color(night.r / light.r, night.g / light.g, night.b / light.b, 1f);
+                _groundMat.SetColor("_Color", _groundMat.GetColor("_Color") * k);
+                _groundMat.SetColor("_ShadeColor", new Color(nightShade.r / k.r, nightShade.g / k.g, nightShade.b / k.b, 1f));
+            }
+
+            _stageLights = true;
+            if (_light != null) _light.color = light;
+            foreach (var pm in _propMats)
+                if (pm != null) pm.SetColor("_ShadeColor", shade);
         }
 
         /// <summary>時間帯に合わせたキャラ用の体・髪ティントと顔ティントを返す（夜も顔が暗くなりすぎないように調整）。</summary>

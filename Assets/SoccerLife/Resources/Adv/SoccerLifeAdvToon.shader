@@ -26,6 +26,7 @@ Shader "SoccerLife/AdvToon"
         _OutlineOuterPush ("Outline Outer Push (m, hair only)", Float) = 0
         _UseSmoothNormal ("Use Smooth Normal (UV3) For Outline", Range(0, 1)) = 0
         _StencilRef ("Stencil Ref (hair = 1)", Float) = 0
+        _FaceTint ("Face Tint (sRGB, body only)", Color) = (1,1,1,1)
     }
     SubShader
     {
@@ -60,14 +61,17 @@ Shader "SoccerLife/AdvToon"
             float _SatThreshold;
             float _HueRange;
             float _HueSoftness;
+            fixed4 _FaceTint;
 
-            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
+            // face.x：1 なら顔の正面（AdvCharacter が体のメッシュに付ける。髪や装飾には無いので 0）
+            struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; float2 face : TEXCOORD1; };
             struct v2f
             {
                 float4 pos : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float3 n : TEXCOORD1;
                 float3 worldPos : TEXCOORD2;
+                float face : TEXCOORD3;
             };
 
             float3 RgbToHsv(float3 c)
@@ -118,6 +122,7 @@ Shader "SoccerLife/AdvToon"
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
                 o.n = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.face = v.face.x;
                 return o;
             }
 
@@ -125,7 +130,9 @@ Shader "SoccerLife/AdvToon"
             {
                 float3 srgb = tex2D(_MainTex, i.uv).rgb;
                 if (_KeyColorOn > 0.5) srgb = Recolor(srgb);
-                srgb *= _Color.rgb;
+                // 顔の絵は眉から下にしか塗りが無い。おでこは体の面が見えるので、顔の絵と同じ色にし、影も付けない
+                float face = _KeyColorOn > 0.5 ? saturate(i.face) : 0.0;
+                srgb *= lerp(_Color.rgb, _FaceTint.rgb, face);
 
                 // Blender 試作と同じ Linear 空間で髪ティント・明暗2段階・縁の光を計算する
                 float3 lin = GammaToLinearSpace(saturate(srgb));
@@ -135,7 +142,7 @@ Shader "SoccerLife/AdvToon"
                 float3 l = normalize(_WorldSpaceLightPos0.xyz);
                 float ndl = saturate(dot(n, l));
                 float lit = smoothstep(_Threshold - 0.03, _Threshold + 0.03, ndl);
-                lin *= lerp(_ShadeColor.rgb, float3(1.0, 1.0, 1.0), lit);
+                lin *= lerp(_ShadeColor.rgb, float3(1.0, 1.0, 1.0), max(lit, face));
 
                 // 縁の光（LayerWeight Facing 相当）
                 float3 v = normalize(_WorldSpaceCameraPos.xyz - i.worldPos);

@@ -14,6 +14,50 @@
 
 ---
 
+## 2026-12-25 T-069 優勝の場面：カップを両手で抱えたままにし、選手をスポットライトで照らす。髪を上げた子のおでこの濃い影も直す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvToon.shader`、`Assets/SoccerLife/Resources/Theater/TheaterBeam.shader`（と `.meta`）、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Theater/AwardScene.cs`、`Assets/SoccerLife/Scripts/Theater/StageBeams.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-069/unity_start.png`、`ai/assets/T-069/unity_cheer.png`、`ai/assets/T-069/unity_forehead.png`
+- したこと：
+  - **手順 1（パッチ適用・改行コード統一・コンパイル）**：
+    - `ai/assets/T-069/T-069.patch` を 6 ファイル（既存 4・新規 2）へクリーンに適用し、BOM なし・改行コードを既存ファイルに統一（`AdvCharacter.cs`・`TheaterSet.cs` は CRLF、`SoccerLifeAdvToon.shader`・`AwardScene.cs` および新規の `TheaterBeam.shader`・`StageBeams.cs` は LF）。
+    - Unity で `AssetDatabase.Refresh` を実行し、新規 2 ファイルの `.meta` 生成とエラー 0 件でのコンパイル成功を確認。
+  - **手順 2（変更履歴）**：`CHANGES_NEXT.md`（BOM あり・LF 維持）に指定の 2 行を追記。
+  - **手順 3（後処理）**：PlayMode 終了後、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+  - **完了条件 1〜7 の確認結果（Unity 6000.3.26f1 実機検証・目視照合）**：
+    1. カップの位置・両手との追従・跳ね追従：OK
+       - キャプテン（`けんた3` / `u04`）の `prop_trophy` が `hips` に付き、始まり（`unity_start.png`）で `trophyX=[1999.860, 2000.140]`, `trophyY=[0.470, 0.833]`, `trophyZ=[0.160, 0.354]`、`forearm.L=(1999.870, 0.752, 0.106)`, `forearm.R=(2000.130, 0.752, 0.106)` と両手の間に収まり、体や顔（`headY=0.840`）に埋まらないことを確認。
+       - 喜び中（`unity_cheer.png`）にキャプテンもみんなと一緒に跳ねた際、`maxHipsDy=0.0899`, `maxTrophyDy=0.0899`, `maxRelYDrift=0.0000`, `maxHandDrift=0.0013` で始まりから終わりまでカップが両手から離れずに一緒に動くことを確認。
+    2. 明るさ・スポットライト・文字・板のふち：OK
+       - `unity_start.png`・`unity_cheer.png` を目視確認。選手・台・ボードが暖かい光（`lightColor=RGBA(1.000, 0.970, 0.900, 1.000)`）で明るく照らされ、背景と芝は夜のまま。
+       - 光のすじは選手の顔を白くせず、「CHAMPIONS」の文字もくっきり読め、光の板の四角いふちも見えないことを確認。
+       - ほかの夜の劇（`TheaterSet("七夕")`・夜）のライト色は `RGBA(0.620, 0.680, 0.950, 1.000)` のままで、`UseStageLights` が他劇に影響しないことも確認。
+    3. 光の広がり・帽子／動物の耳のキャプテン：OK
+       - 始まり（`unity_start.png`）では後ろ 5 本の光のすじがキャプテンへ集まり（角度 `[32.6, 16.9, -1.2, -17.6, -30.6]`）、喜び始めると（`unity_cheer.png`）外へ広がる（`[-13.5, -11.1, -1.3, 10.4, 15.7]`）ことを数値と目視で確認。
+       - 帽子キャプテン（`れん1` / `hat_cap`）・動物の耳キャプテン（`ゆい3` / `ears_bear`）ともに装飾が外されず（`kept=True`）、カップと干渉せず自然な形であることを目視・ログ確認。
+    4. タップ・AUTO・倍速・2 回連続での光の後始末：OK
+       - 手動タップ：構築前タップ無視（`True`）、1 回目タップで喜び開始（`True`）、喜び後 0.5s タップで終了せず（`True`）、1.1s タップで終了（`True`）。
+       - AUTO：2.3s で未喜び（`True`）、2.5s で喜び（`True`）、喜び後 6.4s で未終了（`True`）、6.6s で終了（`True`）。
+       - 倍速：`TheaterStage.TickAward` で T-067 どおり `dt * (_fast ? 2f : 1f)` 動作を確認。
+       - 2 回連続実行で 1 回目 `Dispose` 後の残存 `StageBeam`=`0`、2 回目生成数=`8`、2 回目 `Dispose` 後=`0` で前の回の光が残らないことを確認。
+    5. おでこ（髪を上げた髪型 × 昼・夕方・夜、前髪あり・横顔・耳・首・スーツ・浴衣）：OK
+       - `ai/assets/T-069/unity_forehead.png`（`u04`・`m05`・`m04`・`w07` × 昼・夕方・夜）を撮影し目視確認。全時間帯・全髪型でおでこに濃い影や色の境目が出ないことを確認。
+       - 別撮影で前髪あり（`w05`・`m06`）、横顔（`u04` ±55° 昼・夜）、スーツ（昼・夜）、浴衣（男女・夜）を目視確認。横顔・耳・首の影と前髪ありの見え方は従来どおりで、スーツ・浴衣でもおでこがきれいに出ることを確認。
+    6. 選手の写真（顔・立ち絵）と試合の 3D：OK
+       - PlayMode で実 `AvatarPhotos.Studio`（`AdvPortraitStudio`）から `u04`・`m05` の顔（`Bust` 512×512）と立ち絵（`Stand` 高さ 512）を撮影し目視確認。おでこがきれいでほかに変わった所が無いことを確認。
+       - PlayMode で `MatchPitchStage(11, 0, false)` の `"goal"` 場面（14 人全員を `u04`・`m05` に設定、`t=3.6s`）を撮影し目視確認。試合 3D でもおでこがきれいでほかに変わった所が無いことを確認。
+    7. 場面の fps と 3 回くり返し前後のメモリ・メッシュ・材質数：OK（増え続けない）
+       - 場面の fps（スポットライト広がり＋11 人跳ね＋テープ 84 本＋1920×1080 描画中、ウォームアップ 4 コマ＋計測 36 コマ）：**`590.4 fps`**（平均 `1.694 ms/f`、最大 `2.265 ms/f`。エディタ計測のため実機の重さは端末で確認）。
+       - 3 回くり返し前後（ウォームアップ後、`UnloadUnusedAssets`＋`GC.Collect` 後）：
+         - 開始前：メモリ **`872.41 MB`**（GC `890.09 MB`） / Mesh **`193`** / Material **`154`** / Texture2D `2,229`
+         - 3 回後：メモリ **`873.71 MB`**（GC `887.05 MB`） / Mesh **`193`** / Material **`154`** / Texture2D `2,229`
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件、`[Adv]`・`[Theater]`・`[Match3D]` の警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 優勝の場面を、スポットライトで照らし、カップを胸の前に抱える形に変更`
+  - `- 髪を上げた選手のおでこに濃い影が出るのを修正`
+- コミット：（直後に `4664053` へスクリーンショット 3 枚と `ai/STATUS.md` を統合して T-069 の 1 コミットにする）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-25 T-067 リーグ優勝とカップ優勝の場面を、3D で見せる（作業役）
 - 変えたファイル：`Assets/Scripts/Competition/CupService.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/Core/GameSession.Title.cs`（と `.meta`）、`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Theater/AwardScene.cs`（と `.meta`）、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-067/unity_hold.png`、`ai/assets/T-067/unity_lift.png`、`ai/assets/T-067/unity_banner_cup.png`
 - したこと：

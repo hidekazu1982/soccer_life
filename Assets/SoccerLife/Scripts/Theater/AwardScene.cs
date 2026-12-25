@@ -9,15 +9,14 @@ using UnityEngine;
 namespace SoccerLife.Theater
 {
     /// <summary>
-    /// 優勝の場面。11 人が台に並び、キャプテンがカップを胸に持つ → 頭の上に掲げる → 金と銀のテープが降る。
+    /// 優勝の場面。11 人が台に並び、キャプテンがカップを両手で胸の前に抱える。スポットライトがキャプテンから全員へ広がり、みんなが跳ね、金と銀のテープが降る。
     /// 舞台は TheaterSets.csv の「優勝」。役者は 1 コマに 1 人ずつ作る（始まりで長く止まらないように）。
     /// </summary>
     public sealed class AwardScene : IDisposable
     {
-        const float HoldSeconds = 2.4f;      // カップを胸に持って並ぶ時間
-        const float LiftSeconds = 0.45f;     // 掲げるまで
-        const float TapAfterLift = 1.0f;     // 掲げてから、タップで終われるまで
-        const float AutoAfterLift = 6.5f;    // AUTO のとき、掲げてから終わるまで
+        const float HoldSeconds = 2.4f;      // 並んでから、喜ぶまで
+        const float TapAfterCheer = 1.0f;    // 喜び始めてから、タップで終われるまで
+        const float AutoAfterCheer = 6.5f;   // AUTO のとき、喜び始めてから終わるまで
         const float FadeSeconds = 0.5f;
         const int TapeCount = 84;
         const float TapeTop = 3.3f;
@@ -49,9 +48,9 @@ namespace SoccerLife.Theater
         readonly TheaterSet _set;
         readonly List<Member> _members = new List<Member>();
         readonly List<Tape> _tapes = new List<Tape>();
-        Transform _cup;
+        StageBeams _beams;
         float _time;
-        float _liftTime = -1f;
+        float _cheerTime = -1f;
         bool _built;
         bool _finished;
         bool _disposed;
@@ -67,7 +66,7 @@ namespace SoccerLife.Theater
         }
 
         public bool IsFinished { get { return _finished; } }
-        public bool Lifted { get { return _liftTime >= 0f; } }
+        public bool Cheering { get { return _cheerTime >= 0f; } }
 
         void BuildNext()
         {
@@ -79,11 +78,11 @@ namespace SoccerLife.Theater
             }
 
             BuildTapes();
-            _set.SetTimeOfDay(TheaterTimeOfDay.Night); // あとから足した物にも夜の色を付ける
-            Color body;
-            Color face;
-            _set.GetActorLightingTint(out body, out face);
-            for (int i = 0; i < _members.Count; i++) _members[i].Character.SetLightingTint(body, face);
+            _set.SetTimeOfDay(TheaterTimeOfDay.Night);
+            _set.UseStageLights(); // 背景と芝は夜のまま、台と選手だけを照らす。あとから足した物（カップなど）にも効くように、最後に呼ぶ
+            _beams = new StageBeams(_set.Root, TheaterSet.TheaterLayer);
+            for (int i = 0; i < _members.Count; i++)
+                _members[i].Character.SetLightingTint(new Color(1f, 0.985f, 0.95f, 1f), new Color(1f, 1f, 0.985f, 1f));
             // キャプテンの近くから始めて、全員が入る所まで引く
             _set.SnapCamera(new Vector3(0f, 1.25f, 5.6f), new Vector3(0f, 1.05f, 0f));
             _set.ResetCamera(HoldSeconds * 0.85f);
@@ -104,10 +103,7 @@ namespace SoccerLife.Theater
             var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, AdvLook.HairStyleFor(name, male));
             ch.SetHairColor(AdvLook.HairColorFor(name));
             ch.ApplyClubColor(_request.EmblemIndex);
-            // カップを頭の上に掲げる人は、帽子と動物の耳を外す（カップとぶつかる）
-            string accessory = AdvAccessory.PickFor(name, male);
-            if (index == 0 && (accessory.StartsWith("hat_") || accessory.StartsWith("ears_"))) accessory = "";
-            ch.SetAccessory(accessory);
+            ch.SetAccessory(AdvAccessory.PickFor(name, male));
             ch.TrySetExpressionByName("笑顔");
             ch.SetLocalPosition(spot.Position);
             ch.SetYaw(spot.Yaw);
@@ -117,9 +113,9 @@ namespace SoccerLife.Theater
             ch.SetArms(index == 0 || plate || certificate ? AdvCharacter.ArmPose.Hold : AdvCharacter.ArmPose.Cheer, true);
             ch.Tick(0.001f); // 体のひねりを止めた形にしてから、物を骨に付ける
 
-            // 跳ねたときに一緒に動くように、体の骨に付ける。カップだけは動かすので、キャラの足もとを原点にする
+            // 跳ねたときに一緒に動くように、体の骨に付ける
             Attach(ch, "prop_medal", Vector3.zero, 1f, ch.FindBone("spine"));
-            if (index == 0) _cup = Attach(ch, "prop_trophy", new Vector3(0f, 0.05f, 0.235f), 0.50f, null);
+            if (index == 0) Attach(ch, "prop_trophy", new Vector3(0f, 0.05f, 0.235f), 0.50f, ch.FindBone("hips"));
             else if (plate) Attach(ch, "prop_winplate", new Vector3(0f, 0.035f, 0.235f), 0.92f, ch.FindBone("hips"));
             else if (certificate) Attach(ch, "prop_certificate", new Vector3(0f, 0.13f, 0.235f), 1.05f, ch.FindBone("hips"));
             _members.Add(new Member { Character = ch, Pos = spot.Position, NextJump = 0.25f * (index % 4) });
@@ -163,16 +159,13 @@ namespace SoccerLife.Theater
             }
         }
 
-        void StartLift()
+        void StartCheer()
         {
-            if (_liftTime >= 0f) return;
-            _liftTime = 0f;
+            if (_cheerTime >= 0f) return;
+            _cheerTime = 0f;
             _set.ResetCamera(0.6f);
             for (int i = 0; i < _members.Count; i++)
-            {
                 _members[i].Character.TrySetExpressionByName(i % 3 == 1 ? "笑顔" : "キラキラ");
-                if (i == 0) _members[i].Character.SetArms(AdvCharacter.ArmPose.Lift);
-            }
 
             for (int i = 0; i < _tapes.Count; i++)
                 if (_tapes[i].Body != null) _tapes[i].Body.gameObject.SetActive(true);
@@ -188,26 +181,19 @@ namespace SoccerLife.Theater
             }
 
             _time += dt;
-            if (_liftTime < 0f && _time >= HoldSeconds) StartLift();
-            else if (_liftTime >= 0f)
+            if (_cheerTime < 0f && _time >= HoldSeconds) StartCheer();
+            else if (_cheerTime >= 0f)
             {
-                _liftTime += dt;
-                if (auto && _liftTime >= AutoAfterLift) _finished = true;
+                _cheerTime += dt;
+                if (auto && _cheerTime >= AutoAfterCheer) _finished = true;
             }
 
-            if (_cup != null && _liftTime >= 0f)
-            {
-                float k = Mathf.Clamp01(_liftTime / LiftSeconds);
-                k = k * k * (3f - 2f * k);
-                // 顔の前を通らないように、いったん前へふくらませて頭の上へ
-                _cup.localPosition = Vector3.Lerp(new Vector3(0f, 0.05f, 0.235f), new Vector3(0f, 0.985f, 0.02f), k) + Vector3.forward * (0.22f * Mathf.Sin(k * Mathf.PI));
-                _cup.localScale = Vector3.one * Mathf.Lerp(0.50f, 0.62f, k);
-            }
+            if (_beams != null) _beams.Tick(dt, _cheerTime >= 0f);
 
             for (int i = 0; i < _members.Count; i++)
             {
                 var m = _members[i];
-                if (_liftTime >= 0f && i != 0)
+                if (_cheerTime >= 0f)
                 {
                     m.NextJump -= dt;
                     if (m.NextJump <= 0f)
@@ -220,7 +206,7 @@ namespace SoccerLife.Theater
                 m.Character.Tick(dt);
             }
 
-            if (_liftTime >= 0f)
+            if (_cheerTime >= 0f)
             {
                 for (int i = 0; i < _tapes.Count; i++)
                 {
@@ -238,12 +224,12 @@ namespace SoccerLife.Theater
             _set.Render();
         }
 
-        /// <summary>1 回目のタップで掲げる。掲げたあとのタップで終わる。</summary>
+        /// <summary>1 回目のタップで喜び始める。そのあとのタップで終わる。</summary>
         public void OnTap()
         {
             if (!_built || _finished) return;
-            if (_liftTime < 0f) StartLift();
-            else if (_liftTime >= TapAfterLift) _finished = true;
+            if (_cheerTime < 0f) StartCheer();
+            else if (_cheerTime >= TapAfterCheer) _finished = true;
         }
 
         /// <summary>1920×1080 の座標で描く。</summary>
@@ -260,9 +246,9 @@ namespace SoccerLife.Theater
 
             GUI.color = Color.white;
             if (_set.Texture != null) GUI.DrawTexture(full, _set.Texture, ScaleMode.StretchToFill, false);
-            if (_liftTime >= 0f)
+            if (_cheerTime >= 0f)
             {
-                float k = Mathf.Clamp01((_liftTime - 0.3f) / 0.35f);
+                float k = Mathf.Clamp01((_cheerTime - 0.3f) / 0.35f);
                 k = 1f - (1f - k) * (1f - k);
                 float x = Mathf.Lerp(-1920f, 0f, k);
                 Fill(new Rect(x, 850f, 1920f, 176f), new Color(0.10f, 0.15f, 0.33f, 0.90f));
@@ -271,7 +257,7 @@ namespace SoccerLife.Theater
                 GUI.color = Color.white;
                 GUI.Label(new Rect(x, 858f, 1920f, 100f), _request.Title ?? "", _titleStyle);
                 GUI.Label(new Rect(x, 954f, 1920f, 56f), _request.Sub ?? "", _subStyle);
-                if (_liftTime >= TapAfterLift && Mathf.Repeat(_liftTime, 1f) < 0.65f)
+                if (_cheerTime >= TapAfterCheer && Mathf.Repeat(_cheerTime, 1f) < 0.65f)
                     GUI.Label(new Rect(1760f, 950f, 120f, 60f), "▼", _nextStyle);
             }
 
@@ -311,7 +297,8 @@ namespace SoccerLife.Theater
             for (int i = 0; i < _members.Count; i++) _members[i].Character.Dispose();
             _members.Clear();
             _tapes.Clear();
-            _cup = null;
+            if (_beams != null) _beams.Dispose();
+            _beams = null;
             _set.Dispose();
         }
     }

@@ -690,7 +690,11 @@ namespace SoccerLife.Adv
         {
             _bodyHairTint = bodyHairTint;
             _faceTint = faceTint;
-            if (_bodyMat != null) _bodyMat.SetColor("_Color", bodyHairTint);
+            if (_bodyMat != null)
+            {
+                _bodyMat.SetColor("_Color", bodyHairTint);
+                _bodyMat.SetColor("_FaceTint", faceTint);
+            }
             if (_hairMat != null) _hairMat.SetColor("_Color", bodyHairTint);
             if (_accessoryMat != null) _accessoryMat.SetColor("_Color", bodyHairTint);
             if (_faceMat != null) _faceMat.SetColor("_Color", faceTint);
@@ -722,9 +726,7 @@ namespace SoccerLife.Adv
             /// <summary>胸の前で物を持つ。</summary>
             Hold,
             /// <summary>両手を横に上げて喜ぶ。</summary>
-            Cheer,
-            /// <summary>両手を高く上げる（カップを掲げる）。</summary>
-            Lift
+            Cheer
         }
 
         ArmPose _armPose = ArmPose.Normal;
@@ -744,7 +746,7 @@ namespace SoccerLife.Adv
         // 正の数＝腕を下げる、負の数＝上げる
         static float ArmSpreadOf(ArmPose pose)
         {
-            return pose == ArmPose.Hold ? 40f : pose == ArmPose.Lift ? -105f : pose == ArmPose.Cheer ? -82f : 28f;
+            return pose == ArmPose.Hold ? 40f : pose == ArmPose.Cheer ? -82f : 28f;
         }
 
         /// <summary>歩いた距離に応じて歩きの足の位相を進める。</summary>
@@ -997,9 +999,53 @@ namespace SoccerLife.Adv
             }
 
             mesh.bindposes = binds;
+            MarkFace(mesh, body.transform, names);
             shape = new OutfitShape { Mesh = mesh, BoneNames = names };
             OutfitShapes[id] = shape;
             return shape;
+        }
+
+        /// <summary>
+        /// 顔の正面の点に、UV2 の x で印（0〜1）を付ける。顔の絵が塗られていないおでこを、顔の絵と同じ色で描くため（SoccerLife/AdvToon の face）。
+        /// 印は、頭の骨に付き、前を向き、あごより上にある点。横へ回りこむほど 0 に近づく。
+        /// </summary>
+        static void MarkFace(Mesh mesh, Transform body, string[] boneNames)
+        {
+            int head = Array.IndexOf(boneNames, "head");
+            var bone = head >= 0 ? FindUnder(body, "head") : null;
+            if (bone == null) return;
+            var rest = RestMatrix(body, bone);
+            float headHeight = rest.MultiplyPoint3x4(Vector3.zero).y; // 頭の骨の付け根。背を 1 としたとき 0.42
+            if (headHeight <= 0f) return;
+            var toModel = rest * mesh.bindposes[head];
+            var verts = mesh.vertices;
+            var normals = mesh.normals;
+            var weights = mesh.boneWeights;
+            if (normals.Length != verts.Length || weights.Length != verts.Length) return;
+            var marks = new List<Vector2>(verts.Length);
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var w = weights[i];
+                float onHead = (w.boneIndex0 == head ? w.weight0 : 0f) + (w.boneIndex1 == head ? w.weight1 : 0f)
+                    + (w.boneIndex2 == head ? w.weight2 : 0f) + (w.boneIndex3 == head ? w.weight3 : 0f);
+                float mark = 0f;
+                if (onHead > 0.5f)
+                {
+                    float height = toModel.MultiplyPoint3x4(verts[i]).y / headHeight * 0.42f;
+                    float front = toModel.MultiplyVector(normals[i]).normalized.z; // モデルの前は +Z
+                    mark = SmoothRange(-0.05f, 0.35f, front) * SmoothRange(0.46f, 0.50f, height);
+                }
+
+                marks.Add(new Vector2(mark, 0f));
+            }
+
+            mesh.SetUVs(1, marks);
+        }
+
+        static float SmoothRange(float from, float to, float value)
+        {
+            float t = Mathf.Clamp01((value - from) / (to - from));
+            return t * t * (3f - 2f * t);
         }
 
         /// <summary>元の姿勢での、骨の座標 → モデルを置いた場所の座標（モデルの大きさを含む）。</summary>
