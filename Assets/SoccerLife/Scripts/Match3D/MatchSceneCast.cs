@@ -7,8 +7,8 @@ using SoccerLife.Adv;
 namespace SoccerLife.Match3D
 {
     /// <summary>
-    /// 試合の回に出た選手を、3D の場面の役に当てる。打った人・パスを出した人・奪った人・キーパーは本人の髪型と髪の色と装飾にし、
-    /// ほかの役は、同じクラブの先発から髪型の合う人を探して入れる。作っておいた体の数（髪型ごと）を超えないようにする。
+    /// 試合の回に出た選手を、3D の場面の役に当てる。打った人・パスを出した人・奪った人・キーパーは、その回の本人。
+    /// ほかの役には、同じクラブの先発を順に入れる。だから全員が、本人の髪型・髪の色・装飾で出る。
     /// </summary>
     public static class MatchSceneCast
     {
@@ -17,70 +17,54 @@ namespace SoccerLife.Match3D
         public static MatchPitchStage.ActorLook[] Build(MatchPitchStage stage, string id, MatchResult result, DuelEvent duel, bool homeAttacks)
         {
             var actors = stage.SceneActors(id);
-            if (actors == null) return null;
-            var capacity = new int[SoccerMotionData.HairIds.Length];
-            for (int i = 0; i < capacity.Length; i++) capacity[i] = stage.HairCapacity(i);
-            return Build(actors, capacity, result, duel, homeAttacks);
+            return actors == null ? null : Build(actors, result, duel, homeAttacks);
         }
 
-        public static MatchPitchStage.ActorLook[] Build(SceneActorInfo[] actors, int[] capacity, MatchResult result, DuelEvent duel, bool homeAttacks)
+        public static MatchPitchStage.ActorLook[] Build(SceneActorInfo[] actors, MatchResult result, DuelEvent duel, bool homeAttacks)
         {
             int n = actors.Length;
-            var hair = new int[n];
             var players = new Player[n];
-            for (int i = 0; i < n; i++) hair[i] = actors[i].Hair;
 
             // 主役：攻撃の 1 人目と 2 人目、守備の 1 人目、キーパー（場面の並びは export2.py と同じ）
             int firstAttack = Find(actors, KitAttack, 0), secondAttack = Find(actors, KitAttack, firstAttack + 1);
             int keeper = Find(actors, KitKeeper, 0), firstDefense = Find(actors, KitDefense, 0);
-            var heroes = new List<int>();
             if (duel.Breakthrough)
             {
                 // 1 人目＝パスを出した人、2 人目＝打った人
-                Put(players, heroes, secondAttack, duel.Attacker);
-                Put(players, heroes, firstAttack, duel.Assister != null ? duel.Assister : PasserOf(duel));
-                Put(players, heroes, keeper, duel.Goalkeeper);
+                Put(players, secondAttack, duel.Attacker);
+                Put(players, firstAttack, duel.Assister != null ? duel.Assister : PasserOf(duel));
             }
             else
             {
-                Put(players, heroes, firstAttack, duel.Attacker);
-                Put(players, heroes, firstDefense, StopperOf(duel));
+                Put(players, firstAttack, duel.Attacker);
+                Put(players, firstDefense, StopperOf(duel));
             }
-
-            foreach (int i in heroes)
-            {
-                int want = System.Array.IndexOf(SoccerMotionData.HairIds, AdvLook.HairStyleFor(players[i].Name, players[i].Gender == Gender.Male));
-                if (want < 0 || hair[i] == want) continue;
-                // 主役でない人が、その髪型を持っていれば取りかえる。いなければ、余っている体を使う
-                int other = -1;
-                for (int k = 0; k < n && other < 0; k++)
-                    if (hair[k] == want && !heroes.Contains(k)) other = k;
-                if (other >= 0) hair[other] = hair[i];
-                else if (Count(hair, want) >= capacity[want]) continue;
-                hair[i] = want;
-            }
+            Put(players, keeper, duel.Goalkeeper);
 
             var used = new HashSet<Player>();
-            foreach (int i in heroes) used.Add(players[i]);
+            foreach (var p in players) if (p != null) used.Add(p);
             var attackXi = homeAttacks ? result.HomeXi : result.AwayXi;
             var defenseXi = homeAttacks ? result.AwayXi : result.HomeXi;
             var looks = new MatchPitchStage.ActorLook[n];
             for (int i = 0; i < n; i++)
             {
-                if (players[i] == null && actors[i].Kit != KitKeeper)
-                    players[i] = Fitting(actors[i].Kit == KitAttack ? attackXi : defenseXi, SoccerMotionData.HairIds[hair[i]], used);
-                looks[i].Hair = hair[i];
+                // 攻撃の役は前の選手から、守備の役は後ろの選手から入れる
+                if (players[i] == null)
+                    players[i] = Next(actors[i].Kit == KitAttack ? attackXi : defenseXi, actors[i].Kit == KitKeeper, actors[i].Kit == KitAttack, used);
                 var p = players[i];
                 if (p == null)
                 {
+                    looks[i].HairStyle = SoccerMotionData.HairIds[actors[i].Hair];
                     looks[i].HairColor = actors[i].HairColor;
                     looks[i].Accessory = "";
                     continue;
                 }
 
                 used.Add(p);
+                bool male = p.Gender == Gender.Male;
+                looks[i].HairStyle = AdvLook.HairStyleFor(p.Name, male);
                 looks[i].HairColor = AdvLook.HairColorIndexFor(p.Name);
-                looks[i].Accessory = AdvAccessory.PickFor(p.Name, p.Gender == Gender.Male);
+                looks[i].Accessory = AdvAccessory.PickFor(p.Name, male);
             }
 
             return looks;
@@ -93,18 +77,10 @@ namespace SoccerLife.Match3D
             return -1;
         }
 
-        static void Put(Player[] players, List<int> heroes, int slot, Player player)
+        static void Put(Player[] players, int slot, Player player)
         {
             if (slot < 0 || player == null || System.Array.IndexOf(players, player) >= 0) return;
             players[slot] = player;
-            heroes.Add(slot);
-        }
-
-        static int Count(int[] values, int value)
-        {
-            int n = 0;
-            foreach (int v in values) if (v == value) n++;
-            return n;
         }
 
         /// <summary>最後にボールを持った人の、1 つ前に持っていた人。</summary>
@@ -135,14 +111,15 @@ namespace SoccerLife.Match3D
             return null;
         }
 
-        /// <summary>先発から、髪型が合う人を探す。いなければ null（場面の見本の見た目になる）。</summary>
-        static Player Fitting(LineupSlot[] xi, string hairStyle, HashSet<Player> used)
+        /// <summary>先発から、まだ出ていない人を 1 人。いなければ null（場面の見本の見た目になる）。</summary>
+        static Player Next(LineupSlot[] xi, bool keeper, bool fromFront, HashSet<Player> used)
         {
             if (xi == null) return null;
-            foreach (var slot in xi)
+            for (int k = 0; k < xi.Length; k++)
             {
-                if (slot == null || slot.Player == null || slot.Slot == Position.GK || used.Contains(slot.Player)) continue;
-                if (AdvLook.HairStyleFor(slot.Player.Name, slot.Player.Gender == Gender.Male) == hairStyle) return slot.Player;
+                var slot = xi[fromFront ? xi.Length - 1 - k : k];
+                if (slot == null || slot.Player == null || (slot.Slot == Position.GK) != keeper || used.Contains(slot.Player)) continue;
+                return slot.Player;
             }
             return null;
         }

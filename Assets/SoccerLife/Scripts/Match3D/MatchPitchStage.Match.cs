@@ -1,4 +1,5 @@
 using SoccerClub.World;
+using SoccerLife.Adv;
 using UnityEngine;
 
 namespace SoccerLife.Match3D
@@ -6,10 +7,10 @@ namespace SoccerLife.Match3D
     /// <summary>MatchPitchStage のうち、本番の試合画面から使う部分。時刻は試合画面が決める。</summary>
     public sealed partial class MatchPitchStage
     {
-        /// <summary>場面の 1 人の見た目。髪型は SoccerMotionData.HairIds、髪の色は HairPresetColors の番号。</summary>
+        /// <summary>場面の 1 人の見た目。髪型は AdvCharacter の髪型の id、髪の色は HairPresetColors の番号。</summary>
         public struct ActorLook
         {
-            public int Hair;
+            public string HairStyle;
             public int HairColor;
             public string Accessory;
         }
@@ -17,6 +18,7 @@ namespace SoccerLife.Match3D
         bool _mirror;            // 左へ攻める（アウェイの攻撃）
         bool _homeAttacks = true;
         float _matchTime = -1f;  // 0 以上なら、この時刻の絵を出す
+        int _preparedStyles;     // 先に読んでおいた髪型の数
 
         /// <summary>場面の id（goal・save など）の番号。無ければ -1。</summary>
         public int FindScene(string id)
@@ -41,17 +43,12 @@ namespace SoccerLife.Match3D
             return i < 0 ? null : _motion.Scenes[i].Actors;
         }
 
-        /// <summary>髪型ごとに、同時に出せる人数（全部の場面の中でいちばん多い数）。</summary>
-        public int HairCapacity(int hair)
+        /// <summary>同時に出る人数（全部の場面の中でいちばん多い数）。</summary>
+        public int ActorCapacity()
         {
             if (!LoadMotion()) return 0;
             int most = 0;
-            foreach (var s in _motion.Scenes)
-            {
-                int n = 0;
-                foreach (var a in s.Actors) if (a.Hair == hair) n++;
-                most = Mathf.Max(most, n);
-            }
+            foreach (var s in _motion.Scenes) most = Mathf.Max(most, s.Actors.Length);
             return most;
         }
 
@@ -66,22 +63,22 @@ namespace SoccerLife.Match3D
             return gap < 0.10f && ColorGap(first, second) > gap * 2f;
         }
 
-        /// <summary>試合の前に、場面に出る選手を先に作っておく（1回に1人）。まだ残っていれば true。</summary>
+        /// <summary>試合の前に、場面に出る選手の体と、全部の髪型を先に用意しておく（1回に1つ）。まだ残っていれば true。</summary>
         public bool PrepareNextActor()
         {
             if (!LoadMotion()) return false;
-            for (int hair = 0; hair < SoccerMotionData.HairIds.Length; hair++)
+            int females = AdvCharacter.FemaleHairStyles.Length, styles = females + AdvCharacter.MaleHairStyles.Length;
+            if (_pool.Count < ActorCapacity())
             {
-                int need = HairCapacity(hair);
-                int have = 0;
-                foreach (var p in _pool) if (p.Hair == hair) have++;
-                if (have >= need) continue;
-                var made = NewActor(hair);
+                var made = NewActor(SoccerMotionData.HairIds[_pool.Count % SoccerMotionData.HairIds.Length]);
                 made.Character.SetVisible(false);
                 if (made.Shadow != null) made.Shadow.gameObject.SetActive(false);
                 return true;
             }
-            return false;
+            if (_preparedStyles >= styles) return false;
+            int i = _preparedStyles++;
+            AdvCharacter.PrepareHairStyle(i < females ? AdvCharacter.FemaleHairStyles[i] : AdvCharacter.MaleHairStyles[i - females]);
+            return true;
         }
 
         /// <summary>
@@ -109,8 +106,8 @@ namespace SoccerLife.Match3D
             {
                 var a = _scene.Actors[i];
                 int emblem = a.Kit == 0 ? attack : a.Kit == 1 ? defense : keeper;
-                if (looks != null && i < looks.Length) _acting.Add(Acquire(looks[i].Hair, looks[i].HairColor, emblem, looks[i].Accessory ?? ""));
-                else _acting.Add(Acquire(a.Hair, a.HairColor, emblem));
+                if (looks != null && i < looks.Length) _acting.Add(Acquire(looks[i].HairStyle, looks[i].HairColor, emblem, looks[i].Accessory ?? ""));
+                else _acting.Add(Acquire(SoccerMotionData.HairIds[a.Hair], a.HairColor, emblem));
             }
             PlaceCast();
             ApplyMotion();

@@ -39,8 +39,8 @@ namespace SoccerLife.Adv
         const string HairTexPathPrefix = "Adv/adv_hair_";
 
         /// <summary>劇のキャラの髪型。adv_〈番号〉.fbx と adv_hair_〈番号〉.png の組。</summary>
-        public static readonly string[] FemaleHairStyles = { "w05", "w01", "w08" };
-        public static readonly string[] MaleHairStyles = { "m03", "m05" };
+        public static readonly string[] FemaleHairStyles = { "w05", "w01", "w08", "w04", "w07", "w09" };
+        public static readonly string[] MaleHairStyles = { "m03", "m05", "m04", "m06", "u04" };
         const string ExpressionsCsvPath = "Adv/AdvExpressions";
 
         const float BlinkMinInterval = 2.5f;
@@ -99,7 +99,11 @@ namespace SoccerLife.Adv
         Material _hairMat;
         Material _faceMat;
         Material _browMat;
-        Mesh _hairMesh;
+        Renderer _hairRenderer;
+
+        // 髪型ごとに 1 つ。全キャラで使い回すので、キャラを片づけても残す
+        static readonly Dictionary<string, Mesh> SmoothHairMeshes = new Dictionary<string, Mesh>();
+        static readonly Dictionary<string, Texture2D> HairTextures = new Dictionary<string, Texture2D>();
 
         int _expIndex;
         Color _hairColor = HairPresetColors[0];
@@ -154,7 +158,7 @@ namespace SoccerLife.Adv
                 ? _bones[2].position
                 : (_root != null ? _root.transform.position + Vector3.up * 0.72f : Vector3.zero);
 
-        readonly string _hairStyle = DefaultHairStyle;
+        string _hairStyle = DefaultHairStyle;
         public string HairStyle => _hairStyle;
         public string AccessoryId => _accessoryId;
 
@@ -315,7 +319,8 @@ namespace SoccerLife.Adv
                 else if (r.name.StartsWith("adv_hair") && _hairMat != null)
                 {
                     r.sharedMaterial = _hairMat;
-                    BuildHairSmoothNormals(r);
+                    _hairRenderer = r;
+                    ApplyHair(MeshOf(r), hairTex);
                 }
                 else if (r.name.StartsWith("adv_face") && _faceMat != null) r.sharedMaterial = _faceMat;
                 else if (r.name.StartsWith("adv_brow") && _browMat != null) r.sharedMaterial = _browMat;
@@ -325,27 +330,28 @@ namespace SoccerLife.Adv
         /// <summary>
         /// 髪の輪郭線用に、同じ位置の頂点の法線を（面の角度の重みで）平均して UV3 に入れる。
         /// 髪は硬い角で法線が割れているため、そのまま膨らませると輪郭線がちぎれてギザギザになる。塗りの法線は変えない。
+        /// 直した形は髪型ごとに 1 つだけ作り、全キャラで使い回す。
         /// </summary>
-        void BuildHairSmoothNormals(Renderer hair)
+        static Mesh SmoothHairMesh(string style, Mesh src)
         {
-            var filter = hair.GetComponent<MeshFilter>();
-            var skinned = hair as SkinnedMeshRenderer;
-            Mesh src = filter != null ? filter.sharedMesh : (skinned != null ? skinned.sharedMesh : null);
-            if (src == null) return;
+            Mesh mesh;
+            if (SmoothHairMeshes.TryGetValue(style, out mesh) && mesh != null) return mesh;
+            if (src == null) return null;
             if (!src.isReadable)
             {
-                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_〈髪型〉.fbx の Read/Write を有効にしてください）");
-                return;
+                Debug.LogWarning("[Adv] 髪のメッシュが読み取り不可のため、輪郭線はふつうの法線で描きます（adv_" + style + ".fbx の Read/Write を有効にしてください）");
+                return null;
             }
 
-            _hairMesh = UnityEngine.Object.Instantiate(src);
-            _hairMesh.name = "adv_hair_smooth";
-            var verts = _hairMesh.vertices;
-            var normals = _hairMesh.normals;
-            var tris = _hairMesh.triangles;
+            mesh = UnityEngine.Object.Instantiate(src);
+            mesh.name = "adv_hair_smooth_" + style;
+            mesh.hideFlags = HideFlags.DontSave;
+            var verts = mesh.vertices;
+            var normals = mesh.normals;
+            var tris = mesh.triangles;
 
             // 位置が同じ頂点を 1 つのまとまりにする
-            float cell = Mathf.Max(_hairMesh.bounds.size.magnitude * 1e-5f, 1e-9f);
+            float cell = Mathf.Max(mesh.bounds.size.magnitude * 1e-5f, 1e-9f);
             var groupOf = new int[verts.Length];
             var groups = new Dictionary<Vector3Int, int>();
             for (int i = 0; i < verts.Length; i++)
@@ -377,11 +383,79 @@ namespace SoccerLife.Adv
                 Vector3 n = SafeNormalize(sum[groupOf[i]]);
                 smooth.Add(n == Vector3.zero && i < normals.Length ? normals[i] : n);
             }
-            _hairMesh.SetUVs(3, smooth);
+            mesh.SetUVs(3, smooth);
+            SmoothHairMeshes[style] = mesh;
+            return mesh;
+        }
 
-            if (filter != null) filter.sharedMesh = _hairMesh;
-            else skinned.sharedMesh = _hairMesh;
-            _hairMat.SetFloat("_UseSmoothNormal", 1f);
+        /// <summary>髪の部品に、その髪型の形と絵を入れる。</summary>
+        void ApplyHair(Mesh src, Texture2D texture)
+        {
+            var smooth = SmoothHairMesh(_hairStyle, src);
+            var mesh = smooth != null ? smooth : src;
+            var filter = _hairRenderer.GetComponent<MeshFilter>();
+            var skinned = _hairRenderer as SkinnedMeshRenderer;
+            if (filter != null) filter.sharedMesh = mesh;
+            else if (skinned != null) skinned.sharedMesh = mesh;
+            _hairMat.mainTexture = texture;
+            _hairMat.SetFloat("_UseSmoothNormal", smooth != null ? 1f : 0f);
+        }
+
+        static Renderer FindHair(GameObject model)
+        {
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+                if (r.name.StartsWith("adv_hair")) return r;
+            return null;
+        }
+
+        static Mesh MeshOf(Renderer r)
+        {
+            var filter = r.GetComponent<MeshFilter>();
+            if (filter != null) return filter.sharedMesh;
+            var skinned = r as SkinnedMeshRenderer;
+            return skinned != null ? skinned.sharedMesh : null;
+        }
+
+        /// <summary>髪型の形と絵を先に読んでおく（1 つ作るのに時間がかかるため）。</summary>
+        public static void PrepareHairStyle(string style)
+        {
+            var prefab = Resources.Load<GameObject>(ModelPathPrefix + style);
+            var hair = prefab != null ? FindHair(prefab) : null;
+            if (hair != null) SmoothHairMesh(style, MeshOf(hair));
+            var texture = Resources.Load<Texture2D>(HairTexPathPrefix + style);
+            if (texture != null) HairTextures[style] = texture;
+        }
+
+        /// <summary>
+        /// 髪型だけを替える（体・顔・骨はそのまま）。髪は頭の骨に付いた動かない部品なので、形と絵を差し替えれば済む。
+        /// 付けている装飾も、新しい髪型の位置に合わせ直す。
+        /// </summary>
+        public bool SetHairStyle(string style)
+        {
+            if (string.IsNullOrEmpty(style) || style == _hairStyle) return true;
+            if (_hairRenderer == null || _hairMat == null) return false;
+            var prefab = Resources.Load<GameObject>(ModelPathPrefix + style);
+            var src = prefab != null ? FindHair(prefab) : null;
+            Texture2D texture;
+            if (!HairTextures.TryGetValue(style, out texture) || texture == null) texture = Resources.Load<Texture2D>(HairTexPathPrefix + style);
+            if (src == null || texture == null)
+            {
+                Debug.LogWarning("[Adv] 髪型 " + style + " のモデルか絵が無いので、" + _hairStyle + " のままにします");
+                return false;
+            }
+
+            string accessory = _accessoryId;
+            SetAccessory("");
+            _hairStyle = style;
+            _model.name = "adv_" + style;
+            var from = src.transform;
+            var to = _hairRenderer.transform;
+            to.localPosition = from.localPosition;
+            to.localRotation = from.localRotation;
+            to.localScale = from.localScale;
+            ApplyHair(MeshOf(src), texture);
+            SetAccessory(accessory);
+            return true;
         }
 
         static Vector3 SafeNormalize(Vector3 v)
@@ -1050,7 +1124,7 @@ namespace SoccerLife.Adv
             _accessory = null;
             if (_accessoryMat != null) { DestroySafe(_accessoryMat); _accessoryMat = null; }
             if (_accessoryTex != null) { DestroySafe(_accessoryTex); _accessoryTex = null; }
-            if (_hairMesh != null) { DestroySafe(_hairMesh); _hairMesh = null; }
+            _hairRenderer = null;
             if (_bodyMat != null) { DestroySafe(_bodyMat); _bodyMat = null; }
             if (_hairMat != null) { DestroySafe(_hairMat); _hairMat = null; }
             if (_faceMat != null) { DestroySafe(_faceMat); _faceMat = null; }

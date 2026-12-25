@@ -19,7 +19,6 @@ namespace SoccerLife.Match3D
             public SoccerPoseRig Rig;
             public Transform Shadow;
             public Vector3 ShadowScale;
-            public int Hair;
             public int Face = -1;
             public bool Used;
         }
@@ -63,7 +62,7 @@ namespace SoccerLife.Match3D
             _scene = _motion.Scenes[index];
             int gk = FindKeeperClub();
             foreach (var a in _scene.Actors)
-                _acting.Add(Acquire(a.Hair, a.HairColor, a.Kit == 0 ? _homeEmblem : a.Kit == 1 ? _awayEmblem : gk));
+                _acting.Add(Acquire(SoccerMotionData.HairIds[a.Hair], a.HairColor, a.Kit == 0 ? _homeEmblem : a.Kit == 1 ? _awayEmblem : gk));
             PlaceCast();
             ApplyMotion();
         }
@@ -75,7 +74,7 @@ namespace SoccerLife.Match3D
             StartMotion();
             _clip = _motion.Clips[index];
             bool keeper = _clip.Id.StartsWith("gk_");
-            _acting.Add(Acquire(0, 0, keeper ? FindKeeperClub() : _homeEmblem));
+            _acting.Add(Acquire(SoccerMotionData.HairIds[0], 0, keeper ? FindKeeperClub() : _homeEmblem));
             PlaceCast();
             _ball.gameObject.SetActive(false);
             _cam.transform.localPosition = new Vector3(0.05f, 1.1f, -4.9f);
@@ -112,9 +111,9 @@ namespace SoccerLife.Match3D
             if (_ball != null) _ball.gameObject.SetActive(true);
         }
 
-        MotionActor NewActor(int hair)
+        MotionActor NewActor(string hairStyle)
         {
-            var a = new MotionActor { Hair = hair, Character = new AdvCharacter(Layer, _root.transform, SoccerMotionData.HairIds[hair]) };
+            var a = new MotionActor { Character = new AdvCharacter(Layer, _root.transform, hairStyle) };
             a.Rig = new SoccerPoseRig(a.Character);
             a.Shadow = NewBlobShadow();
             if (a.Shadow != null) a.ShadowScale = a.Shadow.localScale;
@@ -122,18 +121,26 @@ namespace SoccerLife.Match3D
             return a;
         }
 
-        MotionActor Acquire(int hair, int hairColor, int emblem, string accessory = null)
+        /// <summary>空いている体を 1 つ使う。同じ髪型の体があればそれを、無ければ髪だけ付け替える。</summary>
+        MotionActor Acquire(string hairStyle, int hairColor, int emblem, string accessory = null)
         {
             MotionActor a = null;
             foreach (var p in _pool)
-                if (!p.Used && p.Hair == hair) { a = p; break; }
-            if (a == null) a = NewActor(hair);
+            {
+                if (p.Used) continue;
+                if (a == null) a = p;
+                if (p.Character.HairStyle != hairStyle) continue;
+                a = p;
+                break;
+            }
+            if (a == null) a = NewActor(hairStyle);
+            else a.Character.SetHairStyle(hairStyle);
             a.Used = true;
             a.Face = -1;
             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
             a.Character.ApplyClubColor(emblem, emblem == _awayEmblem && _awaySwap);
             // 確認画面では、出る順番を名前の代わりにして装飾を決める
-            a.Character.SetAccessory(accessory ?? AdvAccessory.PickFor("見本" + _acting.Count, SoccerMotionData.HairIds[hair].StartsWith("m")));
+            a.Character.SetAccessory(accessory ?? AdvAccessory.PickFor("見本" + _acting.Count, System.Array.IndexOf(AdvCharacter.MaleHairStyles, hairStyle) >= 0));
             a.Character.SetVisible(true);
             if (a.Shadow != null) a.Shadow.gameObject.SetActive(true);
             return a;
