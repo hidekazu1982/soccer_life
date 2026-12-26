@@ -14,6 +14,46 @@
 
 ---
 
+## 2026-12-27 T-094 メイン画面のエンブレムと矢印を、見本の大きさにする（作業役：今回だけ Claude Code）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.MainChrome.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/GrowthLogView.cs`（コメントだけ）、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）。エンブレムの余白の表と描く関数 `DrawFitEmblem` は、T-091 で `ClubDialogView.Flat.cs` に入れたものを使う（新しいファイルは無し）
+- したこと：
+  1. エンブレム：余白を除いた部分を 132 に、比を変えずに収め、真ん中にそろえた。絵は読み取りできない設定なので、20 個分の数字を表で持つ。`emblem_10`・`emblem_16` のふちにある細い線のごみは、数えず描かない。
+     - 132 いっぱいだと角が丸から出る絵があるので、いちばん遠い点が丸の半径の 96.5% をこえないように小さくする。小さくなるのは `emblem_05`（123×110）・`emblem_14`（118×130）・`emblem_19`（120×98）の 3 つ。
+  2. 相手のエンブレム：同じやり方で、丸 88 の中の 74。
+  3. `flat_next`：見える矢印の幅を 38 にし、矢印の中心を丸の中心に合わせた（絵は 76 で描く。84 いっぱいで描くと、見える幅は 42 になるため）。
+  4. 日送り・試合開始の札は、AUTO 中もうすくしない。押せないことは前と同じ。
+  5. 「フル」「デバッグ」は、メイン画面でキャラの詳細を開いている間は描かず、当たりも無くした。デバッグのメニューを開いたまま詳細を開いたときは、メニューを閉じる。
+  6. `GrowthLogView.cs` のコメントを `Flat/flat_pickup_*` に直した。
+- 確かめたこと（Unity の外）：
+  - `Assets/Scripts` の全 .cs を、別の環境の .NET（Unity 2021.3 の参照）でコンパイルした。`TitleScreenView.cs` 149 行目（Unity 6 だけの機能。今回は触っていない）を除いてエラー 0、警告は前からある `MiniEventDirector.cs` の 2 件だけ。
+  - 元の絵とコードの表を使い、20 個を計算どおりに並べた絵を作って見た。全部丸の中に収まり、真ん中にある。**これは Unity の画面ではない。**
+- Unity Console のエラー：確かめられなかった（フォルダの読み書きだけで、Unity を動かせないため）
+- **確かめていないこと**：Unity でのコンパイル、完了条件 1・2 の Unity の画面、AUTO 中の札の色、詳細を開いたときの「フル」「デバッグ」。`ai/assets/T-094/` の 3 枚は撮っていない。シーンの開き直しもしていない。
+- CHANGES_NEXT.md：記載なし（指示どおり）
+- コミット：`T-094 …` の 1 つ（2026-12-27、ユーザーの了承をもらって、指示役が PC で実行）
+- 気になったこと：エンブレムの絵を差し替えたら、`ClubDialogView.Flat.cs` の表 `EmblemArtBounds` も直す必要がある。
+
+---
+
+## 2026-12-27 T-091 MENU の画面を、フラットデザインにする（作業役：Antigravity の続きを、今回だけ Claude Code）
+- 変えたファイル：`Assets/Scripts/UI/ClubDialogView.FlatMenu.cs`（新規。.meta あり）、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/Core/GameRunner.cs`（お知らせを隠す所だけ）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
+- したこと：
+  - Antigravity が残したコードを、最後のコミット（`479f80c`）の `DrawMenu`・`DrawDisplaySettings`・`DrawVolume`・`DrawResetConfirm` と読み比べた。音量（タップと引きずり）・2D／3D・距離・角度・試合画面・行き先 3 つ・リセットは、呼ぶものと押せる条件が前と同じ。位置と大きさの数字は、タスクの指示と合っている。
+  - 足した直し 2 つ：
+    - MENU のエンブレムも絵の余白で小さかった（白い丸 200 の中で約 130×124）。余白を除いて 164 に収める `DrawFitEmblem` を `ClubDialogView.Flat.cs` に作って使った（見本に合わせた大きさ）。
+    - シーズンのお知らせ (360, 136, 1200×64) が MENU のクラブ名と音量に重なるので、MENU を開いている間は描かない。閉じるとまた出る。
+  - リセットの「消去する」は、コードを読んで、前と同じ 3 つ（確認を閉じる・`_resetRequested`・`Close`）だけをすることを確かめた。押していない。
+- 確かめたこと（Unity の外）：T-094 と同じ方法で、T-091 だけの状態もコンパイルした（結果も同じ）。Antigravity が残したコードは、12/26 23:03 ごろに Unity が作った `SoccerClub.dll` に入っていたので、直しを足す前のものは Unity でコンパイルできている。
+- Unity Console のエラー：確かめられなかった（フォルダの読み書きだけで、Unity を動かせないため）
+- **確かめていないこと**：足した直しの Unity でのコンパイル、完了条件 1〜3 の画面と操作（見本との並び、いちばん長いクラブ名・秘書の文、音量・切り替え・行き先・キャンセルを実際に押すこと）。`ai/assets/T-091/` の 2 枚は撮っていない。シーンの開き直しもしていない。
+- CHANGES_NEXT.md：`- MENUの画面を、フラットな見た目に変更`（前回追記ずみ）
+- コミット：`T-091 …` の 1 つ（2026-12-27、ユーザーの了承をもらって、指示役が PC で実行）
+- 気になったこと：
+  - `GameRunner.cs` には T-091 と T-094 の両方の変更がある。T-091 の分は「T-091：MENU は画面いっぱいなので」のコメントと、その下の `if` だけ。
+  - クラブハウスを開いている間も、シーズンのお知らせが上に重なって描かれる作りになっている（範囲の外なので変えていない）。
+
+---
+
 ## 2026-12-26 T-090 メイン画面のキャラの詳細を、フラットデザインにする（作業役）
 - 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/ClubDialogView.MainDetail.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/UI/ClubDialogView.NewFront.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/UI/ClubDialogView.Voice.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`（3D メイン画面のカメラ）、`CHANGES_NEXT.md`、`ai/assets/T-090/unity_detail_player.png`、`ai/assets/T-090/unity_detail_business.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
 - したこと：

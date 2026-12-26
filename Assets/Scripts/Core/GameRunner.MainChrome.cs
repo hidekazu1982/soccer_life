@@ -205,15 +205,11 @@ namespace SoccerClub.Core
             GUI.Label(rect, "休日", _holidayTagStyle);
         }
 
-        /// <summary>エンブレムの白い丸 (160) と中に 132 のエンブレム（縦横比維持）。</summary>
-        void DrawFlatEmblem(Rect rect, Texture2D emblem)
+        /// <summary>エンブレムの白い丸 (160) と、余白を除いて 132 に収めたエンブレム（縦横比維持）。</summary>
+        void DrawFlatEmblem(Rect rect, Texture2D emblem, int emblemIndex)
         {
             ChromeRound(rect, Color.white, rect.width * 0.5f);
-            if (emblem == null) return;
-            const float innerSize = 132f;
-            float size = innerSize * (rect.width / 160f);
-            var inner = new Rect(rect.center.x - size * 0.5f, rect.center.y - size * 0.5f, size, size);
-            GUI.DrawTexture(inner, emblem, ScaleMode.ScaleToFit, true);
+            ClubDialogView.DrawFitEmblem(rect, 132f * (rect.width / 160f), emblem, emblemIndex);
         }
 
         /// <summary>MENU の黄色の丸 (170、白ふち 8)、三本線と「MENU」28px。</summary>
@@ -254,7 +250,7 @@ namespace SoccerClub.Core
         /// フラットデザインの丸い日送り／試合開始／キックオフ／次へボタン（T-089）。
         /// 高さ 124 を基準に自動スケールするため、試合前（300×84）やレビューでも同じ見た目で収まる。
         /// </summary>
-        void DrawDayPill(Rect rect, Texture2D icon, float iconAspect, string title, string subtitle, bool dim, bool gameDay = false, bool nextArrow = false)
+        void DrawDayPill(Rect rect, Texture2D icon, float iconAspect, string title, string subtitle, bool dim, bool gameDay = false, bool nextArrow = false, int emblemIndex = -1)
         {
             EnsureChromeStyles();
             float k = rect.height / 124f;
@@ -282,9 +278,8 @@ namespace SoccerClub.Core
                 ChromeRound(disc, Color.white, discSize * 0.5f);
                 if (icon != null)
                 {
-                    float eSize = 72f * k;
                     GUI.color = dim ? new Color(1f, 1f, 1f, 0.75f) : Color.white;
-                    GUI.DrawTexture(new Rect(disc.center.x - eSize * 0.5f, disc.center.y - eSize * 0.5f, eSize, eSize), icon, ScaleMode.ScaleToFit, true);
+                    ClubDialogView.DrawFitEmblem(disc, 74f * k, icon, emblemIndex);
                     GUI.color = previous;
                 }
                 textLeft = disc.xMax + 8f * k;
@@ -296,9 +291,10 @@ namespace SoccerClub.Core
                 ChromeRound(disc, dim ? new Color(FlatBarInk.r, FlatBarInk.g, FlatBarInk.b, 0.72f) : FlatBarInk, discSize * 0.5f);
                 if (_flatNextIcon != null)
                 {
-                    float nSize = 46f * k;
+                    // 絵 168 のうち矢印は x 28〜112（幅 84・中心 70）。見える幅を 38 にし、矢印の中心を丸の中心にそろえる。
+                    float nSize = 76f * k;
                     GUI.color = dim ? new Color(FlatBarYellow.r, FlatBarYellow.g, FlatBarYellow.b, 0.72f) : FlatBarYellow;
-                    GUI.DrawTexture(new Rect(disc.center.x - nSize * 0.5f + 2f * k, disc.center.y - nSize * 0.5f, nSize, nSize), _flatNextIcon, ScaleMode.ScaleToFit, true);
+                    GUI.DrawTexture(new Rect(disc.center.x - nSize * (70f / 168f), disc.center.y - nSize * 0.5f, nSize, nSize), _flatNextIcon, ScaleMode.ScaleToFit, true);
                     GUI.color = previous;
                 }
                 textLeft = disc.xMax + 8f * k;

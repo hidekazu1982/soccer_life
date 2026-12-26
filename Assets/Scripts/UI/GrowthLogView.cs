@@ -19,7 +19,7 @@ namespace SoccerClub.UI
     /// 能力のアイコン（成長ログと拾えるアイコンで共通）。版 1.76。
     /// 版 1.77：Gemini が描いた Resources/Stats/icon_sht・icon_dri・icon_pas・icon_def・icon_sta を使う。
     /// 絵がないときは今までのアイコン（SHT・DRI・PAS は攻撃のアイコンに「SHT」などの文字を重ねる）。
-    /// 拾える用の台座つきは Stats/icon_pickup_*（Pickup で取る）。
+    /// 成長ログの行と拾えるアイコンの丸い絵は Flat/flat_pickup_*（T-089）。
     /// </summary>
     public static class StatIcons
     {

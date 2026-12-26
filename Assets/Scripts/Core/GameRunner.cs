@@ -1216,8 +1216,16 @@ namespace SoccerClub.Core
                 DrawEmblem(club);
                 DrawMenuButton();
                 DrawAutoButton(MainAutoRect);
-                DrawFullAutoButton(MainFullAutoAnchor);
-                DrawDebugMenu();
+                // T-094：キャラの詳細のボタンと重なるので、詳細を開いている間は開発用のボタンを出さない。
+                if (!MainDetailOpen)
+                {
+                    DrawFullAutoButton(MainFullAutoAnchor);
+                    DrawDebugMenu();
+                }
+                else if (_debugMenu.IsOpen)
+                {
+                    _debugMenu.Close();
+                }
                 DrawDayControl();
             }
             if (!hideCast)
@@ -1616,7 +1624,7 @@ namespace SoccerClub.Core
         {
             if (club == null) return;
             var texture = _clubSelect.EmblemTexture(club.EmblemIndex - 1);
-            DrawFlatEmblem(EmblemRect, texture);
+            DrawFlatEmblem(EmblemRect, texture, club.EmblemIndex - 1);
         }
 
         void DrawInfoPlates(Club club)
@@ -1732,7 +1740,7 @@ namespace SoccerClub.Core
             var opponent = fixture.Home == club ? fixture.Away : fixture.Home;
             Texture2D emblem = opponent != null ? _clubSelect.EmblemTexture(opponent.EmblemIndex - 1) : null;
             float aspect = emblem != null && emblem.height > 0 ? emblem.width / (float)emblem.height : 1f;
-            DrawDayPill(MainDayButtonRect, emblem, aspect, "試合開始", "GAME DAY", _autoPlay, gameDay: true);
+            DrawDayPill(MainDayButtonRect, emblem, aspect, "試合開始", "GAME DAY", false, gameDay: true, emblemIndex: opponent != null ? opponent.EmblemIndex - 1 : -1);
         }
 
         Fixture PlayerFixtureToday()
@@ -1778,9 +1786,12 @@ namespace SoccerClub.Core
             return InCapsule(MainAutoRect, mouse);
         }
 
-        static bool HitsMainFullAutoButton(Vector2 mouse)
+        /// <summary>メイン画面でキャラの詳細を開いているか。</summary>
+        bool MainDetailOpen => !_dialogs.IsOpen && _crowd != null && _crowd.SelectedId != null;
+
+        bool HitsMainFullAutoButton(Vector2 mouse)
         {
-            return ShowFullAuto && InCapsule(FullAutoRect(MainFullAutoAnchor), mouse);
+            return ShowFullAuto && !MainDetailOpen && InCapsule(FullAutoRect(MainFullAutoAnchor), mouse);
         }
 
         // デバッグビルドだけ。左下の「フル」の右に「デバッグ」ボタンを 1 つ置き、上にメニューを開く。
@@ -1794,7 +1805,7 @@ namespace SoccerClub.Core
 
         bool HitsDebugMenu(Vector2 mouse)
         {
-            return ShowFullAuto && _debugMenu.Hits(DebugMenuRect, mouse);
+            return ShowFullAuto && !MainDetailOpen && _debugMenu.Hits(DebugMenuRect, mouse);
         }
 
         /// <summary>デバッグメニューの項目。増やすときはここに Add する。</summary>
@@ -2038,11 +2049,11 @@ namespace SoccerClub.Core
             DrawAutoButton(AutoButtonRect());
         }
 
-        /// <summary>フラットデザインの「1日進める」ボタン（左に #22304A の丸＋黄色 flat_next）。AUTO 中はうすくする。</summary>
+        /// <summary>フラットデザインの「1日進める」ボタン（左に #22304A の丸＋黄色 flat_next）。AUTO 中もうすくしない（T-094）。</summary>
         void DrawNextDayButton(Rect rect)
         {
             EnsureChromeStyles();
-            DrawDayPill(rect, null, 1f, "1日進める", "NEXT DAY", _autoPlay, gameDay: false, nextArrow: true);
+            DrawDayPill(rect, null, 1f, "1日進める", "NEXT DAY", false, gameDay: false, nextArrow: true);
         }
 
         void DrawAutoButton(Rect rect)
