@@ -14,6 +14,43 @@
 
 ---
 
+## 2026-12-26 T-086 クラブハウスをフラットデザインにする その1：新しい枠と、施設のタブ（作業役）
+- 変えたファイル：`Assets/Scripts/Data/Facility.cs`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`（新規）、`Assets/Scripts/UI/ClubDialogView.FlatFacility.cs`（新規）、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Resources/Flat/`（5 枚＋meta）、`Assets/Resources/Facility/`（12 枚＋meta）、`CHANGES_NEXT.md`、`ai/assets/T-086/unity_facility_stadium.png`、`ai/assets/T-086/unity_facility_ground.png`、`ai/assets/T-086/unity_facility_wide.png`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **実装・素材配置・コンパイル OK**：
+    - `Assets/Resources/Flat/`（`flat_slab.png`・`flat_slab_band.png`・`flat_bg_band.png`・`flat_arrow.png`・`flat_tail.png`）と `Assets/Resources/Facility/`（`fac_{stadium,ground,gym,clubhouse}_{1..3}.png`）の計 17 枚を配置し、全 17 枚に `alphaIsTransparency=true`・`mipmapEnabled=false`・`npotScale=None`・`maxTextureSize=2048`・Android `ASTC_6x6` 圧縮を設定。
+    - `Facility.cs` に見た目の段階の決まり（スタジアム LV21・81、ほか LV10・25：`AppearanceStage`・`NextAppearanceLevel`）を集約し、`Main3DLoadTest.cs` から共通利用するように統一。
+    - `ClubDialogView.Flat.cs`：フラットデザイン共通枠（上の帯・4 タブ・資金・✕、左の面と帯、右の地と帯、横長・縦長の余白埋め、`UsesFullScreenFlat`・`FlatScreenRect`）を実装。横長（2424×1080）・縦長（1440×1080）の確認で `GUIUtility.RotateAroundPivot` により ✕ マークが中心からずれる不具合を見つけたため、`prevMatrix` の右側からローカル中心回転行列を掛ける形に修正し、全解像度で丸の中央に描かれることを確認。
+    - `ClubDialogView.FlatFacility.cs`：施設タブ（スタジアム・練習場・トレーニング室・クラブハウスの 4 施設、左の面・右上 4 行・右下「次のレベルにすると」窓・上限メッセージ・既存計算呼び出し）を実装。施設 LV を書き換えずに次の LV の効果を出す `FlatFacilityProbe` を用意。
+    - `ClubDialogView.cs`・`ClubDialogView.NewClubhouse.cs`・`GameRunner.cs`：施設タブのみ新フラット枠で出し、他の 3 タブは既存枠のまま維持。`UsesFullScreenFlat` 中は `ActiveBounds` を画面全体にし、`GameRunner` で上の札・エンブレム・MENU・AUTO・日送り・デバッグを描画せず押せないようにした。
+    - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **完了条件 1〜4 の検証結果（Unity 6000.3.26f1 PlayMode 実機確認・撮影・目視照合）**：
+    1. **見本照合・4 施設切替・最大桁**：OK
+       - `ai/assets/T-086/unity_facility_stadium.png`（1920×1080・スタジアム選択）および `unity_facility_ground.png`（1920×1080・練習場選択）で見本（`mihon_facility.png`）と同じ並びを確認。トレーニング室・クラブハウスも実画面で切替・色・絵・効果・説明窓を確認。
+       - 最大桁（資金 9999億9999万円・スタジアム LV199→200 で収容 99,525 → 100,000人・費用 1兆6億7876万円・段階 3「いちばん大きな姿です」）でもはみ出し・重なりなし（確認後元の値へ復元）。
+    2. **計算・段階の一致＆上限文**：OK
+       - 段階の決まり一致（`STAGE_OK=True`）：スタジアム 20→1, 21→2, 80→2, 81→3、成長施設 9→1, 10→2, 24→2, 25→3。
+       - 4 施設で「次の LV の値」と実際に `Upgrade()` したあとの値が一致（確認後元に戻し）：
+         - スタジアム LV24→25：`16,400` → `16,875人`（一致）
+         - 練習場 LV14→15：`+13.0%` → `+16.0%`（一致）
+         - トレーニング室 LV12→13：`+7.0%` → `+10.0%`（一致）
+         - クラブハウス LV11→12：`LV6〜11` → `LV7〜12`（一致）
+       - 上限文：クラブハウス LV12（上限 12）で「いまの上限です。リーグLVが上がると、もっと上げられます。」、スタジアム LV200（`Facility.StadiumMaxLevel`）で「これ以上は上がりません。」を確認（確認後元の値へ復元）。
+    3. **横長（2424×1080）・縦長（1440×1080）**：OK
+       - `ai/assets/T-086/unity_facility_wide.png`（2424×1080、`ActiveBounds=(-252, 0, 2424, 1080)`）で上の帯・左の帯色・右の地が左右端まで伸び、✕ マークも中央に収まり、端にメイン画面が見えないことを確認。
+       - 縦長（1440×1080）でも上は帯色、下は左が面色・右が地色で埋まり、メイン画面が見えないことを確認。
+    4. **タブ行き来・✕・選手タブ戻り・隠したボタン非反応**：OK
+       - Facility(`flat=True`) → Players(`flat=False`) → Staff → Front → Close(`!IsOpen`) → Facility の遷移と、選手タブへ戻ったときの既存画面の見た目を目視確認。
+       - 施設タブ中は `hideChrome = flatDialog` により MENU・AUTO・日送り・上の札・エンブレム・デバッグが描画・当たり判定ともに無効、`ActiveBounds` が画面全体のため外クリックでも閉じないことを確認。
+  - **後処理**：PlayMode を停止し、GameView 解像度を 1920×1080 に戻し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isPlaying=False`, `isDirty=False` を確認。
+- Unity Console のエラー：0 件（新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- クラブハウスに、施設のレベルと効果が見られる施設タブを追加`
+- コミット：（途中コミット `da92575` へ ✕ マーク修正・撮影 3 枚・最終記録を統合して T-086 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-085 強化費の予算の画面の金額を、決めたあとの本当の額に合わせる（作業役）
 - 変えたファイル：`Assets/Scripts/Core/GameSession.Window.cs`、`Assets/Scripts/UI/ClubEventView.cs`、`CHANGES_NEXT.md`、`ai/assets/T-085/unity_budget_up.png`、`ai/assets/T-085/unity_budget_down.png`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

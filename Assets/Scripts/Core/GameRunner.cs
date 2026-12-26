@@ -1223,10 +1223,11 @@ namespace SoccerClub.Core
                 DrawCharacterDetail(club, _crowd.SelectedId);
 
             bool clubhouseDialog = _dialogs.Current == ClubDialogView.Kind.Clubhouse;
+            bool flatDialog = _dialogs.UsesFullScreenFlat;
             if (Event.current.type == EventType.Repaint)
                 _growthLog.Tick(UnityEngine.Time.unscaledDeltaTime);
-            // 版 2.11：居残り練習を見せている間は、メイン画面の UI（エンブレム・日付などの札・メニュー・AUTO・日送り・成長ログなど）を隠す。
-            bool hideChrome = _miniEvents.PracticeShowing;
+            // 版 2.11：居残り練習を見せている間、およびフラットデザインの全面画面の間は、メイン画面の UI を隠す。
+            bool hideChrome = _miniEvents.PracticeShowing || flatDialog;
             if (!hideChrome)
             {
                 if (!_dialogs.IsOpen && (_crowd == null || _crowd.SelectedId == null))
@@ -1260,7 +1261,7 @@ namespace SoccerClub.Core
                 return;
             }
 
-            if (clubhouseDialog)
+            if (clubhouseDialog && !flatDialog)
                 DrawInfoPlates(club);
             DrawSeasonNotice();
             ClosePlaceOnOutsideClick(openBefore);

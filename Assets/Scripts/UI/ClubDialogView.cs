@@ -234,7 +234,7 @@ namespace SoccerClub.UI
 
         public Kind Current => _kind;
         public bool IsOpen => _kind != Kind.None;
-        public Rect ActiveBounds => _kind == Kind.Stadium || _kind == Kind.Training ? NcDialog : _kind != Kind.Clubhouse ? Bounds : UsesNewClubhouse ? NcSplitBounds : ClubhouseHitBounds;
+        public Rect ActiveBounds => UsesFullScreenFlat ? FlatScreenRect() : _kind == Kind.Stadium || _kind == Kind.Training ? NcDialog : _kind != Kind.Clubhouse ? Bounds : UsesNewClubhouse ? NcSplitBounds : ClubhouseHitBounds;
 
         public void Load()
         {
@@ -277,6 +277,7 @@ namespace SoccerClub.UI
             _selectedPlayerId = null;
             _playerScroll = 0f;
             ResetFront();
+            ResetFlatFacility();
             _playerThumbDrag = false;
             _playerPress = false;
             _playerDragging = false;
@@ -1020,6 +1021,8 @@ namespace SoccerClub.UI
             _scroll = Vector2.zero;
             _notice = "";
             ResetFront();
+            if (page == ClubPage.Facility)
+                ResetFlatFacility();
         }
 
         void ResetFront()

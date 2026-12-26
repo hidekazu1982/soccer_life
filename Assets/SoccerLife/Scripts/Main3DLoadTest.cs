@@ -1031,9 +1031,9 @@ namespace SoccerLife.Characters
 
         static int StageGroupKey(SitePartKind kind, int stage) => (int)kind * 4 + stage;
 
-        static int StageForStadiumLevel(int lv) => lv >= 81 ? 3 : lv >= 21 ? 2 : 1;
+        static int StageForStadiumLevel(int lv) => Facility.AppearanceStage(FacilityKind.Stadium, lv);
 
-        static int StageForGrowthLevel(int lv) => lv >= 25 ? 3 : lv >= 10 ? 2 : 1;
+        static int StageForGrowthLevel(int lv) => Facility.AppearanceStage(FacilityKind.Clubhouse, lv);
 
         static int StageForFacility(Club club, SitePartKind kind)
         {

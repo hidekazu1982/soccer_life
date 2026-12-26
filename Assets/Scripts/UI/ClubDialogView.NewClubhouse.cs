@@ -208,6 +208,13 @@ namespace SoccerClub.UI
 
         void DrawNewClubhouse(GameSession session, Club club, System.Action<string> focusCharacter, System.Action<string> setStatus)
         {
+            if (_page == ClubPage.Facility)
+            {
+                EnsureNcStyles();
+                DrawFlatFacility(session, club);
+                return;
+            }
+
             EnsureNcStyles();
             var previous = GUI.color;
             GUI.color = new Color(0.04f, 0.06f, 0.05f, 0.45f);

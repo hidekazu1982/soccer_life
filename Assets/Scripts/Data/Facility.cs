@@ -20,6 +20,28 @@ namespace SoccerClub.Data
         /// <summary>スタジアムの上限レベル。収容 5,000 + Lv×475 で、Lv200 が 10 万人。</summary>
         public const int StadiumMaxLevel = 200;
 
+        /// <summary>3D の見た目が変わるレベル（スタジアムは LV21・81、ほかは LV10・25）。</summary>
+        public const int StadiumStage2Level = 21;
+        public const int StadiumStage3Level = 81;
+        public const int GrowthStage2Level = 10;
+        public const int GrowthStage3Level = 25;
+
+        /// <summary>施設の種類とレベルから、3D・アイコンの見た目の段階（1〜3）を返す。</summary>
+        public static int AppearanceStage(FacilityKind kind, int level)
+        {
+            if (kind == FacilityKind.Stadium)
+                return level >= StadiumStage3Level ? 3 : level >= StadiumStage2Level ? 2 : 1;
+            return level >= GrowthStage3Level ? 3 : level >= GrowthStage2Level ? 2 : 1;
+        }
+
+        /// <summary>次に見た目が変わるレベル。すでに 3 段階目なら 0。</summary>
+        public static int NextAppearanceLevel(FacilityKind kind, int level)
+        {
+            if (kind == FacilityKind.Stadium)
+                return level < StadiumStage2Level ? StadiumStage2Level : level < StadiumStage3Level ? StadiumStage3Level : 0;
+            return level < GrowthStage2Level ? GrowthStage2Level : level < GrowthStage3Level ? GrowthStage3Level : 0;
+        }
+
         public FacilityKind Kind;
         public int Level = 1;
         public BigInteger BaseCost;
