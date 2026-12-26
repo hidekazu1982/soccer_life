@@ -14,6 +14,38 @@
 
 ---
 
+## 2026-12-26 T-090 メイン画面のキャラの詳細を、フラットデザインにする（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/ClubDialogView.MainDetail.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/UI/ClubDialogView.NewFront.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/UI/ClubDialogView.Voice.cs`、`Assets/Scripts/UI/Main3DHook.cs`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`（3D メイン画面のカメラ）、`CHANGES_NEXT.md`、`ai/assets/T-090/unity_detail_player.png`、`ai/assets/T-090/unity_detail_business.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
+- したこと：
+  - **実装・旧詳細コードの削除（コンパイル OK）**：
+    - `ClubDialogView.MainDetail.cs`・`ClubDialogView.Flat.cs`・`ClubDialogView.NewFront.cs`：クラブハウスの左の面（`DrawFlatPlayerLeft`・`DrawFlatStaffLeft`・`DrawFlatFrontLeftBody`）をそのまま使い回すフラット詳細に統一。面は `(0, 96)` から下（上の帯の下にもぐる）、名前は `x=204`・幅 `560`（エンブレムを避ける）、✕ は白い丸 `(788, 108, 64)`。ネストした `GUI.BeginGroup` を使いスクロール・行タップ・吹き出しの座標ズレを防ぎつつ、✕ ボタンはグループ外の chrome 座標で描いて横長画面でも ✕ マークの回転中心が丸の中央に収まるようにした。
+    - 横長画面では `MainDetailOriginX() = Min(0, -hx + LeftCameraInset)` で左端に寄せ、左余白を面の帯の色で埋める。`HitsMainDetail` で斜めの面＋左余白の当たりを判定し、面の上を押しても後ろのキャラや建物に反応しないようにした。
+    - 姿の大きさは T-093 と共通（ウサ耳や帽子も体の大きさをそろえ、エンブレムの後ろに重なってよい）。
+    - フロントの「交代する」「解雇する」は出さず、事業部の人だけ下に黄色の丸いボタン「施設のレベルアップを相談する」(56, 1000, 480×64) を出し、中身の箱を `216px` に縮める。
+    - `GameRunner.cs`：詳細を開くたびに `ResetMainDetail()` で小タブ・スクロール・吹き出し説明を初期状態へ戻し、3D メイン画面なら `Main3DHook.FocusMainDetail` を呼ぶ。成長ログは詳細表示中は隠したまま、上の帯・MENU・AUTO・日送りは出したまま。旧 `DrawPlayerDetail`・`DrawStaffDetail`・`DetailRect` を削除。
+    - `Main3DHook.cs`・`Main3DLoadTest.cs`：詳細を開いたとき、選んだキャラ（体の中心）が画面の左 45% にいれば見えている右側の真ん中（`0.725`）へ 0.30 秒でなめらかに移動する `FocusMainDetailCamera` / `TickDetailCameraPan` を追加（実際の奥行距離 `vp.z / _unit` で算出、島の端は `Clamp` で止める）。右側（`0.45..1.0`）に見えていれば動かさず、閉じたときも勝手に元の位置へ戻さない。手動スライド・ピンチ開始で即座にパンを停止。
+    - `ClubDialogView.NewClubhouse.cs`・`ClubDialogView.NewFront.cs`・`ClubDialogView.Voice.cs`：使わなくなった古い詳細の描き方（`DrawNcDetail`・`DrawNcStaffDetail`・`DrawNcDetailCommon`・`DrawNcDetailPanel`・`DrawNcInfo`・`UpdateNcInfoScroll`・`NcBand`・`NcRowBox`・`NcEffectRow`・`NcButton`・`DrawNcVoiceArea`・`DrawNcVoice` 等、計 634 行）を削除。スタジアム・練習場・試合後・イベント画面が使う `Nc…`（`DrawNcFrame`・`NcBox`・`NcRound`・`NcPortraitBackground` 等）はすべて維持。
+    - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **完了条件 1〜4 の検証結果（Unity 6000.3.26f1 PlayMode 実機確認・撮影・目視照合）**：
+    1. **選手・監督・フロント・事業部の 4 とおり**：OK
+       - `ai/assets/T-090/unity_detail_player.png`（こーひー・DF CB・青面）、`ai/assets/T-090/unity_detail_business.png`（そう・事業部・紫面＋「施設のレベルアップを相談する」黄色ボタン＋箱の縮小）、および監督（こーら・MGR・緑青面）・フロント（ジョン・秘書・紫面、ボタンなし）の 4 とおりすべて見本（`mihon_detail.png`）と同じ並びで、はみ出し・重なりなしを確認。
+    2. **3D カメラ追従（左で動く／右で動かない／閉じても戻らない）**：OK
+       - 右側のキャラ（`club-11-p2`, `vx0=0.791`）：カメラ移動 `diff=0.0000`（動かず）。
+       - 左側のキャラ（`club-11-gk2`, `vx0=0.382`）：カメラが `(-9.26, 8.00)` → `(-55.27, 8.00)`（`diff=46.0121`）へ動き、キャラが **`vxAfter=0.703`**（右側中央付近）に表示。
+       - 詳細を閉じたとき（`ClearSelection`）：カメラ移動 `diff=0.0000`（勝手に元の位置へ戻らない）。
+    3. **「施設のレベルアップを相談する」の動作**：OK
+       - 事業部スタッフ（そう）で `CanConsultBusiness=True`、`ConsultBusiness()` で `_supportOpen=False → True`・`_supportOffer != null` となり、従来どおり施設レベルアップ相談画面が開くことを確認。
+    4. **横長（2424×1080）の表示・当たり判定**：OK
+       - 2424×1080 で監督（こーら）の詳細を一時撮影して目視確認。面が画面の左端から帯色でつながって出て、エンブレムと名前「こーら」が重ならず、✕ マークも丸の中央に収まることを確認。`HitsMainDetail` も左端 `(-240, 500)=True`・面内 `(200, 500)=True`・面外 `(900, 500)=False`。
+  - **後処理**：GameView 解像度を 1920×1080 に戻し、PlayMode を止め、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isPlaying=False`, `isDirty=False` を確認。
+- Unity Console のエラー：0 件（新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- メイン画面でキャラを押したときの詳細を、クラブハウスと同じ見た目に変更`
+- コミット：（途中コミット `c7e8d48` へ ✕ マーク修正・撮影 2 枚・`ai/STATUS.md` を統合して T-090 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-089 メイン画面のボタン・札・吹き出しを、フラットデザインにする（作業役）
 - 変えたファイル：`Assets/Resources/Flat/`（18 枚＋meta 追加）、`Assets/Resources/Bubble/`（9 枚＋meta・フォルダ削除）、`Assets/Resources/MainScreen/`（旧 6 枚＋meta 削除）、`Assets/Resources/Stats/`（`icon_pickup_*` 5 枚＋meta 削除）、`Assets/Scripts/Core/GameRunner.MainChrome.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/HeadBubbleView.cs`、`Assets/Scripts/UI/MainPickupView.cs`、`Assets/Scripts/UI/GrowthLogView.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`CHANGES_NEXT.md`、`ai/assets/T-089/unity_home.png`、`ai/assets/T-089/unity_matchday.png`、`ai/assets/T-089/unity_home_wide.png`、`ai/assets/T-089/unity_bubbles.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
 - したこと：

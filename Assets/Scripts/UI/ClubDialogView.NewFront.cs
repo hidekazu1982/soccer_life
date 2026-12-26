@@ -11,17 +11,9 @@ namespace SoccerClub.UI
     /// クラブハウスのフロントタブ（フラットデザイン。T-088）。
     /// 一覧は 12 枠（秘書、GM、強化 2、営業 2、広報 2、事業 2、育成 2）。空き枠をタップすると採用候補を出す。
     /// 詳細の下に「交代する」「解雇する」、候補の一覧では「戻る」「契約する」を出す。
-    /// メイン画面のフロント詳細（ClubDialogView.MainDetail.cs）が使う部品（NcEffectRow・NcButton など）は残す。
     /// </summary>
     public sealed partial class ClubDialogView
     {
-        // メイン画面の詳細（DrawMainFrontDetail / DrawMainDetail）が使う座標。
-        static readonly Rect NcFrontLeftButton = new Rect(236f, 1077f, 236f, 40f);
-        static readonly Rect NcFrontRightButton = new Rect(481f, 1077f, 236f, 40f);
-        const float NcFrontEffectTop = 755f;
-        const float NcFrontInfoTop = 851f;
-        const float NcFrontInfoBottom = 1069f;
-
         void DrawFlatFront(GameSession session, Club club, Action<string> setStatus)
         {
             EnsureFlatResources();
@@ -101,15 +93,17 @@ namespace SoccerClub.UI
             DrawFlatScrollbar(content, _frontScroll, FlatListRows, FlatListTrack);
         }
 
-        void DrawFlatFrontLeft(GameSession session, Club club, StaffMember staff, Action<string> setStatus, bool interactive)
+        /// <summary>フロント左の面の中身（クラブハウス・メイン詳細共通）。</summary>
+        void DrawFlatFrontLeftBody(
+            GameSession session,
+            Club club,
+            StaffMember staff,
+            bool market,
+            Rect contentBox,
+            bool interactive,
+            float nameX = 56f,
+            float nameWidth = 520f)
         {
-            if (staff == null)
-            {
-                if (_frontMarket && DrawFlatPillButton(FlatFrontLeftBtn, "戻る", Color.white, FlatInk, interactive))
-                    LeaveFrontMarket(club);
-                return;
-            }
-
             string code = NcFrontCode(staff.FrontRole);
             DrawFlatStaffHeaderBlock(
                 session,
@@ -118,12 +112,14 @@ namespace SoccerClub.UI
                 code,
                 FlatFrontRoleLabel(staff.FrontRole),
                 NcStaffVoiceFor(session, staff, code, true),
-                _frontMarket ? "候補" : NcTenure(session, staff),
-                interactive);
+                market ? "候補" : NcTenure(session, staff),
+                interactive,
+                nameX,
+                nameWidth);
 
             DrawFlatWorkSubTabs(ref _flatFrontSubTab, interactive);
 
-            NcRound(FlatFrontContentBox, Color.white, 32f);
+            NcRound(contentBox, Color.white, 32f);
             if (_flatFrontSubTab == 0)
             {
                 _flatWorkRows.Clear();
@@ -133,7 +129,7 @@ namespace SoccerClub.UI
                     "上限", "LV" + FrontLevelCap.Max().ToString(CultureInfo.InvariantCulture)));
                 _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(
                     "効果", NcFrontEffect(staff.FrontRole, staff.Level)));
-                if (_frontMarket)
+                if (market)
                 {
                     _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(
                         "契約金", MoneyText.Format(FrontOfficeHiring.SigningFee(staff))));
@@ -144,12 +140,24 @@ namespace SoccerClub.UI
                         "次のLV", NcFrontNext(staff)));
                 }
 
-                DrawFlatWorkRows(FlatFrontContentBox, _flatWorkRows);
+                DrawFlatWorkRows(contentBox, _flatWorkRows);
             }
             else
             {
-                DrawFlatProfileRows(session, staff.Id, staff.Children, FlatFrontContentBox, interactive);
+                DrawFlatProfileRows(session, staff.Id, staff.Children, contentBox, interactive);
             }
+        }
+
+        void DrawFlatFrontLeft(GameSession session, Club club, StaffMember staff, Action<string> setStatus, bool interactive)
+        {
+            if (staff == null)
+            {
+                if (_frontMarket && DrawFlatPillButton(FlatFrontLeftBtn, "戻る", Color.white, FlatInk, interactive))
+                    LeaveFrontMarket(club);
+                return;
+            }
+
+            DrawFlatFrontLeftBody(session, club, staff, _frontMarket, FlatFrontContentBox, interactive);
 
             if (_frontMarket)
             {
@@ -254,58 +262,6 @@ namespace SoccerClub.UI
                 CommitFrontContract(session, candidate, current, setStatus);
 
             GUI.color = prev;
-        }
-
-        /// <summary>左に見出しの帯（80 幅）、右に文言（効果・次LV・契約金）。</summary>
-        void NcEffectRow(float y, string label, string value)
-        {
-            var row = new Rect(NcDetailX, y, NcDetailWidth, 40f);
-            NcRowBox(row);
-            NcBand(row, NcBandWidth, label, NcBrown, Color.white);
-            float valueX = NcDetailX + NcBandWidth + 8f;
-            FitNcLabel(new Rect(valueX, y, NcRightX - valueX, 40f), value ?? "", _ncSmall, 24);
-        }
-
-        enum NcButtonKind
-        {
-            Primary,  // 交代・契約（黄色）
-            Danger,   // 解雇（赤茶）
-            Neutral   // 戻る（タブと同じクリーム色）
-        }
-
-        /// <summary>角丸のボタン（角丸 20、線 3）。押せないときは薄くして、押されても false。</summary>
-        bool NcButton(Rect rect, string label, bool enabled, NcButtonKind kind)
-        {
-            Color fill, line, text;
-            switch (kind)
-            {
-                case NcButtonKind.Danger:
-                    fill = NcDangerFill;
-                    line = NcDangerLine;
-                    text = NcDangerText;
-                    break;
-                case NcButtonKind.Neutral:
-                    fill = NcTabOff;
-                    line = NcPanelLine;
-                    text = NcHeadBrown;
-                    break;
-                default:
-                    fill = NcYellow;
-                    line = NcDarkBrown;
-                    text = NcDarkBrown;
-                    break;
-            }
-
-            if (!enabled)
-            {
-                fill.a = 0.45f;
-                line.a = 0.45f;
-                text.a = 0.45f;
-            }
-
-            NcBox(rect, fill, line, 3f, 20f);
-            NcLabel(rect, label, _ncBold, text);
-            return enabled && GUI.Button(rect, GUIContent.none, _hit);
         }
 
         /// <summary>POS の欄の略号。</summary>

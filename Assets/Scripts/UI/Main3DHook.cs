@@ -46,6 +46,9 @@ namespace SoccerClub.UI
         /// <summary>メイン画面の 3D カメラ操作（スライド・ピンチ・ホイール）と建物のタップを処理する。(canControl, uiBlocked, canTapBuilding, world1920)</summary>
         public static System.Action<bool, bool, bool, UnityEngine.Vector2> UpdateMainCamera;
 
+        /// <summary>3D メイン画面でキャラ詳細を開いたとき、左 45% に隠れていれば右側の真ん中へなめらかにカメラを動かす（T-090）。</summary>
+        public static System.Action<string> FocusMainDetail;
+
         /// <summary>3D のメイン画面で建物がタップされたときに、SoccerClub 側へ施設の種類を伝える。</summary>
         public static System.Action<FacilityKind> OnBuildingTapped;
 

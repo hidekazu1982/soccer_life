@@ -314,6 +314,11 @@ namespace SoccerLife.Characters
         bool _mainSliding;
         Vector2 _mainDownWorld;
         Vector3 _mainLastScreen;
+        bool _detailPanActive;
+        float _detailPanTime;
+        Vector2 _detailPanFrom;
+        Vector2 _detailPanTo;
+        const float DetailPanDuration = 0.30f;
         Vector2 _clubhouseDoorOrigBlender = new Vector2(-6f, 26f);
         readonly Dictionary<string, MainActor> _mainActors = new Dictionary<string, MainActor>();
         readonly List<MainActor> _mainActorList = new List<MainActor>();
@@ -365,6 +370,7 @@ namespace SoccerLife.Characters
             Main3DHook.SetMainCastVisible = SetMainCastVisible;
             Main3DHook.SyncMainFacilities = SyncMainFacilityStages;
             Main3DHook.UpdateMainCamera = UpdateMainCameraInput;
+            Main3DHook.FocusMainDetail = FocusMainDetailCamera;
             Main3DHook.GetMainDistance = GetMainDistanceValue;
             Main3DHook.SetMainDistance = SetMainDistanceValue;
             Main3DHook.GetMainAngle = GetMainAngleValue;
@@ -387,6 +393,7 @@ namespace SoccerLife.Characters
             Main3DHook.SetMainCastVisible = null;
             Main3DHook.SyncMainFacilities = null;
             Main3DHook.UpdateMainCamera = null;
+            Main3DHook.FocusMainDetail = null;
             Main3DHook.GetMainDistance = null;
             Main3DHook.SetMainDistance = null;
             Main3DHook.GetMainAngle = null;
@@ -2345,6 +2352,7 @@ namespace SoccerLife.Characters
         void Update()
         {
             if (Debug.isDebugBuild && _benchRunning) TickBench10Min();
+            TickDetailCameraPan();
             if (_count < 0) return;
             DragSite();
             float dt = Time.unscaledDeltaTime;
@@ -2802,6 +2810,56 @@ namespace SoccerLife.Characters
             if (_mainDistanceDirty) SaveMainDistance();
         }
 
+        /// <summary>
+        /// T-090：メイン画面で詳細を開いたとき、選んだキャラが面の裏（画面の左 45%）にいたら、
+        /// 見えている右側（0.45〜1.0）の真ん中（0.725）あたりまで 0.3 秒でなめらかに動かす。
+        /// 右側に見えていれば動かさない。島の端は Clamp で止める。
+        /// </summary>
+        void FocusMainDetailCamera(string actorId)
+        {
+            _detailPanActive = false;
+            if (!_mainMode || _site == null || _cam == null || string.IsNullOrEmpty(actorId)) return;
+            if (!_mainActors.TryGetValue(actorId, out var actor) || actor == null || actor.Go == null) return;
+
+            Vector3 worldPos = actor.Go.transform.position + Vector3.up * (_unit * 0.5f);
+            Vector3 vp = _cam.WorldToViewportPoint(worldPos);
+            if (vp.z > 0f && vp.x >= 0.45f && vp.x <= 1f)
+                return;
+
+            const float targetVx = 0.725f;
+            float dvx = targetVx - vp.x;
+            float depthUnits = vp.z > 0.1f ? vp.z / Mathf.Max(0.001f, _unit) : SiteDistance;
+            float viewH = 2f * depthUnits * Mathf.Tan(SiteFov * 0.5f * Mathf.Deg2Rad);
+            float viewW = viewH * _cam.aspect;
+            float sx = _flip ? -1f : 1f;
+            Vector2 current = _flip ? _lookFar : _look;
+            Vector2 goal = Clamp(new Vector2(current.x - dvx * viewW * sx, current.y));
+            if ((goal - current).sqrMagnitude < 0.001f) return;
+
+            _detailPanFrom = current;
+            _detailPanTo = goal;
+            _detailPanTime = 0f;
+            _detailPanActive = true;
+        }
+
+        void TickDetailCameraPan()
+        {
+            if (!_detailPanActive) return;
+            if (!_mainMode || _site == null || _cam == null)
+            {
+                _detailPanActive = false;
+                return;
+            }
+
+            _detailPanTime += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(_detailPanTime / DetailPanDuration);
+            float eased = t * t * (3f - 2f * t);
+            Vector2 next = Clamp(Vector2.Lerp(_detailPanFrom, _detailPanTo, eased));
+            if (_flip) _lookFar = next; else _look = next;
+            PlaceSiteCamera();
+            if (t >= 1f) _detailPanActive = false;
+        }
+
         void UpdateMainCameraInput(bool canControl, bool uiBlocked, bool canTapBuilding, Vector2 world1920)
         {
             bool suppressTap = false;
@@ -2830,6 +2888,7 @@ namespace SoccerLife.Characters
                 }
                 _mainPinchLastDist = dist;
                 _mainPinching = true;
+                _detailPanActive = false;
                 _mainPinchCooldown = true;
                 _mainPointerActive = false;
                 _mainSliding = false;
@@ -2905,6 +2964,7 @@ namespace SoccerLife.Characters
                 }
                 if (_mainSliding)
                 {
+                    _detailPanActive = false;
                     var d = screenPos - _mainLastScreen;
                     _mainLastScreen = screenPos;
                     if (d.sqrMagnitude >= 0.01f && Screen.height > 0)

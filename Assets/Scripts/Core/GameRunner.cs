@@ -100,11 +100,7 @@ namespace SoccerClub.Core
         const float AutoDesignHeight = 60f;
         const float AutoDesignGap = 16f;
         static readonly Color GameDayTextColor = new Color(58f / 255f, 6f / 255f, 0f, 1f);
-        // キャラ詳細（版 1.61 からクラブハウスの詳細枠 568×596）。上と右の 24〜30 は ✕ ボタンのはみ出し分。
-        // 版 1.73：詳細枠を縦に広げた（596 → 814）ので、ヘッダーの下（枠の上端 160）から置く。
-        static readonly Rect DetailDesign = new Rect(36f, 136f, 598f, 838f);
-        const float DetailPanelTop = 24f;
-        static Rect DetailRect => KeepOnScreen(DetailDesign);
+        string _lastMainDetailId;
 
         public GameSession Session { get; private set; }
 
@@ -1165,7 +1161,7 @@ namespace SoccerClub.Core
             }
 
             bool overPlayer = !hideCast && _crowd != null && _crowd.IsPointerBusy(worldMouse);
-            bool overDetail = !dialogOpen && _crowd != null && _crowd.SelectedId != null && DetailRect.Contains(chromeMouse);
+            bool overDetail = !dialogOpen && _crowd != null && _crowd.SelectedId != null && ClubDialogView.HitsMainDetail(chromeMouse);
             bool overChrome = EmblemRect.Contains(chromeMouse)
                 || HitsInfoPlate(chromeMouse)
                 || MenuButtonRect.Contains(chromeMouse)
@@ -1187,8 +1183,19 @@ namespace SoccerClub.Core
             }
 
             bool openBefore = dialogOpen;
-            if (!_dialogs.IsOpen && _crowd != null && _crowd.SelectedId != null)
-                DrawCharacterDetail(club, _crowd.SelectedId);
+            string selectedId = !_dialogs.IsOpen && _crowd != null ? _crowd.SelectedId : null;
+            if (selectedId != _lastMainDetailId)
+            {
+                _lastMainDetailId = selectedId;
+                if (!string.IsNullOrEmpty(selectedId))
+                {
+                    _dialogs.ResetMainDetail();
+                    if (Main3DHook.UseMain3D)
+                        Main3DHook.FocusMainDetail?.Invoke(selectedId);
+                }
+            }
+            if (!string.IsNullOrEmpty(selectedId))
+                DrawCharacterDetail(club, selectedId);
 
             bool clubhouseDialog = _dialogs.Current == ClubDialogView.Kind.Clubhouse;
             bool flatDialog = _dialogs.UsesFullScreenFlat;
@@ -1422,10 +1429,9 @@ namespace SoccerClub.Core
                 return;
             }
 
-            var rect = DetailRect;
             bool close;
             bool acted;
-            _dialogs.DrawMainDetail(Session, _font, club, player, null, new Vector2(rect.x, rect.y + DetailPanelTop), null, out close, out acted);
+            _dialogs.DrawMainDetail(Session, _font, club, player, null, null, out close, out acted);
             if (close) _negotiationDetail = false;
         }
 
@@ -2532,7 +2538,7 @@ namespace SoccerClub.Core
         }
 
         /// <summary>画面の左端からインカメラ（切り欠き）を避ける幅。基準座標の px。画面が 16:9 より横長のときだけ。</summary>
-        static float LeftCameraInset
+        internal static float LeftCameraInset
         {
             get
             {
@@ -2958,7 +2964,7 @@ namespace SoccerClub.Core
             {
                 _zoomReleaseArmed = !HitsMainControls(chrome)
                     && !HitsBubbleRect(chrome)
-                    && !(_crowd != null && _crowd.SelectedId != null && DetailRect.Contains(chrome));
+                    && !(_crowd != null && _crowd.SelectedId != null && ClubDialogView.HitsMainDetail(chrome));
                 _zoomReleaseDown = chrome;
             }
 
@@ -3070,7 +3076,7 @@ namespace SoccerClub.Core
             if (_dialogs.IsOpen || MiniEventBlocksWorld) return true;
             if (HitsMainControls(chrome)) return true;
             if (_debugMenu.IsOpen) return true;
-            if (_crowd != null && _crowd.SelectedId != null && DetailRect.Contains(chrome)) return true;
+            if (_crowd != null && _crowd.SelectedId != null && ClubDialogView.HitsMainDetail(chrome)) return true;
             return false;
         }
 
@@ -3756,7 +3762,7 @@ namespace SoccerClub.Core
                 return true;
             if (HitsMainDayGauge(chrome)) return true;
             if (HitsSupportCallout(chrome)) return true;
-            if (_crowd != null && _crowd.SelectedId != null && DetailRect.Contains(chrome)) return true;
+            if (_crowd != null && _crowd.SelectedId != null && ClubDialogView.HitsMainDetail(chrome)) return true;
             if (_crowd != null && _crowd.IsPointerBusy(world)) return false;
             return false;
         }
@@ -3786,10 +3792,9 @@ namespace SoccerClub.Core
             if (player == null && staff == null) return;
 
             string action = staff != null && CanConsultBusiness(staff) ? "施設のレベルアップを相談する" : null;
-            var rect = DetailRect;
             bool close;
             bool acted;
-            _dialogs.DrawMainDetail(Session, _font, club, player, staff, new Vector2(rect.x, rect.y + DetailPanelTop), action, out close, out acted);
+            _dialogs.DrawMainDetail(Session, _font, club, player, staff, action, out close, out acted);
             if (close)
             {
                 if (_crowd != null) _crowd.ClearSelection();
@@ -3844,70 +3849,6 @@ namespace SoccerClub.Core
             }
 
             return null;
-        }
-
-        void DrawPlayerDetail(Player player)
-        {
-            GUI.color = new Color(0.08f, 0.1f, 0.09f, 0.92f);
-            GUI.DrawTexture(DetailRect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            float x = DetailRect.x + 18f;
-            float y = DetailRect.y + 14f;
-            float w = DetailRect.width - 36f;
-            GUI.Label(new Rect(x, y, w - 100f, 40f), player.Name, _titleStyle);
-            if (GUI.Button(new Rect(DetailRect.xMax - 110f, y, 92f, 36f), "閉じる", _buttonStyle))
-                _crowd.ClearSelection();
-            y += 48f;
-            GUI.Label(new Rect(x, y, w, 32f), PhaseLabel(player.Phase) + "  " + player.Age + "歳  " + player.PreferredPosition, _bodyStyle);
-            y += 34f;
-            GUI.Label(new Rect(x, y, w, 32f), player.Rarity + "  /  " + player.Style, _bodyStyle);
-            y += 40f;
-            GUI.Label(new Rect(x, y, w, 30f), "攻撃  " + player.DisplayOffense.ToString(CultureInfo.InvariantCulture), _smallStyle);
-            y += 28f;
-            GUI.Label(new Rect(x, y, w, 30f), "守備  " + player.DisplayDefense.ToString(CultureInfo.InvariantCulture), _smallStyle);
-            y += 28f;
-            GUI.Label(new Rect(x, y, w, 30f), "スタミナ  " + player.DisplayStaminaCurrent.ToString(CultureInfo.InvariantCulture) + " / " + player.DisplayStaminaMax.ToString(CultureInfo.InvariantCulture), _smallStyle);
-            y += 28f;
-            GUI.Label(new Rect(x, y, w, 30f), "年俸  " + MoneyText.Format(player.AnnualSalary), _smallStyle);
-            y += 28f;
-            GUI.Label(new Rect(x, y, w, 30f), "月給  " + MoneyText.Format(player.MonthlySalary), _smallStyle);
-            y += 28f;
-            string condition = "コンディション  " + player.Condition;
-            if (player.InjuryDays > 0) condition += "  怪我 " + player.InjuryDays + "日";
-            GUI.Label(new Rect(x, y, w, 30f), condition, _smallStyle);
-            y += 36f;
-            GUI.Label(new Rect(x, y, w, 28f), "適性", _smallStyle);
-            y += 28f;
-            GUI.Label(new Rect(x, y, w, 120f), FitSummary(player), _smallStyle);
-        }
-
-        void DrawStaffDetail(StaffMember staff)
-        {
-            GUI.color = new Color(0.08f, 0.1f, 0.09f, 0.92f);
-            GUI.DrawTexture(DetailRect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            float x = DetailRect.x + 18f;
-            float y = DetailRect.y + 14f;
-            float w = DetailRect.width - 36f;
-            GUI.Label(new Rect(x, y, w - 100f, 40f), staff.Name, _titleStyle);
-            if (GUI.Button(new Rect(DetailRect.xMax - 110f, y, 92f, 36f), "閉じる", _buttonStyle))
-                _crowd.ClearSelection();
-            y += 48f;
-            var role = staff.IsFrontOffice
-                ? "フロント  " + RoleLabel(staff.FrontRole)
-                : "現場  " + TeamRoleLabel(staff.TeamRole);
-            GUI.Label(new Rect(x, y, w, 32f), role, _bodyStyle);
-            y += 34f;
-            GUI.Label(new Rect(x, y, w, 32f), staff.Age + "歳  Lv" + staff.Level, _bodyStyle);
-            y += 34f;
-            GUI.Label(new Rect(x, y, w, 32f), "年俸  " + MoneyText.Format(staff.AnnualSalary), _bodyStyle);
-            y += 40f;
-            GUI.Label(new Rect(x, y, w, 220f), StaffNote(staff), _smallStyle);
-
-            // 事業部には、いつでも施設のレベルアップを相談できる。
-            if (CanConsultBusiness(staff)
-                && GUI.Button(new Rect(x, DetailRect.yMax - 70f, w, 52f), "施設のレベルアップを相談する", _buttonStyle))
-                ConsultBusiness();
         }
 
         bool CanConsultBusiness(StaffMember staff)

@@ -502,7 +502,7 @@ namespace SoccerClub.UI
             DrawFlatTopBar("クラブハウス", club, true);
         }
 
-        void DrawFlatPlayerLeft(GameSession session, Club club, Player player)
+        void DrawFlatPlayerLeft(GameSession session, Club club, Player player, float nameX = 56f, float nameWidth = 520f)
         {
             var bestPos = player.BestPosition();
             var group = PositionUtility.GroupOf(bestPos);
@@ -511,8 +511,8 @@ namespace SoccerClub.UI
             // 姿 (56, 268, 310×420) は名前・札・文字・ひとことより先に描き、耳や帽子は札の後ろへ回す（T-093）
             DrawFlatStand(FlatStandRect, PortraitOf(player, club, true), AvatarPhotos.Enabled);
 
-            // 名前 (56, 106, 520×70、56px 白)
-            DrawFlatText(new Rect(56f, 106f, 520f, 70f), player.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
+            // 名前 (クラブハウス: x=56, w=520 / メイン詳細: x=204, w=560)
+            DrawFlatText(new Rect(nameX, 106f, nameWidth, 70f), player.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
 
             // ポジションの札 (56, 192, 132×56、#22304A に黄色の 26px)
             var posRect = new Rect(56f, 192f, 132f, 56f);
@@ -692,7 +692,6 @@ namespace SoccerClub.UI
             if (_ncInfoKey != key)
             {
                 _ncInfoKey = key;
-                _ncInfoScroll = 0f;
                 _flatProfileScroll = 0f;
                 BuildNcRelations(session, id);
             }
@@ -951,13 +950,15 @@ namespace SoccerClub.UI
             string roleTitle,
             string voice,
             string tenureText,
-            bool interactive = true)
+            bool interactive = true,
+            float nameX = 56f,
+            float nameWidth = 520f)
         {
             // 姿 (56, 268, 310×420) は名前・札・文字・ひとことより先に描き、選手と体の大きさをそろえる（T-093）
             DrawFlatStand(FlatStandRect, FlatStaffStand(staff, club), AvatarPhotos.Enabled);
 
-            // 名前 (56, 106, 520×70、56px 白)
-            DrawFlatText(new Rect(56f, 106f, 520f, 70f), staff.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
+            // 名前 (クラブハウス: x=56, w=520 / メイン詳細: x=204, w=560)
+            DrawFlatText(new Rect(nameX, 106f, nameWidth, 70f), staff.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
 
             // 役職・部署の札 (56, 192, 132×56、#22304A に黄色の 26px)
             var badgeRect = new Rect(56f, 192f, 132f, 56f);
@@ -1135,7 +1136,7 @@ namespace SoccerClub.UI
             DrawFlatTopBar("クラブハウス", club, true);
         }
 
-        void DrawFlatStaffLeft(GameSession session, Club club, StaffMember staff)
+        void DrawFlatStaffLeft(GameSession session, Club club, StaffMember staff, float nameX = 56f, float nameWidth = 520f)
         {
             string code = NcRoleCode(staff.TeamRole);
             DrawFlatStaffHeaderBlock(
@@ -1145,7 +1146,10 @@ namespace SoccerClub.UI
                 code,
                 NcStaffRoleName(staff.TeamRole),
                 NcStaffVoiceFor(session, staff, code, false),
-                NcTenure(session, staff));
+                NcTenure(session, staff),
+                interactive: true,
+                nameX: nameX,
+                nameWidth: nameWidth);
 
             DrawFlatWorkSubTabs(ref _flatStaffSubTab);
 
