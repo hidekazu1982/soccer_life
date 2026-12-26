@@ -22,8 +22,8 @@ namespace SoccerClub.Core
         /// <summary>続きものの居残り練習でスキルを覚えるまでの回数。</summary>
         public const int ExtraPracticeSeriesGoal = 5;
 
-        /// <summary>相手クラブが毎月 1 日にスキルを覚える割合（12 分の 7）。</summary>
-        public const int RivalMonthlyLearnNumerator = 7;
+        /// <summary>相手クラブが毎月 1 日にスキルを覚える割合（12 分の 4）。</summary>
+        public const int RivalMonthlyLearnNumerator = 4;
         public const int RivalMonthlyLearnDenominator = 12;
 
         /// <summary>その日の居残り練習。UI と劇の演出用。</summary>
@@ -399,7 +399,7 @@ namespace SoccerClub.Core
         }
 
         /// <summary>
-        /// 毎月 1 日に相手クラブの選手（ベテラン除く・空き枠あり）を 12 分の 7 の割合で 1 人選び、
+        /// 毎月 1 日に相手クラブの選手（ベテラン除く・空き枠あり）を 12 分の 4 の割合で 1 人選び、
         /// 同じ決め方でスキルを 1 つ覚えさせる（日付とクラブ名から決め、乱数の並びを変えない）。
         /// </summary>
         void MonthlyRivalPracticeSkills()
