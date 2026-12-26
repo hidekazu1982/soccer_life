@@ -126,6 +126,168 @@ namespace SoccerClub.Data
             return list;
         }
 
+        /// <summary>その得意ポジションに属するタイプ（PlayerTypes.csv）が持つ全スキル（共通を除く）。</summary>
+        public static List<SkillDef> ForPosition(Position position)
+        {
+            Ensure();
+            var types = new List<PlayerType>();
+            var rows = PlayerTypeCatalog.Rows;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].Position == position && !types.Contains(rows[i].Type))
+                    types.Add(rows[i].Type);
+            }
+
+            var list = new List<SkillDef>();
+            for (int i = 0; i < _skills.Count; i++)
+            {
+                var skill = _skills[i];
+                if (skill.Common) continue;
+                for (int t = 0; t < types.Count; t++)
+                {
+                    if (Array.IndexOf(skill.Types, types[t]) >= 0)
+                    {
+                        list.Add(skill);
+                        break;
+                    }
+                }
+            }
+
+            return list;
+        }
+
+        /// <summary>選手がそのスキルを持っているか（まだ目覚めていない潜在スキルも含む）。</summary>
+        public static bool HasSkill(Player player, string skillId)
+        {
+            if (player == null || string.IsNullOrEmpty(skillId)) return false;
+            EnsureLatent(player);
+            if (player.Skills == null) return false;
+            for (int i = 0; i < player.Skills.Length; i++)
+                if (player.Skills[i] == skillId) return true;
+            return false;
+        }
+
+        /// <summary>2・3 枠目のうち最初に空いている枠の番号。空きが無ければ -1。</summary>
+        public static int FindEmptyLearnSlot(Player player)
+        {
+            if (player == null) return -1;
+            EnsureLatent(player);
+            if (player.Skills == null) return -1;
+            for (int i = 1; i < SlotCount && i < player.Skills.Length; i++)
+                if (string.IsNullOrEmpty(player.Skills[i])) return i;
+            return -1;
+        }
+
+        /// <summary>
+        /// 居残り練習で覚えるスキルをポジションと練習の種類（0 攻撃・1 守備・2 スタミナ）から決める。
+        /// 乱数は使わず、選手の id と枠から一意に選ぶ。強心臓・キャプテンシーは選ばない。
+        /// </summary>
+        public static SkillDef PickPracticeSkill(Player player, int practiceStat, int slot)
+        {
+            if (player == null) return null;
+            Ensure();
+            EnsureLatent(player);
+
+            var posAll = ForPosition(player.PreferredPosition);
+            var posPool = new List<SkillDef>();
+            var ownPool = new List<SkillDef>();
+            for (int i = 0; i < posAll.Count; i++)
+            {
+                var s = posAll[i];
+                if (HasSkill(player, s.Id)) continue;
+                posPool.Add(s);
+                if (Array.IndexOf(s.Types, player.Type) >= 0) ownPool.Add(s);
+            }
+
+            string key = (player.Id ?? "") + "|practice|" + slot.ToString(CultureInfo.InvariantCulture);
+
+            if (practiceStat == 2)
+            {
+                if (player.PreferredPosition == Position.LSH || player.PreferredPosition == Position.RSH)
+                {
+                    var picked = PickMatching(ownPool, posPool, s => s.Stat == SkillStat.Stamina, key);
+                    if (picked != null) return picked;
+                }
+                else if (player.PreferredPosition != Position.GK)
+                {
+                    var commonSta = new List<SkillDef>();
+                    for (int i = 0; i < _skills.Count; i++)
+                    {
+                        var s = _skills[i];
+                        if (s.Common && s.Stat == SkillStat.Stamina && !HasSkill(player, s.Id))
+                            commonSta.Add(s);
+                    }
+                    if (commonSta.Count > 0) return PickDeterministically(commonSta, key);
+                }
+            }
+            else if (practiceStat == 0)
+            {
+                if (player.PreferredPosition == Position.GK)
+                {
+                    var picked = PickMatching(ownPool, posPool, s => s.Stat == SkillStat.Defense, key);
+                    if (picked != null) return picked;
+                }
+                else
+                {
+                    var picked = PickMatching(ownPool, posPool,
+                        s => s.Stat == SkillStat.Shoot || s.Stat == SkillStat.Dribble || s.Stat == SkillStat.Pass, key);
+                    if (picked != null) return picked;
+                }
+            }
+            else if (practiceStat == 1)
+            {
+                var picked = PickMatching(ownPool, posPool, s => s.Stat == SkillStat.Defense, key);
+                if (picked != null) return picked;
+                var group = PositionUtility.GroupOf(player.PreferredPosition);
+                if (group == PositionGroup.MF || group == PositionGroup.FW)
+                {
+                    picked = PickMatching(ownPool, posPool, s => s.Stat == SkillStat.Dribble, key);
+                    if (picked != null) return picked;
+                    picked = PickMatching(ownPool, posPool, s => s.Stat == SkillStat.Pass, key);
+                    if (picked != null) return picked;
+                }
+            }
+
+            if (ownPool.Count > 0) return PickDeterministically(ownPool, key);
+            if (posPool.Count > 0) return PickDeterministically(posPool, key);
+            return null;
+        }
+
+        /// <summary>空いている枠（2 枠目が先）にポジションに合ったスキルを 1 つ覚えさせる。</summary>
+        public static bool LearnPracticeSkill(Player player, int practiceStat, out SkillDef learned, out int slot)
+        {
+            learned = null;
+            slot = FindEmptyLearnSlot(player);
+            if (slot < 0) return false;
+            var skill = PickPracticeSkill(player, practiceStat, slot);
+            if (skill == null) return false;
+            player.Skills[slot] = skill.Id;
+            learned = skill;
+            return true;
+        }
+
+        static SkillDef PickMatching(List<SkillDef> ownPool, List<SkillDef> posPool, Predicate<SkillDef> match, string key)
+        {
+            var list = FilterSkills(ownPool, match);
+            if (list.Count > 0) return PickDeterministically(list, key);
+            list = FilterSkills(posPool, match);
+            if (list.Count > 0) return PickDeterministically(list, key);
+            return null;
+        }
+
+        static List<SkillDef> FilterSkills(List<SkillDef> src, Predicate<SkillDef> match)
+        {
+            var list = new List<SkillDef>();
+            for (int i = 0; i < src.Count; i++)
+                if (match(src[i])) list.Add(src[i]);
+            return list;
+        }
+
+        static SkillDef PickDeterministically(List<SkillDef> list, string key)
+        {
+            return list[Hash(key) % list.Count];
+        }
+
         /// <summary>スキル枠を用意し、1 枠目が空なら潜在スキルを id から決める（乱数を使わない）。</summary>
         public static void EnsureLatent(Player player)
         {

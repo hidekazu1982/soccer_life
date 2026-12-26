@@ -1115,7 +1115,7 @@ namespace SoccerClub.UI
 
             _ncInfoRows.Clear();
             // 版 1.82：選手はスキル 3 枠を一番上に出す（見出しは金色）。
-            if (skillsOf != null) AddNcSkillRows(skillsOf);
+            if (skillsOf != null) AddNcSkillRows(session, skillsOf);
             if (!string.IsNullOrEmpty(typeLabel)) AddNcInfoRow("タイプ", typeLabel, NcPersonalBandWidth);
             if (!string.IsNullOrEmpty(attackText)) AddNcInfoRow("攻撃の内訳", attackText, NcPersonalBandWidth);
             // 版 1.74：関係の見出しの幅もパーソナルデータ（165）にそろえる。
@@ -1179,7 +1179,7 @@ namespace SoccerClub.UI
         /// 版 1.82：潜在スキル・スキル・スキルの 3 行。潜在スキルは目覚めるまで「？？？」（特訓中なら残りの日数）。
         /// 空いている枠は薄い「なし」。タップすると、選手が効果を説明する。
         /// </summary>
-        void AddNcSkillRows(Player player)
+        void AddNcSkillRows(GameSession session, Player player)
         {
             var latent = SkillCatalog.Latent(player);
             var row = new NcInfoRow { Label = "潜在スキル", Band = NcPersonalBandWidth, Gold = true, Tag = "#0" };
@@ -1208,17 +1208,27 @@ namespace SoccerClub.UI
             }
 
             _ncInfoRows.Add(row);
+            int epCount = 0;
+            int epGoal = GameSession.ExtraPracticeSeriesGoal;
+            bool inExtraPractice = session != null && session.TryGetExtraPracticeProgress(player.Id, out epCount, out epGoal);
+            bool shownExtraPractice = false;
             for (int slot = 1; slot < SkillCatalog.SlotCount; slot++)
             {
                 var skill = player.Skills != null && slot < player.Skills.Length ? SkillCatalog.Find(player.Skills[slot]) : null;
+                bool showPractice = skill == null && inExtraPractice && !shownExtraPractice;
+                if (showPractice) shownExtraPractice = true;
                 var line = new NcInfoRow
                 {
                     Label = "スキル",
                     Band = NcPersonalBandWidth,
                     Gold = true,
                     Tag = "#" + slot.ToString(CultureInfo.InvariantCulture),
-                    Value = skill != null ? skill.Name : "なし",
-                    Dim = skill == null,
+                    Value = skill != null
+                        ? skill.Name
+                        : (showPractice
+                            ? "居残り練習中 " + epCount.ToString(CultureInfo.InvariantCulture) + "/" + epGoal.ToString(CultureInfo.InvariantCulture)
+                            : "なし"),
+                    Dim = skill == null && !showPractice,
                     TalkKey = skill != null ? "スキル" : "スキルなし",
                     TalkValue = skill != null ? SkillTalkValue(skill, 1d) : null
                 };

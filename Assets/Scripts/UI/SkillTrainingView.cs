@@ -208,13 +208,32 @@ namespace SoccerClub.UI
         public bool DrawAwakening(GameSession session, Player player, Font font)
         {
             if (session == null || player == null) return true;
-            EnsureStyles(font);
-            var club = session.PlayerClub;
             var skill = SkillCatalog.Latent(player);
             if (skill == null) return true;
-            if (_awakeId != player.Id)
+            return DrawSkillGain(session, player, skill, font,
+                "潜在スキルが目覚めた！", "潜在スキル",
+                SkillCatalog.LatentMultiplier, "（潜在スキルは通常の1.5倍で効く）",
+                AwakeLine(player), player.Id);
+        }
+
+        /// <summary>居残り練習で覚えたスキル。どこかをタップしたら true（閉じる）。</summary>
+        public bool DrawLearnedSkill(GameSession session, Player player, SkillDef skill, Font font)
+        {
+            if (session == null || player == null || skill == null) return true;
+            return DrawSkillGain(session, player, skill, font,
+                "スキルを覚えた！", "スキル習得",
+                1d, skill.Text ?? "",
+                LearnedLine(player, skill), (player.Id ?? "") + "|" + (skill.Id ?? ""));
+        }
+
+        bool DrawSkillGain(GameSession session, Player player, SkillDef skill, Font font,
+            string bannerTitle, string tagLabel, double scale, string subNote, string speech, string animKey)
+        {
+            EnsureStyles(font);
+            var club = session.PlayerClub;
+            if (_awakeId != animKey)
             {
-                _awakeId = player.Id;
+                _awakeId = animKey;
                 _awakeStart = UnityEngine.Time.unscaledTime;
             }
 
@@ -237,7 +256,7 @@ namespace SoccerClub.UI
             }
 
             var group = PositionUtility.GroupOf(player.BestPosition());
-            DrawMessage(GroupLabel(group), player.Name, AwakeLine(player));
+            DrawMessage(GroupLabel(group), player.Name, speech);
             // タップで進む印（点滅）。
             if (Mathf.Repeat(t, 1f) < 0.65f)
                 Label(new Rect(MessageBox.xMax - 52f, MessageBox.yMax - 46f, 36f, 36f), "▼", _title, Gold, 28);
@@ -247,19 +266,19 @@ namespace SoccerClub.UI
             var banner = new Rect(Banner.x, Banner.y - drop, Banner.width, Banner.height);
             Fill(banner, Brown, banner.height * 0.5f);
             Outline(banner, DarkBrown, 5f, banner.height * 0.5f);
-            Label(banner, "潜在スキルが目覚めた！", _title, Color.white, 46);
+            Label(banner, bannerTitle, _title, Color.white, 46);
 
             var card = new Rect(Card.x, Card.y + drop, Card.width, Card.height);
             Fill(card, Cream, 24f);
             Outline(card, Gold, 6f, 24f);
             var tag = new Rect(card.x + 30f, card.y + 30f, 190f, 48f);
             Fill(tag, Gold, 24f);
-            Label(tag, "潜在スキル", _plate, Color.white, 24);
+            Label(tag, tagLabel, _plate, Color.white, 24);
             Label(new Rect(card.x + 240f, card.y + 18f, card.width - 270f, 72f), skill.Name, _cellLeft, DarkBrown, 52);
             Label(new Rect(card.x + 30f, card.y + 100f, card.width - 60f, 50f),
-                SkillCatalog.EffectText(skill, SkillCatalog.LatentMultiplier), _cellLeft, DarkBrown, 32);
+                SkillCatalog.EffectText(skill, scale), _cellLeft, DarkBrown, 32);
             Label(new Rect(card.x + 30f, card.y + 148f, card.width - 60f, 34f),
-                "（潜在スキルは通常の1.5倍で効く）", _cellLeft, Brown, 22);
+                subNote, _cellLeft, Brown, 22);
 
             // きらきら
             DrawSparkle(new Vector2(1010f, 250f), 40f, t, 0f);
@@ -289,12 +308,27 @@ namespace SoccerClub.UI
             "特訓のおかげで、何かが目を覚ましました。\nコーチ、ありがとうございます！"
         };
 
+        static readonly string[] LearnedLines =
+        {
+            "続けてきてよかった！\n体にしっかり染み込んだ気がします！",
+            "居残り練習の成果が出ました！\n次の試合で試してみます！",
+            "2人で積み重ねてきたおかげです！\n新しい武器が手に入りました！"
+        };
+
         static string AwakeLine(Player player)
         {
             int hash = 17;
             string id = player.Id ?? "";
             for (int i = 0; i < id.Length; i++) hash = unchecked(hash * 31 + id[i]);
             return AwakeLines[(hash & int.MaxValue) % AwakeLines.Length];
+        }
+
+        static string LearnedLine(Player player, SkillDef skill)
+        {
+            int hash = 23;
+            string key = (player.Id ?? "") + "|" + (skill.Id ?? "");
+            for (int i = 0; i < key.Length; i++) hash = unchecked(hash * 31 + key[i]);
+            return LearnedLines[(hash & int.MaxValue) % LearnedLines.Length];
         }
 
         /// <summary>画面を閉じたら立ち絵を捨てる。</summary>

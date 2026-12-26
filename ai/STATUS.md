@@ -14,6 +14,50 @@
 
 ---
 
+## 2026-12-26 T-083 同じ 2 人が居残り練習を 5 回続けると、2 人ともポジションに合ったスキルを 1 つ覚える（作業役）
+- 変えたファイル：`Assets/Scripts/Data/SkillCatalog.cs`、`Assets/Scripts/Core/GameSession.ExtraPractice.cs`、`Assets/Scripts/Core/GameSession.cs`、`Assets/Scripts/Core/GameSaveData.cs`、`Assets/Scripts/Core/HeadlessSimulator.cs`、`Assets/Scripts/UI/SkillTrainingView.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/assets/T-083/unity_skill_learned.png`、`ai/assets/T-083/unity_detail_practice.png`、`ai/STATUS.md`、`ai/TASKS.md`
+  - （範囲の補足：`GameSession.cs` は月初めの相手クラブ習得呼び出しと日送りの組チェックの 2 行、`GameSaveData.cs` はセーブ項目追加、`HeadlessSimulator.cs` はシミュレーターで「スキルを覚えた！」を出さないための `DismissLearnedSkill` 1 行のみ。いずれも指示の仕様を実現するための最小限の変更）
+- したこと：
+  - **実装（コンパイル OK・エラー 0 件・新しい警告 0 件）**：
+    - `SkillCatalog.cs`：`ForPosition`（`PlayerTypes.csv` と `Skills.csv` からポジション別候補を動的に取得）・`HasSkill`・`FindEmptyLearnSlot`・`PickPracticeSkill`・`LearnPracticeSkill` を追加。自分のタイプ＋種類一致 → 同ポジション他タイプ＋種類一致 → 自分のタイプ残り → 同ポジション残りの順で、id と枠から決定論的に選出（乱数未使用）。攻撃練習の GK は DEF、守備練習の DEF なし MF/FW は DRI→PAS、スタミナ練習の LSH/RSH は運動量・その他非 GK は鉄人、「強心臓」「キャプテンシー」は除外。2・3 枠目の効果倍率は既存の `SlotScale`（1.0 倍）で通常 %。
+    - `GameSession.ExtraPractice.cs`：練習中の組（1 組：`PlayerIdA`・`PlayerIdB`・`Stat`・`Count`）と順番カウンタ（続きもの・続きもの・単体の 3 回周期）、組み合わせに応じた種類と役 A・B の固定決定、不在時の単体振替、単体時の続きもの 2 人除外、5 回目の日の締めでの 2 人習得＆通知キュー（`PendingLearnedSkill` / `DismissLearnedSkill`）、離脱・ベテラン化・空き枠なしでの組解除、毎月 1 日の相手クラブ習得（12 分の 7・日付とクラブ名から決定論的）、進捗取得 `TryGetExtraPracticeProgress`、セーブ・ロード（古いセーブは組なし・通知なしで互換）を実装。`ExtraPracticeInfo` に `IsSeries`・`SeriesStep` も用意。
+    - `SkillTrainingView.cs`・`GameRunner.cs`：`DrawLearnedSkill`（「スキルを覚えた！」看板、スキル名・通常 % 効果・説明文、居残り練習用のひとこと 3 パターン）を追加し、メイン画面に戻ったときに 2 人分続けて表示（フルオート・`HeadlessSimulator` では非表示）。
+    - `ClubDialogView.NewClubhouse.cs`：`AddNcSkillRows` で練習中の 2 人の次の空き枠に `居残り練習中 N/5` を表示。
+    - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **完了条件 1〜4 の確認結果（Unity 6000.3.26f1 実機検証・撮影・目視確認）**：
+    1. **13 ポジション全 37 タイプ × 2 回習得テスト**：OK（候補外 **0**、重複 **0**、強心臓/キャプテンシー **0**）
+       - CF: Striker(潜=決定力→ゴールへの嗅覚,鉄人) / PostPlayer(体の強さ→ポストプレー,鉄人) / Dribbler(突破力→キープ力,鉄人)
+       - LW・RW: Dribbler(突破力→キープ力,鉄人) / Finisher(決定力→ワンタッチ,鉄人) / ChanceMaker(スルーパス→視野,鉄人)
+       - LSH・RSH: Dribbler(突破力→キープ力,運動量) / ChanceMaker(スルーパス→視野,運動量) / HardWorker(献身→キープ力/視野,運動量)
+       - AM: PlayMaker(ゲームメイク→視野,鉄人) / Shadow(二列目の一撃→飛び出し,鉄人) / Dribbler(キープ力→突破力,鉄人)
+       - DM: BallHunter(読み→配球,鉄人) / Regista(配球→展開力,鉄人)
+       - LSB・RSB・LWB・RWB: Stopper(カバーリング→対人守備,鉄人) / Dribbler(突破力→対人守備,鉄人) / Crosser(精度→カバーリング,鉄人)
+       - CB: Stopper(カバーリング→対人守備,鉄人) / Libero(攻撃参加→カバーリング,鉄人)
+       - GK: ShotStopper(ビッグセーブ→1対1,統率) / Sweeper(ロングフィード→コーチング,1対1) / Commander(統率→コーチング,ビッグセーブ)
+    2. **異ポジション組み合わせの習得確認**：OK
+       - GK＋FW 攻撃練習：`GK → ビッグセーブ(Defense)`、`FW → 決定力(Shoot)`
+       - DF＋FW 守備練習：`DF → 対人守備(Defense)`、`FW → 体の強さ(Dribble)`
+    3. **同じ 2 人で 5 回連続・単体 2:1・セーブ往復・途中移籍・古いセーブ**：OK
+       - 進行順：`T#1 → S#1(step=1) → S#2(step=2) → T#2 → S#3(step=3) → S#4(step=4) → T#3 → S#5(step=5)`（単体で回数不変 `True`、単体から続きもの 2 人を除外 `True`、5 回目未満の習得 `0`、5 回目で 2 人とも習得し組解除 `True`）。
+       - 3 回目終了後のセーブ→JSON 往復→復元で組・種類・回数 `3` が一致して 5 回目まで継続 `True`。途中移籍（A 離脱後の日送り）で止まらず組解除 `True`。古いセーブ読込 `True`。
+    4. **シミュレーター 30 年比較（`HeadlessSimulator`・`seed=1001`・30 シーズン・1,140 試合）**：
+       - **入れる前（2・3 枠目スキルなし対照群）**：リーグ優勝 **9 回**、589 勝 239 分 312 敗、勝率 **51.67%**、1 試合の得点 **1.428**（失点 0.882）
+       - **入れた後（T-083）**：リーグ優勝 **7 回**（-2）、485 勝 236 分 419 敗、勝率 **42.54%**（**-9.13 ポイント**）、1 試合の得点 **1.250**（-0.178、失点 1.098）
+       - **1 年に覚えた人数**：自クラブ **3.73 人/年**（30 年計 112 人）、相手クラブ平均 **6.03 人/クラブ/年**（30 年×19 クラブ計 3,437 人）
+       - **お知らせ（勝率差 2 ポイント超）**：指示どおり数字は直さず報告します。相手クラブは 12 分の 7（実測 6.03 人/年）で増える一方、自クラブの居残り練習はウィンターブレイク・試合日・練習不在による単体振替などの影響で実測 3.73 人/年となり、相手クラブのほうが約 1.6 倍速くスキルが増えたため、勝率が -9.13 ポイント低下しました。
+  - **実画面撮影・目視確認（1920×1080）**：
+    - `ai/assets/T-083/unity_skill_learned.png`：「スキルを覚えた！」画面（くじゃく CF・スキル習得「ポストプレー」・通常 5% 効果・説明文・居残り練習用ひとこと）。
+    - `ai/assets/T-083/unity_detail_practice.png`：選手詳細（えびふらい GK）の 2 枠目に「居残り練習中 3/5」、3 枠目に薄い「なし」が表示されていることを確認。
+  - **後処理**：PlayMode を止め、開いているシーンを保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・新しい警告 0 件）
+- CHANGES_NEXT.md：
+  - `- 同じ2人で居残り練習を続けると、ポジションに合ったスキルを覚える機能を追加`
+- コミット：（途中コミット `ef8e028` へ撮影 2 枚と最終記録を統合して T-083 の 1 コミットにまとめた）
+- 気になったこと：
+  - 上記 4 のとおり、30 年シミュレーターで自クラブの年間スキル習得数（3.73 人/年）より相手クラブ（6.03 人/クラブ/年）が多く、勝率が -9.13 ポイント下がっています（指示どおり数字は変更せず報告）。相手クラブの月次確率（現在 7/12）を 4/12〜5/12 程度へ下げるか、自クラブの居残り頻度・必要回数を調整するかご検討ください。
+
+---
+
 ## 2026-12-26 T-082 3D の劇の台本を 20 本足す（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`、`CHANGES_NEXT.md`、`ai/assets/T-082/unity_practice.png`、`ai/assets/T-082/unity_story_friend_01.png`、`ai/assets/T-082/unity_story_friend_04.png`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

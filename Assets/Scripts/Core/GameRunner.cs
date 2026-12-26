@@ -533,7 +533,7 @@ namespace SoccerClub.Core
 
             if (_awakeOpen)
             {
-                if (Session != null && Session.PendingAwakening != null) return;
+                if (Session != null && (Session.PendingAwakening != null || Session.PendingLearnedSkill != null)) return;
                 CloseAwakening();
             }
 
@@ -938,15 +938,31 @@ namespace SoccerClub.Core
                 return;
             }
 
-            if (_awakeOpen && Session.PendingAwakening != null)
+            if (_awakeOpen && (Session.PendingAwakening != null || Session.PendingLearnedSkill != null))
             {
                 UseUiScreen();
-                if (_trainingView.DrawAwakening(Session, Session.PendingAwakening, _font))
+                if (Session.PendingAwakening != null)
                 {
-                    Session.DismissAwakening();
-                    _trainingView.Clear();
-                    if (Session.PendingAwakening == null) CloseAwakening();
-                    TryAutoSave();
+                    if (_trainingView.DrawAwakening(Session, Session.PendingAwakening, _font))
+                    {
+                        Session.DismissAwakening();
+                        _trainingView.Clear();
+                        if (Session.PendingAwakening == null && Session.PendingLearnedSkill == null) CloseAwakening();
+                        TryAutoSave();
+                    }
+                }
+                else
+                {
+                    var learned = Session.PendingLearnedSkill;
+                    var learnedPlayer = learned != null ? Session.PlayerById(learned.PlayerId) : null;
+                    var learnedSkill = learned != null ? SkillCatalog.Find(learned.SkillId) : null;
+                    if (_trainingView.DrawLearnedSkill(Session, learnedPlayer, learnedSkill, _font))
+                    {
+                        Session.DismissLearnedSkill();
+                        _trainingView.Clear();
+                        if (Session.PendingAwakening == null && Session.PendingLearnedSkill == null) CloseAwakening();
+                        TryAutoSave();
+                    }
                 }
 
                 GUI.matrix = previousMatrix;
@@ -2247,6 +2263,7 @@ namespace SoccerClub.Core
                 // 版 1.82：コーチの特訓も候補の先頭で受け、目覚めの画面は出さない。
                 Session.AutoAcceptTraining();
                 while (Session.PendingAwakening != null) Session.DismissAwakening();
+                while (Session.PendingLearnedSkill != null) Session.DismissLearnedSkill();
             }
 
             var today = PlayerFixtureToday();
@@ -3556,7 +3573,7 @@ namespace SoccerClub.Core
                    && !_miniEvents.Spotlight
                    && Session.CurrentStory == null
                    && string.IsNullOrEmpty(Session.SeasonNotice)
-                   && Session.PendingAwakening != null;
+                   && (Session.PendingAwakening != null || Session.PendingLearnedSkill != null);
         }
 
         void CloseSupport()

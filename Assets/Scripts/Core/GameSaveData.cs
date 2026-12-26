@@ -91,6 +91,19 @@ namespace SoccerClub.Core
         /// <summary>その週に居残り練習をする日。0 はその週は無し。</summary>
         public long ExtraPracticeDayTicks;
 
+        /// <summary>T-083：居残り練習の続きもの・単体の順番カウンタ。</summary>
+        public int ExtraPracticeTurn;
+
+        /// <summary>T-083：練習中の組（A・B の id、種類、終わった回数）。A が空なら無し。</summary>
+        public string ExtraPracticeSeriesA;
+        public string ExtraPracticeSeriesB;
+        public int ExtraPracticeSeriesStat;
+        public int ExtraPracticeSeriesCount;
+
+        /// <summary>T-083：居残り練習で覚えて、まだ画面で見せていない選手とスキル（同じ順）。</summary>
+        public string[] LearnedSkillPlayerIds;
+        public string[] LearnedSkillIds;
+
         /// <summary>最後に開いたパーティ（年:id）。</summary>
         public string PartyKey;
 

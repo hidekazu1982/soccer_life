@@ -202,6 +202,7 @@ namespace SoccerClub.Core
             // 版 1.82：コーチの特訓は候補の先頭で受け、目覚めの画面は飛ばす。
             Session.AutoAcceptTraining();
             while (Session.PendingAwakening != null) Session.DismissAwakening();
+            while (Session.PendingLearnedSkill != null) Session.DismissLearnedSkill();
 
             if (Session.GameOver)
             {

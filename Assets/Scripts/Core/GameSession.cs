@@ -745,6 +745,7 @@ namespace SoccerClub.Core
                 _relations.MonthlyUpdate(Clubs, _freeAgents, Time.CurrentDate);
                 RefreshStories();
                 MonthlySkillTraining();
+                MonthlyRivalPracticeSkills();
             }
 
             TickSkillTraining(closing);
@@ -766,6 +767,7 @@ namespace SoccerClub.Core
             Time.AdvanceDay();
             ClosePersonnelWindowIfLeft(closing, Time.CurrentDate.Date);
             ValidateStories(true);
+            ValidateExtraPracticeSeries();
 
             TickInjuries();
             if (PlayerClub.Coins < 0) GameOver = true;
