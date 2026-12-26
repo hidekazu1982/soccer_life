@@ -445,23 +445,42 @@ namespace SoccerClub.Core
             }
         }
 
-        void AllocateReinforcement(int percent)
+        /// <summary>指定の割合（0〜100、10%刻み）で配り直したあとの資産と強化費を返す（値は変えない）。</summary>
+        public void ReinforcementAfter(int percent, out BigInteger coins, out BigInteger reinforcement)
         {
-            if (PlayerClub == null) return;
+            if (PlayerClub == null)
+            {
+                coins = BigInteger.Zero;
+                reinforcement = BigInteger.Zero;
+                return;
+            }
+
             if (percent < 0) percent = 0;
             if (percent > 100) percent = 100;
             percent = percent / 10 * 10;
             // 資金と強化費の合計のうち percent% が強化費になるよう配り直す。
             // 使い残しが多ければ資金へ戻り、強化費だけが際限なく溜まることはない。
-            var total = PlayerClub.Coins + PlayerClub.Reinforcement;
+            var currentCoins = PlayerClub.Coins;
+            var currentReinforcement = PlayerClub.Reinforcement;
+            var total = currentCoins + currentReinforcement;
             if (total < 0) total = BigInteger.Zero;
             var target = total * percent / 100;
-            var delta = target - PlayerClub.Reinforcement;
-            if (delta > PlayerClub.Coins) delta = PlayerClub.Coins > 0 ? PlayerClub.Coins : BigInteger.Zero;
-            if (delta != 0)
+            var delta = target - currentReinforcement;
+            if (delta > currentCoins) delta = currentCoins > 0 ? currentCoins : BigInteger.Zero;
+            coins = currentCoins - delta;
+            reinforcement = currentReinforcement + delta;
+        }
+
+        void AllocateReinforcement(int percent)
+        {
+            if (PlayerClub == null) return;
+            BigInteger nextCoins;
+            BigInteger nextReinforcement;
+            ReinforcementAfter(percent, out nextCoins, out nextReinforcement);
+            if (nextCoins != PlayerClub.Coins || nextReinforcement != PlayerClub.Reinforcement)
             {
-                PlayerClub.Coins -= delta;
-                PlayerClub.Reinforcement += delta;
+                PlayerClub.Coins = nextCoins;
+                PlayerClub.Reinforcement = nextReinforcement;
             }
 
             NotifyChanged();
@@ -1259,7 +1278,7 @@ namespace SoccerClub.Core
                 WindowKey = key
             };
             story.Titles[0] = "強化費の予算";
-            story.Pages[0] = "この期間の補強に使う強化費を、資産の10%単位で決めてください。\n移籍金と年俸は、強化費から支払います。";
+            story.Pages[0] = "この期間の補強に使う強化費を、10%単位で決めてください。\n移籍金と年俸は、強化費から支払います。";
             story.BudgetPercent = 50;
             ShowStoryStep(story);
             return story;

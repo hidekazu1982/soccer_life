@@ -196,14 +196,16 @@ namespace SoccerClub.UI
             var club = session != null ? session.PlayerClub : null;
             int percent = Mathf.Clamp(story.BudgetPercent, 0, 100);
             story.BudgetPercent = percent;
-            BigInteger coins = club != null ? club.Coins : BigInteger.Zero;
             BigInteger currentReinforcement = club != null ? club.Reinforcement : BigInteger.Zero;
-            BigInteger amount = coins * percent / 100;
+            BigInteger afterCoins = BigInteger.Zero;
+            BigInteger afterReinforcement = BigInteger.Zero;
+            if (session != null)
+                session.ReinforcementAfter(percent, out afterCoins, out afterReinforcement);
 
-            // 大きい箱：資産から強化費へ
+            // 大きい箱：補強に使える強化費
             Nc.NcBox(BudgetMainBox, PtPanel, PtPanelLine, 2f, 18f);
-            Text(new Rect(520f, 358f, 880f, 32f), "資産から強化費へ", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
-            FitText(new Rect(544f, 392f, 832f, 68f), Money(amount), 54, true, PtDarkBrown, TextAnchor.MiddleCenter);
+            Text(new Rect(520f, 358f, 880f, 32f), "補強に使える強化費", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(544f, 392f, 832f, 68f), Money(afterReinforcement), 54, true, PtDarkBrown, TextAnchor.MiddleCenter);
 
             // 左右の「−」「＋」ボタン（84×72）
             if (DrawBudgetStepButton(BudgetMinusButton, "−", percent > 0))
@@ -222,20 +224,38 @@ namespace SoccerClub.UI
                     story.BudgetPercent = (i + 1) * 10;
             }
 
-            Text(new Rect(520f, 548f, 880f, 34f), "資産の " + story.BudgetPercent.ToString(CultureInfo.InvariantCulture) + "%", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(540f, 548f, 840f, 34f), "資産と強化費を合わせた額の " + story.BudgetPercent.ToString(CultureInfo.InvariantCulture) + "%", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
 
             // 更新された割合で下の 2 箱を再計算して同フレーム反映
-            amount = coins * story.BudgetPercent / 100;
-            BigInteger remain = coins - amount;
-            BigInteger total = currentReinforcement + amount;
+            if (session != null && story.BudgetPercent != percent)
+                session.ReinforcementAfter(story.BudgetPercent, out afterCoins, out afterReinforcement);
 
             Nc.NcBox(BudgetRemainBox, PtRowFill, PtRowLine, 2f, 16f);
-            Text(new Rect(BudgetRemainBox.x, BudgetRemainBox.y + 22f, BudgetRemainBox.width, 32f), "残る資産", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
-            FitText(new Rect(BudgetRemainBox.x + 20f, BudgetRemainBox.y + 64f, BudgetRemainBox.width - 40f, 62f), Money(remain), 36, true, PtDarkBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(BudgetRemainBox.x + 16f, BudgetRemainBox.y + 22f, BudgetRemainBox.width - 32f, 32f), "残る資産", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(BudgetRemainBox.x + 20f, BudgetRemainBox.y + 64f, BudgetRemainBox.width - 40f, 62f), Money(afterCoins), 36, true, PtDarkBrown, TextAnchor.MiddleCenter);
+
+            BigInteger diff = afterReinforcement - currentReinforcement;
+            string rightHeading;
+            string rightValue;
+            if (diff > 0)
+            {
+                rightHeading = "今の強化費との差";
+                rightValue = "＋" + Money(diff);
+            }
+            else if (diff < 0)
+            {
+                rightHeading = "資産へ戻す強化費";
+                rightValue = Money(-diff);
+            }
+            else
+            {
+                rightHeading = "今の強化費との差";
+                rightValue = "0円";
+            }
 
             Nc.NcBox(BudgetTotalBox, PtRowFill, PtRowLine, 2f, 16f);
-            Text(new Rect(BudgetTotalBox.x, BudgetTotalBox.y + 22f, BudgetTotalBox.width, 32f), "強化費の合計", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
-            FitText(new Rect(BudgetTotalBox.x + 20f, BudgetTotalBox.y + 64f, BudgetTotalBox.width - 40f, 62f), Money(total), 36, true, PtDarkBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(BudgetTotalBox.x + 16f, BudgetTotalBox.y + 22f, BudgetTotalBox.width - 32f, 32f), rightHeading, 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(BudgetTotalBox.x + 20f, BudgetTotalBox.y + 64f, BudgetTotalBox.width - 40f, 62f), rightValue, 36, true, PtDarkBrown, TextAnchor.MiddleCenter);
         }
 
         bool DrawBudgetStepButton(Rect rect, string symbol, bool enabled)
