@@ -63,12 +63,6 @@ namespace SoccerClub.UI
         public ScreenBgm Bgm;
         /// <summary>メニューの表示設定からメイン画面 2D/3D を切り替える。GameRunner が渡す。</summary>
         public Action<bool> OnSetMainView3D;
-        // 音量ゲージ。日送りゲージと同じ画像（599x87 の比率）を使う。
-        const float VolumeGaugeWidth = 440f;
-        const float VolumeGaugeHeight = VolumeGaugeWidth * 87f / 599f;
-        Texture2D _gaugeTrack;
-        Texture2D _gaugeFill;
-        Texture2D _gaugeFrame;
         bool _volumeDragging;
         bool _resetRequested;
         Vector2 _scroll;
@@ -186,6 +180,13 @@ namespace SoccerClub.UI
                 return;
             }
 
+            // MENU はフラットデザイン（ClubDialogView.FlatMenu.cs、T-091）。
+            if (_kind == Kind.Menu)
+            {
+                DrawFlatMenu(session, session.PlayerClub);
+                return;
+            }
+
             // スタジアムは Figma の main_stadium_dialog（ClubDialogView.NewStadium.cs）。
             if (_kind == Kind.Stadium)
             {
@@ -221,9 +222,6 @@ namespace SoccerClub.UI
             var content = new Rect(x, Bounds.y + 78f, width, Bounds.height - 136f);
             switch (_kind)
             {
-                case Kind.Menu:
-                    DrawMenu(session, club, content, status);
-                    break;
                 case Kind.Stadium:
                     DrawStadium(session, club, content, setStatus);
                     break;
@@ -233,228 +231,6 @@ namespace SoccerClub.UI
             }
 
             GUI.Label(new Rect(x, Bounds.yMax - 48f, width, 32f), status ?? "", _small);
-        }
-
-        void DrawMenu(GameSession session, Club club, Rect area, string status)
-        {
-            if (_confirmReset)
-            {
-                DrawResetConfirm(area);
-                return;
-            }
-
-            float rightX = area.xMax - VolumeGaugeWidth;
-            float leftWidth = Mathf.Max(300f, rightX - area.x - 24f);
-            float volumeHeight = 36f + 8f + VolumeGaugeHeight;
-            DrawVolume(new Rect(rightX, area.y, VolumeGaugeWidth, volumeHeight));
-            DrawDisplaySettings(new Rect(rightX, area.y + volumeHeight + 24f, VolumeGaugeWidth, area.height - volumeHeight - 24f));
-
-            float y = area.y;
-            GUI.Label(new Rect(area.x, y, leftWidth, 36f), "クラブ: " + club.Name, _body);
-            y += 40f;
-            GUI.Label(new Rect(area.x, y, leftWidth, 36f), "資金: " + MoneyText.Format(club.Coins), _body);
-            y += 40f;
-            GUI.Label(
-                new Rect(area.x, y, leftWidth, 36f),
-                "リーグLV" + session.LeagueLevel + "  "
-                + club.LeaguePoints + "点  " + club.Wins + "勝 " + club.Draws + "分 " + club.Losses + "敗",
-                _body);
-            y += 40f;
-            GUI.Label(new Rect(area.x, y, leftWidth, 36f), "総合力: " + FormatRating(club), _body);
-            y += 40f;
-            GUI.Label(new Rect(area.x, y, leftWidth, 36f), "選手人数: " + club.Squad.Count, _body);
-            y += 40f;
-            GUI.Label(new Rect(area.x, y, leftWidth, 36f), SecretaryLine(session, club), _body);
-            y += 48f;
-            GUI.Label(new Rect(area.x, y, leftWidth, 64f), status ?? "", _small);
-            y += 80f;
-            if (GUI.Button(new Rect(area.x, y, 280f, 52f), "スタジアム", _button))
-                Open(Kind.Stadium);
-            if (GUI.Button(new Rect(area.x + 300f, y, 280f, 52f), "練習場", _button))
-                Open(Kind.Training);
-            if (GUI.Button(new Rect(area.x + 600f, y, 280f, 52f), "クラブハウス", _button))
-                Open(Kind.Clubhouse);
-            y += 72f;
-            GUI.Label(new Rect(area.x, y, leftWidth, 32f), "進行は自動で保存されます。", _small);
-            y += 40f;
-            if (GUI.Button(new Rect(area.x, y, 280f, 52f), "データをリセット", _button))
-                _confirmReset = true;
-        }
-
-        static readonly float[] DistancePresets = { 70f, 100f, 140f };
-        static readonly string[] DistanceLabels = { "近い", "ふつう", "遠い" };
-        static readonly float[] AnglePresets = { 25f, 35f, 45f };
-        static readonly string[] AngleLabels = { "低め", "ふつう", "高め" };
-
-        /// <summary>メニュー右側（音量の下）の表示設定：メイン画面 2D/3D、カメラの距離・角度。</summary>
-        void DrawDisplaySettings(Rect area)
-        {
-            float y = area.y;
-            GUI.Label(new Rect(area.x, y, area.width, 34f), "表示の設定", _body);
-            y += 40f;
-
-            bool has3d = Main3DHook.CreateCrowd != null;
-            bool is3d = Main3DHook.UseMain3D;
-            const float btnH = 44f;
-
-            // 1. メイン画面：2D ／ 3D
-            GUI.Label(new Rect(area.x, y, area.width, 28f), "メイン画面", _small);
-            y += 30f;
-            float w2 = (area.width - 12f) * 0.5f;
-            if (DrawSettingButton(new Rect(area.x, y, w2, btnH), "2D", !is3d, true))
-            {
-                ReleasePortrait();
-                OnSetMainView3D?.Invoke(false);
-            }
-            if (DrawSettingButton(new Rect(area.x + w2 + 12f, y, w2, btnH), "3D", is3d, has3d))
-            {
-                ReleasePortrait();
-                OnSetMainView3D?.Invoke(true);
-            }
-            y += btnH + 14f;
-
-            // 2. カメラの距離：近い（70）／ ふつう（100）／ 遠い（140）
-            float curDist = Main3DHook.GetMainDistance != null
-                ? Main3DHook.GetMainDistance()
-                : PlayerPrefs.GetFloat("main3d_distance", 100f);
-            bool camEnabled = is3d && has3d;
-            GUI.Label(new Rect(area.x, y, area.width, 28f), "カメラの距離", _small);
-            y += 30f;
-            float w3 = (area.width - 20f) / 3f;
-            for (int i = 0; i < DistancePresets.Length; i++)
-            {
-                bool active = camEnabled && Mathf.Abs(curDist - DistancePresets[i]) < 0.5f;
-                var r = new Rect(area.x + i * (w3 + 10f), y, w3, btnH);
-                if (DrawSettingButton(r, DistanceLabels[i], active, camEnabled))
-                    Main3DHook.SetMainDistance?.Invoke(DistancePresets[i]);
-            }
-            y += btnH + 14f;
-
-            // 3. カメラの角度：低め（25）／ ふつう（35）／ 高め（45）
-            float curAngle = Main3DHook.GetMainAngle != null
-                ? Main3DHook.GetMainAngle()
-                : PlayerPrefs.GetFloat("main3d_angle", 35f);
-            GUI.Label(new Rect(area.x, y, area.width, 28f), "カメラの角度", _small);
-            y += 30f;
-            for (int i = 0; i < AnglePresets.Length; i++)
-            {
-                bool active = camEnabled && Mathf.Abs(curAngle - AnglePresets[i]) < 0.5f;
-                var r = new Rect(area.x + i * (w3 + 10f), y, w3, btnH);
-                if (DrawSettingButton(r, AngleLabels[i], active, camEnabled))
-                    Main3DHook.SetMainAngle?.Invoke(AnglePresets[i]);
-            }
-            y += btnH + 14f;
-
-            // 4. 試合画面：2D ／ 3D（次の試合から）
-            bool hasMatch3d = Main3DHook.MatchScene != null;
-            bool match3d = MatchScreenView.Wants3D();
-            GUI.Label(new Rect(area.x, y, area.width, 28f), "試合画面（次の試合から）", _small);
-            y += 30f;
-            if (DrawSettingButton(new Rect(area.x, y, w2, btnH), "2D", !match3d, true))
-                SetMatchView3D(false);
-            if (DrawSettingButton(new Rect(area.x + w2 + 12f, y, w2, btnH), "3D", match3d, hasMatch3d))
-                SetMatchView3D(true);
-        }
-
-        static void SetMatchView3D(bool on)
-        {
-            PlayerPrefs.SetInt(MatchScreenView.View3DPrefKey, on ? 1 : 0);
-            PlayerPrefs.Save();
-        }
-
-        bool DrawSettingButton(Rect rect, string label, bool selected, bool enabled)
-        {
-            var prevEnabled = GUI.enabled;
-            var prevColor = GUI.color;
-            var prevBg = GUI.backgroundColor;
-
-            GUI.enabled = enabled;
-            if (!enabled)
-            {
-                GUI.color = new Color(1f, 1f, 1f, 0.42f);
-                GUI.backgroundColor = new Color(0.55f, 0.58f, 0.60f, 1f);
-            }
-            else if (selected)
-            {
-                GUI.color = Color.white;
-                GUI.backgroundColor = new Color(0.32f, 0.92f, 0.56f, 1f);
-            }
-            else
-            {
-                GUI.color = new Color(0.88f, 0.90f, 0.92f, 1f);
-                GUI.backgroundColor = new Color(0.52f, 0.56f, 0.60f, 1f);
-            }
-
-            bool clicked = GUI.Button(rect, label, _button) && enabled;
-
-            GUI.backgroundColor = prevBg;
-            GUI.color = prevColor;
-            GUI.enabled = prevEnabled;
-            return clicked;
-        }
-
-        /// <summary>メニュー右上の音量。ゲージをクリック、またはドラッグして変える。</summary>
-        void DrawVolume(Rect area)
-        {
-            if (Bgm == null) return;
-            if (_gaugeTrack == null) _gaugeTrack = Resources.Load<Texture2D>("MainScreen/gage_framebg_nextday");
-            if (_gaugeFill == null) _gaugeFill = Resources.Load<Texture2D>("MainScreen/gage_bar_nextday");
-            if (_gaugeFrame == null) _gaugeFrame = Resources.Load<Texture2D>("MainScreen/gage_frame_nextday");
-
-            int percent = Mathf.RoundToInt(Bgm.UserVolume * 100f);
-            GUI.Label(new Rect(area.x, area.y, area.width, 36f), "音量  " + percent + "%", _body);
-            var gauge = new Rect(area.x, area.y + 44f, VolumeGaugeWidth, VolumeGaugeHeight);
-            float scale = gauge.width / 599f;
-            float origin = 51f * scale;
-            float span = 498f * scale;
-
-            if (_gaugeTrack != null)
-                GUI.DrawTexture(gauge, _gaugeTrack, ScaleMode.StretchToFill, true);
-            float shown = origin + span * Mathf.Clamp01(Bgm.UserVolume);
-            if (_gaugeFill != null && shown > origin)
-            {
-                GUI.BeginGroup(new Rect(gauge.x, gauge.y, shown, gauge.height));
-                GUI.DrawTexture(new Rect(0f, 0f, gauge.width, gauge.height), _gaugeFill, ScaleMode.StretchToFill, true);
-                GUI.EndGroup();
-            }
-
-            if (_gaugeFrame != null)
-                GUI.DrawTexture(gauge, _gaugeFrame, ScaleMode.StretchToFill, true);
-
-            var pointer = Event.current;
-            if (pointer == null) return;
-            var mouse = pointer.mousePosition;
-            if (pointer.type == EventType.MouseDown && pointer.button == 0 && gauge.Contains(mouse))
-            {
-                _volumeDragging = true;
-                Bgm.SetUserVolume((mouse.x - gauge.x - origin) / span);
-                pointer.Use();
-            }
-            else if (_volumeDragging && pointer.button == 0 && (pointer.type == EventType.MouseDrag || pointer.type == EventType.MouseUp))
-            {
-                Bgm.SetUserVolume((mouse.x - gauge.x - origin) / span);
-                if (pointer.type == EventType.MouseUp) _volumeDragging = false;
-                pointer.Use();
-            }
-            else if (_volumeDragging && !Input.GetMouseButton(0))
-            {
-                _volumeDragging = false;
-            }
-        }
-
-        void DrawResetConfirm(Rect area)
-        {
-            GUI.Label(new Rect(area.x, area.y, area.width, 40f), "セーブデータを消して、クラブ選択からやり直します。", _body);
-            GUI.Label(new Rect(area.x, area.y + 44f, area.width, 36f), "この操作は取り消せません。", _body);
-            if (GUI.Button(new Rect(area.x, area.y + 108f, 220f, 52f), "消去する", _button))
-            {
-                _confirmReset = false;
-                _resetRequested = true;
-                Close();
-            }
-
-            if (GUI.Button(new Rect(area.x + 240f, area.y + 108f, 220f, 52f), "キャンセル", _button))
-                _confirmReset = false;
         }
 
         void DrawStandings(GameSession session, Rect area)

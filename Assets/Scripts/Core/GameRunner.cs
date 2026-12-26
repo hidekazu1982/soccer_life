@@ -1238,7 +1238,9 @@ namespace SoccerClub.Core
 
             if (clubhouseDialog && !flatDialog)
                 DrawInfoPlates(club);
-            DrawSeasonNotice();
+            // T-091：MENU は画面いっぱいなので、お知らせがクラブ名や音量に重ならないように隠す（閉じるとまた出る）。
+            if (_dialogs.Current != ClubDialogView.Kind.Menu)
+                DrawSeasonNotice();
             ClosePlaceOnOutsideClick(openBefore);
 
             GUI.matrix = previousMatrix;

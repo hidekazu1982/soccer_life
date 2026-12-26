@@ -105,7 +105,7 @@ namespace SoccerClub.UI
             new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>(4);
 
         /// <summary>画面いっぱいのフラット枠を表示しているか（メイン画面の札・ボタンを隠す判定に使う）。</summary>
-        public bool UsesFullScreenFlat => _kind == Kind.Clubhouse;
+        public bool UsesFullScreenFlat => _kind == Kind.Clubhouse || _kind == Kind.Menu;
 
         void ResetFlatTabs()
         {
@@ -300,6 +300,58 @@ namespace SoccerClub.UI
             GUI.matrix = prevMatrix * fromOrigin * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, -45f)) * toOrigin;
             NcRound(bar, color, thick * 0.5f);
             GUI.matrix = prevMatrix;
+        }
+
+        // エンブレムの絵（1601×1202）の、透明な余白を除いた部分：x, y, 幅, 高さ, 中心からいちばん遠い点までの距離。
+        // 絵は読み取りできない設定なので、調べた値を表で持つ（細い線のごみは除いてある）。絵を差し替えたら直す。
+        const float EmblemArtWidth = 1601f;
+        const float EmblemArtHeight = 1202f;
+        static readonly float[,] EmblemArtBounds =
+        {
+            { 259f, 101f, 1085f, 1033f, 581f }, // emblem_01
+            { 260f, 110f, 1090f, 1022f, 625f }, // emblem_02
+            { 260f, 129f, 1079f, 992f, 600f }, // emblem_03
+            { 278f, 89f, 1041f, 1014f, 585f }, // emblem_04
+            { 238f, 90f, 1141f, 1022f, 718f }, // emblem_05
+            { 241f, 95f, 1114f, 1040f, 635f }, // emblem_06
+            { 285f, 94f, 1033f, 1032f, 524f }, // emblem_07
+            { 198f, 111f, 1196f, 1035f, 683f }, // emblem_08
+            { 327f, 112f, 943f, 1031f, 598f }, // emblem_09
+            { 373f, 96f, 847f, 1043f, 590f }, // emblem_10
+            { 336f, 110f, 920f, 1034f, 604f }, // emblem_11
+            { 335f, 106f, 932f, 1009f, 505f }, // emblem_12
+            { 313f, 122f, 984f, 1018f, 556f }, // emblem_13
+            { 333f, 112f, 940f, 1037f, 615f }, // emblem_14
+            { 309f, 106f, 986f, 1039f, 603f }, // emblem_15
+            { 22f, 146f, 1467f, 952f, 733f }, // emblem_16
+            { 363f, 114f, 877f, 1013f, 507f }, // emblem_17
+            { 274f, 103f, 1060f, 1036f, 546f }, // emblem_18
+            { 159f, 76f, 1286f, 1052f, 827f }, // emblem_19
+            { 101f, 124f, 1409f, 1003f, 790f }, // emblem_20
+        };
+
+        /// <summary>
+        /// エンブレムを丸の真ん中に描く。余白を除いた部分が fit×fit に比を変えずに収まる大きさにし、
+        /// 角が丸からはみ出す絵はその分だけ小さくする。index は 0 から（emblem_01 が 0）。
+        /// </summary>
+        internal static void DrawFitEmblem(Rect disc, float fit, Texture2D emblem, int index)
+        {
+            if (emblem == null) return;
+            if (index < 0 || index >= EmblemArtBounds.GetLength(0))
+            {
+                GUI.DrawTexture(new Rect(disc.center.x - fit * 0.5f, disc.center.y - fit * 0.5f, fit, fit), emblem, ScaleMode.ScaleToFit, true);
+                return;
+            }
+
+            float x = EmblemArtBounds[index, 0];
+            float y = EmblemArtBounds[index, 1];
+            float w = EmblemArtBounds[index, 2];
+            float h = EmblemArtBounds[index, 3];
+            float reach = EmblemArtBounds[index, 4];
+            float scale = Mathf.Min(fit / Mathf.Max(w, h), disc.width * 0.5f * 0.965f / reach);
+            var area = new Rect(disc.center.x - w * scale * 0.5f, disc.center.y - h * scale * 0.5f, w * scale, h * scale);
+            var uv = new Rect(x / EmblemArtWidth, 1f - (y + h) / EmblemArtHeight, w / EmblemArtWidth, h / EmblemArtHeight);
+            GUI.DrawTextureWithTexCoords(area, emblem, uv, true);
         }
 
         /// <summary>面の色を少し暗くした色を作る（施設の「次に見た目が変わる」箱など）。</summary>
