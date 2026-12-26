@@ -14,6 +14,38 @@
 
 ---
 
+## 2026-12-26 T-076 3D のメイン画面で、フロントはスーツ、監督・コーチなどはジャージで歩くようにする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Resources/Load3D/char2_body.png`、`Assets/SoccerLife/Resources/Load3D/char2_body_suit.fbx`、`Assets/SoccerLife/Resources/Load3D/char2_body_suit.fbx.meta`、`Assets/SoccerLife/Resources/Load3D/char2_body_track.fbx`、`Assets/SoccerLife/Resources/Load3D/char2_body_track.fbx.meta`、`CHANGES_NEXT.md`、`ai/assets/T-076/unity_main.png`、`ai/assets/T-076/unity_suit.png`、`ai/assets/T-076/unity_track.png`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **素材配置**：`ai/assets/T-076/` の `char2_body_suit.fbx`（と `.meta`）・`char2_body_track.fbx`（と `.meta`）を `Assets/SoccerLife/Resources/Load3D/` へ配置（既存 `.meta` と GUID 重複 0 件）。`char2_body.png` を置き換え（`.meta` は維持）。
+  - **実装（`Main3DLoadTest.cs`）**：
+    - `FindStaffMember`・`ResolveMainOutfit` を追加し、`SpawnMainActor` で `snap.Id` からスタッフを引いて、フロント（`IsFrontOffice`）＝スーツ、チームスタッフ＝ジャージ、選手＝ユニフォームを判定。
+    - `CreateChibiModel` に `MainBodyOutfit` と `personId`（既定値 `Uniform`・`null` で負荷テストに影響なし）を追加し、`body.bounds` による高さそろえの前に `ReplaceBodyMesh` で `sharedMesh` を差し替え、服側の `bones` 名の順でキャラの骨を名前引きして `bones`・`rootBone`・`localBounds` を再設定。
+    - 材質の使い回しを実装：ユニフォーム 1 種（`_matBody`）、ジャージ 1 種（`_matTrackBody`、`AdvLook.TrackColorsFor` の色）、スーツは `(SuitColor, SuitShoeColor)` ごとに 1 種（`_matSuitBodies`・`_suitMatPalettes`、ネクタイはクラブ 1 色目）。`ApplyToon`・`ApplyClubColor` で全種を更新し、`_toonMats.Clear()` 後の再生成にも対応。
+  - **完了条件 1〜4 の確認結果（Unity 6000.3.26f1 PlayMode 実機検証・撮影・目視照合）**：
+    1. メイン画面での服の割り当て（人数）：OK
+       - 計 45 人：**フロント 12 人＝全員スーツ**（2,704 三角形）、**チームスタッフ 8 人＝全員ジャージ**（3,106 三角形）、**選手 25 人＝全員ユニフォーム**（1,990 三角形）、ミスマッチ `0`。
+       - ユニーク材質数：ユニフォーム `1`、スーツ `4`（12 人で 4 パレットを使い回し）、ジャージ `1`（8 人で 1 材質を使い回し）。
+    2. 立つ・歩くの見た目、足元・背の高さ、ジャージ肩：OK
+       - `ai/assets/T-076/unity_main.png`（1920×1080・メイン画面）・`unity_suit.png`（茶スーツ＋黄ネクタイの歩行寄り）・`unity_track.png`（黄＋黒肩＋紺ズボン＋白靴のジャージ寄り）を撮影し目視確認。手足のねじれ・体の穴なし。ジャージの肩（黒）に下の黄色の点なし。
+       - 体の高さ（`base2_body.bounds.size.y`）：選手 **`5.1300`** / スーツ **`5.1300`** / ジャージ **`5.1300`**（全 45 人で小数第 4 位まで完全一致）。
+       - 足元オフセット（`bounds.min.y - root.position.y`）：選手 `[0.0000..0.1199]` / スーツ `[0.0000..0.1200]` / ジャージ `[0.0274..0.1195]`（立ち時 `0.0000`、歩行上下動 `0.1200` で一致）。
+    3. 選手のユニフォーム・クラブ色切替：OK
+       - 選手のユニフォームは従来どおり（黄色シャツ・黒パンツ・靴）。
+       - クラブ切替（`Main3DHook.Site(15)`）で、スーツ本体色は維持（`sameSuit=True`）のままネクタイが `FBFF00 → D0006A` に変化し、ジャージ上着が `FBFF00 → D0006A`、肩が `000000 → 1E2A80`、ユニフォームが `FBFF00 → D0006A` へ変化することを確認。
+    4. 前後の三角形の合計・SetPass・fps：
+       - **変更前**：45 人キャラ全三角形 **`143,838`**（体 `89,550`）、`UnityStats.triangles`=`28,104`、`UnityStats.setPassCalls`=`314`、`UnityStats` fps=`91.5〜92.1`
+       - **変更後**：45 人キャラ全三角形 **`161,334`**（体 `107,046`、+17,496＝スーツ12×714＋ジャージ8×1,116）、`UnityStats.triangles`=`28,104`、`UnityStats.setPassCalls`=`314`、`UnityStats` fps=`89.6`（参考：変更後 `Load3DCamera` 40 コマ平均描画時間 `2.677 ms` = `373.5 camFps`。エディタ計測のため実機の重さは端末で確認）。
+  - **後処理**：`CHANGES_NEXT.md` に指定の 1 行を追記。PlayMode を終了し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（PlayMode 終了・シーン開き直し後の最終 `Unity_ReadConsole` でエラー 0 件・新しい警告 0 件を確認）
+- CHANGES_NEXT.md：
+  - `- メイン画面を歩くフロントのスーツ姿と、監督・コーチのジャージ姿を追加`
+- コミット：（直前の途中コミット `7266c3e` へ撮影 3 枚・`CHANGES_NEXT.md`・`ai/STATUS.md` を統合して T-076 の 1 コミットにまとめた）
+- 気になったこと：
+  - `char2_body_suit.fbx` をごく近くから斜め上に見下ろすと（最初の寄り撮影で確認）、スーツの肩の合わせ目に中の白シャツがごく小さな白い点として覗く角度があります（メイン画面の距離 `unity_main.png` および通常の歩行寄り `unity_suit.png` では目立ちません）。指示役の素材そのままのため、メッシュは変更していません。
+
+---
+
 ## 2026-12-26 T-075 試合前の「両チーム入場」を 3D にする（作業役）
 - 変えたファイル：`Assets/Scripts/UI/IMatchScene3D.cs`、`Assets/Scripts/UI/MatchScreenView.Opening.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs`、`CHANGES_NEXT.md`、`ai/assets/T-075/unity_enter_walk.png`、`ai/assets/T-075/unity_enter_line.png`、`ai/assets/T-075/unity_enter_kickoff.png`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

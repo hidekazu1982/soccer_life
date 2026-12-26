@@ -131,8 +131,19 @@ namespace SoccerLife.Characters
             new[] { "w05", "w01", "w02", "w04", "w06", "w07", "w08", "w09", "u01", "u02", "u03", "u04" },
         };
         readonly Dictionary<string, GameObject> _charPrefabs = new Dictionary<string, GameObject>();
+        enum MainBodyOutfit { Uniform, Suit, Track }
+        struct SuitPalette
+        {
+            public Color Suit;
+            public Color Shoe;
+        }
+
         // テクスチャは FBX に埋め込むと読み込まれなかった（顔と体が真っ白）ので、別の PNG を貼る
         Material _matBody;
+        Material _matTrackBody;
+        readonly Dictionary<MainBodyOutfit, GameObject> _bodyPrefabs = new Dictionary<MainBodyOutfit, GameObject>();
+        readonly Dictionary<ulong, Material> _matSuitBodies = new Dictionary<ulong, Material>();
+        readonly Dictionary<Material, SuitPalette> _suitMatPalettes = new Dictionary<Material, SuitPalette>();
         // 2頭身キャラのユニフォームに使うクラブ色（0〜19。手動切替していなければ遊んでいるクラブ）
         int _clubColorIdx;
         bool _clubColorManual;
@@ -1147,8 +1158,64 @@ namespace SoccerLife.Characters
             return prefab;
         }
 
+        GameObject LoadBodyPrefab(MainBodyOutfit outfit)
+        {
+            if (outfit == MainBodyOutfit.Uniform) return null;
+            if (_bodyPrefabs.TryGetValue(outfit, out var prefab)) return prefab;
+            string path = outfit == MainBodyOutfit.Suit ? "Load3D/char2_body_suit" : "Load3D/char2_body_track";
+            prefab = Resources.Load<GameObject>(path);
+            if (prefab == null) Debug.LogError("[Load3D] Resources/" + path + " がありません");
+            _bodyPrefabs[outfit] = prefab;
+            return prefab;
+        }
+
+        void ReplaceBodyMesh(GameObject root, Renderer bodyRenderer, MainBodyOutfit outfit)
+        {
+            if (outfit == MainBodyOutfit.Uniform) return;
+            var bodySmr = bodyRenderer as SkinnedMeshRenderer;
+            if (bodySmr == null) return;
+            var outfitPrefab = LoadBodyPrefab(outfit);
+            if (outfitPrefab == null) return;
+
+            SkinnedMeshRenderer srcSmr = null;
+            foreach (var smr in outfitPrefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr.name.StartsWith("base2_body")) { srcSmr = smr; break; }
+                if (srcSmr == null) srcSmr = smr;
+            }
+            if (srcSmr == null || srcSmr.sharedMesh == null) return;
+
+            var boneMap = new Dictionary<string, Transform>();
+            foreach (var tr in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (!boneMap.ContainsKey(tr.name)) boneMap[tr.name] = tr;
+            }
+
+            var srcBones = srcSmr.bones;
+            var mapped = new Transform[srcBones.Length];
+            for (int i = 0; i < srcBones.Length; i++)
+            {
+                var sb = srcBones[i];
+                if (sb != null && boneMap.TryGetValue(sb.name, out var found))
+                {
+                    mapped[i] = found;
+                }
+                else
+                {
+                    Debug.LogWarning("[Load3D] 服メッシュの骨が見つかりません: " + (sb != null ? sb.name : "(null)"));
+                    return;
+                }
+            }
+
+            bodySmr.sharedMesh = srcSmr.sharedMesh;
+            bodySmr.bones = mapped;
+            if (srcSmr.rootBone != null && boneMap.TryGetValue(srcSmr.rootBone.name, out var rootBone))
+                bodySmr.rootBone = rootBone;
+            bodySmr.localBounds = srcSmr.localBounds;
+        }
+
         /// <summary>2 頭身キャラ（体＋カツラ＋顔）を 1 体作り、足もとを親の原点にそろえて返す。</summary>
-        GameObject CreateChibiModel(string name, int genderIdx, string hairId, int hairColorIdx, Transform parent)
+        GameObject CreateChibiModel(string name, int genderIdx, string hairId, int hairColorIdx, Transform parent, MainBodyOutfit outfit = MainBodyOutfit.Uniform, string personId = null)
         {
             var prefab = LoadCharPrefab(hairId);
             if (prefab == null) return null;
@@ -1159,7 +1226,12 @@ namespace SoccerLife.Characters
             foreach (var r in c.GetComponentsInChildren<Renderer>(true))
             {
                 if (r.name.StartsWith("face_mask")) { face = r; r.sharedMaterial = FaceMat(genderIdx, r.sharedMaterial); }
-                else if (r.name.StartsWith("base2_body")) { body = r; r.sharedMaterial = BodyMat(r.sharedMaterial); }
+                else if (r.name.StartsWith("base2_body"))
+                {
+                    body = r;
+                    ReplaceBodyMesh(c, r, outfit);
+                    r.sharedMaterial = BodyMatFor(r.sharedMaterial, outfit, personId);
+                }
                 else r.sharedMaterial = HairMat(hairId, hairColorIdx, r.sharedMaterial);   // カツラ
             }
             if (face != null && body != null)
@@ -1411,7 +1483,7 @@ namespace SoccerLife.Characters
                             || m.name.StartsWith("ground") || m.name.StartsWith("isl_grass") || m.name.StartsWith("isl_pave")
                             || m.name.StartsWith("isl_water") || m.name.StartsWith("isl_foam") || m.name.StartsWith("isl_shallow") || m.name.StartsWith("isl_lip");
                         t.SetFloat("_OutlineWidth", (noLine || flat || face) ? 0f : OutlineWidth * _unit);
-                        if (m == _matBody) ApplyClubColorToMaterial(t);
+                        ApplyBodyColorToToonMaterial(m, t);
                         _toonMats[m] = t;
                     }
                     mats[i] = t;
@@ -1433,6 +1505,37 @@ namespace SoccerLife.Characters
         }
 
         Material BodyMat(Material src) => _matBody != null ? _matBody : (_matBody = TexMat(src, "char2_body", Color.white));
+
+        Material TrackBodyMat(Material src)
+        {
+            if (_matTrackBody == null)
+            {
+                _matTrackBody = TexMat(src, "char2_body", Color.white);
+                _matTrackBody.name = "char2_body_track";
+            }
+            return _matTrackBody;
+        }
+
+        Material SuitBodyMat(Material src, string personId)
+        {
+            Color32 suit = AvatarLibrary.SuitColor(personId);
+            Color32 shoe = AvatarLibrary.SuitShoeColor(personId);
+            ulong key = ((ulong)suit.r << 40) | ((ulong)suit.g << 32) | ((ulong)suit.b << 24)
+                      | ((ulong)shoe.r << 16) | ((ulong)shoe.g << 8) | shoe.b;
+            if (_matSuitBodies.TryGetValue(key, out var existing) && existing != null) return existing;
+            var mat = TexMat(src, "char2_body", Color.white);
+            mat.name = "char2_body_suit_" + key.ToString("X12");
+            _matSuitBodies[key] = mat;
+            _suitMatPalettes[mat] = new SuitPalette { Suit = suit, Shoe = shoe };
+            return mat;
+        }
+
+        Material BodyMatFor(Material src, MainBodyOutfit outfit, string personId)
+        {
+            if (outfit == MainBodyOutfit.Suit) return SuitBodyMat(src, personId);
+            if (outfit == MainBodyOutfit.Track) return TrackBodyMat(src);
+            return BodyMat(src);
+        }
 
         static int PlayerClubIndex()
         {
@@ -1467,10 +1570,51 @@ namespace SoccerLife.Characters
             m.SetColor("_CleatColor", CleatColor);
         }
 
+        void ApplyTrackColorToMaterial(Material m)
+        {
+            if (m == null || !m.HasProperty("_KeyColorOn")) return;
+            var clubs = WorldFactory.Clubs;
+            if (clubs == null || clubs.Length == 0) return;
+            int emblemIndex = Mathf.Clamp(_clubColorIdx, 0, clubs.Length - 1) + 1;
+            var colors = SoccerLife.Adv.AdvLook.TrackColorsFor(emblemIndex);
+            m.SetFloat("_KeyColorOn", 1f);
+            m.SetColor("_ShirtColor", colors.Top);
+            m.SetColor("_ShortsColor", colors.Bottom);
+            m.SetColor("_TrimColor", colors.Accent);
+            m.SetColor("_CleatColor", colors.Shoes);
+        }
+
+        void ApplySuitColorToMaterial(Material m, SuitPalette palette)
+        {
+            if (m == null || !m.HasProperty("_KeyColorOn")) return;
+            var clubs = WorldFactory.Clubs;
+            if (clubs == null || clubs.Length == 0) return;
+            var club = clubs[Mathf.Clamp(_clubColorIdx, 0, clubs.Length - 1)];
+            m.SetFloat("_KeyColorOn", 1f);
+            m.SetColor("_ShirtColor", palette.Suit);
+            m.SetColor("_ShortsColor", palette.Suit);
+            m.SetColor("_TrimColor", RgbToColor(club.Color1st));
+            m.SetColor("_CleatColor", palette.Shoe);
+        }
+
+        void ApplyBodyColorToToonMaterial(Material orig, Material toon)
+        {
+            if (orig == _matBody) ApplyClubColorToMaterial(toon);
+            else if (orig == _matTrackBody) ApplyTrackColorToMaterial(toon);
+            else if (_suitMatPalettes.TryGetValue(orig, out var palette)) ApplySuitColorToMaterial(toon, palette);
+        }
+
         void ApplyClubColor()
         {
             if (_matBody != null && _toonMats.TryGetValue(_matBody, out var t))
                 ApplyClubColorToMaterial(t);
+            if (_matTrackBody != null && _toonMats.TryGetValue(_matTrackBody, out var tt))
+                ApplyTrackColorToMaterial(tt);
+            foreach (var kv in _suitMatPalettes)
+            {
+                if (kv.Key != null && _toonMats.TryGetValue(kv.Key, out var st))
+                    ApplySuitColorToMaterial(st, kv.Value);
+            }
             ApplyClubColorToIsland(_dioMats);
             ApplyClubColorToIsland(_toonMats);
         }
@@ -3009,6 +3153,46 @@ namespace SoccerLife.Characters
             return Mathf.Clamp(pathDist / speed + MainExitMarginSeconds, MainExitMarginSeconds, MainExitMaxLimitSeconds);
         }
 
+        static StaffMember FindStaffMember(Club club, string id)
+        {
+            if (club == null || string.IsNullOrEmpty(id)) return null;
+            var team = club.Team;
+            if (team != null)
+            {
+                var found = MatchStaff(id, team.Manager, team.HeadCoach, team.PhysicalCoach, team.Doctor)
+                    ?? MatchStaff(id, team.Coaches)
+                    ?? MatchStaff(id, team.Trainers);
+                if (found != null) return found;
+            }
+            var front = club.Front;
+            if (front != null)
+            {
+                var found = MatchStaff(id, front.Secretary, front.GeneralManager)
+                    ?? MatchStaff(id, front.Strengthening)
+                    ?? MatchStaff(id, front.Sales)
+                    ?? MatchStaff(id, front.PublicRelations)
+                    ?? MatchStaff(id, front.Business)
+                    ?? MatchStaff(id, front.Academy);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        static StaffMember MatchStaff(string id, params StaffMember[] list)
+        {
+            if (list == null) return null;
+            for (int i = 0; i < list.Length; i++)
+                if (list[i] != null && list[i].Id == id) return list[i];
+            return null;
+        }
+
+        static MainBodyOutfit ResolveMainOutfit(Club club, string id)
+        {
+            var staff = FindStaffMember(club, id);
+            if (staff == null) return MainBodyOutfit.Uniform;
+            return staff.IsFrontOffice ? MainBodyOutfit.Suit : MainBodyOutfit.Track;
+        }
+
         static string FindPersonName(Club club, string id)
         {
             if (club == null || string.IsNullOrEmpty(id)) return id ?? "";
@@ -3018,34 +3202,9 @@ namespace SoccerLife.Characters
                 for (int i = 0; i < squad.Count; i++)
                     if (squad[i] != null && squad[i].Id == id) return squad[i].Name;
             }
-            var team = club.Team;
-            if (team != null)
-            {
-                string n = MatchStaffName(id, team.Manager, team.HeadCoach, team.PhysicalCoach, team.Doctor)
-                    ?? MatchStaffName(id, team.Coaches)
-                    ?? MatchStaffName(id, team.Trainers);
-                if (n != null) return n;
-            }
-            var front = club.Front;
-            if (front != null)
-            {
-                string n = MatchStaffName(id, front.Secretary, front.GeneralManager)
-                    ?? MatchStaffName(id, front.Strengthening)
-                    ?? MatchStaffName(id, front.Sales)
-                    ?? MatchStaffName(id, front.PublicRelations)
-                    ?? MatchStaffName(id, front.Business)
-                    ?? MatchStaffName(id, front.Academy);
-                if (n != null) return n;
-            }
+            var staff = FindStaffMember(club, id);
+            if (staff != null) return staff.Name;
             return id;
-        }
-
-        static string MatchStaffName(string id, params StaffMember[] list)
-        {
-            if (list == null) return null;
-            for (int i = 0; i < list.Length; i++)
-                if (list[i] != null && list[i].Id == id) return list[i].Name;
-            return null;
         }
 
         /// <summary>扉の奥へ向かう単位ベクトル（クラブハウス・スタジアム＝建物の奥、道の左端＝敷地の外）。</summary>
@@ -3151,7 +3310,7 @@ namespace SoccerLife.Characters
             return null;
         }
 
-        MainActor SpawnMainActor(GroundCrowd.PersonSnapshot snap, string personName, Vector3 startPos, ActorState state, float maxStateSeconds, float initialScale = 1f)
+        MainActor SpawnMainActor(Club club, GroundCrowd.PersonSnapshot snap, string personName, Vector3 startPos, ActorState state, float maxStateSeconds, float initialScale = 1f)
         {
             int g = snap.Gender == Gender.Female ? 1 : 0;
             uint h = StableHash(snap.Id);
@@ -3177,7 +3336,8 @@ namespace SoccerLife.Characters
             toCam.y = 0f;
             if (toCam.sqrMagnitude > 1e-6f) root.transform.rotation = Quaternion.LookRotation(toCam.normalized, Vector3.up);
 
-            var model = CreateChibiModel("char2_" + snap.Id, g, hairId, hairColor, root.transform);
+            var outfit = ResolveMainOutfit(club, snap.Id);
+            var model = CreateChibiModel("char2_" + snap.Id, g, hairId, hairColor, root.transform, outfit, snap.Id);
             if (model == null) { Destroy(root); return null; }
             ApplyToon(model, _toon);
             ApplyClubColor();
@@ -3525,7 +3685,7 @@ namespace SoccerLife.Characters
 
                             if (firstSync && !snap.Arriving)
                             {
-                                var created = SpawnMainActor(snap, personName, target, ActorState.Active, 0f, 1f);
+                                var created = SpawnMainActor(club, snap, personName, target, ActorState.Active, 0f, 1f);
                                 if (created != null)
                                 {
                                     created.TargetPos = target;
@@ -3541,7 +3701,7 @@ namespace SoccerLife.Characters
                                 _recentDespawns.Remove(snap.Id);
                                 float enterDist = EnterPathDistance(snap.Squad, recent.Pos, target);
                                 float maxSec = CalcTransitMaxSeconds(enterDist, transitSpeed);
-                                var created = SpawnMainActor(snap, personName, recent.Pos, ActorState.Entering, maxSec, 1f);
+                                var created = SpawnMainActor(club, snap, personName, recent.Pos, ActorState.Entering, maxSec, 1f);
                                 if (created != null)
                                 {
                                     created.TargetPos = target;
@@ -3559,7 +3719,7 @@ namespace SoccerLife.Characters
                                 Vector3 doorStart = gateWorld + inward * (DoorStepUnits * _unit);
                                 float enterDist = EnterPathDistance(snap.Squad, gateWorld, target);
                                 float maxSec = CalcTransitMaxSeconds(enterDist, transitSpeed);
-                                var created = SpawnMainActor(snap, personName, doorStart, ActorState.EnteringDoor, maxSec, DoorMinScale);
+                                var created = SpawnMainActor(club, snap, personName, doorStart, ActorState.EnteringDoor, maxSec, DoorMinScale);
                                 if (created != null)
                                 {
                                     created.AnimStartPos = doorStart;
