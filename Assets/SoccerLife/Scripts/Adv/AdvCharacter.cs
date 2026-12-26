@@ -1288,7 +1288,7 @@ namespace SoccerLife.Adv
 
         /// <summary>
         /// 体の動きを外（試合の SoccerPoseRig）に任せる。骨を元の姿勢に戻してモデルを返し、これ以降は立ち・歩き・ジェスチャーを付けない。
-        /// 表情・まばたき・口パクは今までどおり動く。元には戻せない。
+        /// 表情・まばたき・口パクは今までどおり動く。EndExternalPose で元に戻せる。
         /// </summary>
         public Transform BeginExternalPose()
         {
@@ -1299,6 +1299,18 @@ namespace SoccerLife.Adv
             _model.transform.localPosition = _baseModelPos;
             _externalPose = true;
             return _model.transform;
+        }
+
+        /// <summary>外からの姿勢を解除し、立ち・歩き・ジェスチャーに戻る。</summary>
+        public void EndExternalPose()
+        {
+            if (!_externalPose) return;
+            _externalPose = false;
+            if (_model == null || _bones == null) return;
+            for (int i = 0; i < _bones.Length; i++)
+                if (_bones[i] != null) _bones[i].localRotation = _restRot[i];
+            ResetShoulders();
+            _model.transform.localPosition = _baseModelPos;
         }
 
         public Transform FindBone(string boneName)

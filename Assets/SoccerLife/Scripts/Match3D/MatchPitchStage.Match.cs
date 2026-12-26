@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using SoccerClub.World;
 using SoccerLife.Adv;
 using UnityEngine;
@@ -7,6 +8,28 @@ namespace SoccerLife.Match3D
     /// <summary>MatchPitchStage のうち、本番の試合画面から使う部分。時刻は試合画面が決める。</summary>
     public sealed partial class MatchPitchStage
     {
+        const int EntrancePerTeam = 5;
+        const int EntranceTotal = EntrancePerTeam * 2;
+        const float EntranceWalkSeconds = 1.3f;
+        const float EntranceTurnSeconds = 0.2f;
+        const float EntranceLineZ = 8.5f;
+        const float EntranceSpacing = 0.54f;
+        const float EntranceCenterGap = 0.62f;
+        const float EntranceWalkDistance = 2.25f;
+        static readonly Vector3 EntranceCamPos = new Vector3(0f, 1.85f, EntranceLineZ - 6.75f);
+        static readonly Vector3 EntranceCamLook = new Vector3(0f, 1.055f, EntranceLineZ);
+        const float EntranceCamFov = 26f;
+
+        struct EntranceSlot
+        {
+            public MotionActor Actor;
+            public float StartX;
+            public float EndX;
+            public float PrevX;
+            public float WalkYaw;
+            public bool Walking;
+        }
+
         /// <summary>場面の 1 人の見た目。髪型は AdvCharacter の髪型の id、髪の色は HairPresetColors の番号。</summary>
         public struct ActorLook
         {
@@ -19,6 +42,9 @@ namespace SoccerLife.Match3D
         bool _homeAttacks = true;
         float _matchTime = -1f;  // 0 以上なら、この時刻の絵を出す
         int _preparedStyles;     // 先に読んでおいた髪型の数
+        bool _entranceActive;
+        float _entranceTime = -1f;
+        readonly List<EntranceSlot> _entrance = new List<EntranceSlot>();
 
         /// <summary>場面の id（goal・save など）の番号。無ければ -1。</summary>
         public int FindScene(string id)
@@ -43,11 +69,11 @@ namespace SoccerLife.Match3D
             return i < 0 ? null : _motion.Scenes[i].Actors;
         }
 
-        /// <summary>同時に出る人数（全部の場面の中でいちばん多い数）。</summary>
+        /// <summary>同時に出る人数（全部の場面と入場の中でいちばん多い数）。</summary>
         public int ActorCapacity()
         {
-            if (!LoadMotion()) return 0;
-            int most = 0;
+            if (!LoadMotion()) return EntranceTotal;
+            int most = EntranceTotal;
             foreach (var s in _motion.Scenes) most = Mathf.Max(most, s.Actors.Length);
             return most;
         }
@@ -119,6 +145,106 @@ namespace SoccerLife.Match3D
         {
             if (_scene == null) return;
             _matchTime = Mathf.Max(0f, seconds);
+        }
+
+        /// <summary>
+        /// 試合前の両チーム入場を始める。ホームは左から、アウェーは右から歩いて入り、横 1 列に並んで正面を向く。
+        /// このあと SeekEntrance で時刻を渡し、TickAndRender で描く。
+        /// </summary>
+        public void ShowEntrance(ActorLook[] homeLooks, bool[] homeKeepers, ActorLook[] awayLooks, bool[] awayKeepers)
+        {
+            StartMotion();
+            _entranceActive = true;
+            _entranceTime = -1f;
+            _entrance.Clear();
+            if (_ball != null) _ball.gameObject.SetActive(false);
+
+            _cam.transform.localPosition = EntranceCamPos;
+            _cam.transform.LookAt(_root.transform.TransformPoint(EntranceCamLook), Vector3.up);
+            _cam.fieldOfView = EntranceCamFov;
+
+            int keeper = FindKeeperClub();
+            AddEntranceSide(homeLooks, homeKeepers, _homeEmblem, keeper, true);
+            AddEntranceSide(awayLooks, awayKeepers, _awayEmblem, keeper, false);
+            PlaceCast();
+        }
+
+        void AddEntranceSide(ActorLook[] looks, bool[] keepers, int clubEmblem, int keeperEmblem, bool isHome)
+        {
+            if (looks == null) return;
+            int count = Mathf.Min(looks.Length, EntrancePerTeam);
+            float dir = isHome ? -1f : 1f;
+            float walkYaw = isHome ? 90f : 270f;
+            for (int i = 0; i < count; i++)
+            {
+                bool isKeeper = keepers != null && i < keepers.Length && keepers[i];
+                int emblem = isKeeper ? keeperEmblem : clubEmblem;
+                var actor = Acquire(looks[i].HairStyle, looks[i].HairColor, emblem, looks[i].Accessory ?? "");
+                actor.Rig.Reset();
+                actor.Character.ClearGesture();
+                actor.Character.SetArms(AdvCharacter.ArmPose.Normal, true);
+                actor.Character.SetExpression("normal");
+                float endX = dir * (EntranceCenterGap * 0.5f + i * EntranceSpacing);
+                float startX = endX + dir * (EntranceWalkDistance + i * 0.16f);
+                actor.Character.SetLocalPosition(new Vector3(startX, 0f, EntranceLineZ));
+                actor.Character.SetYaw(walkYaw);
+                actor.Character.SetPosture(AdvCharacter.PostureMode.Walk, true);
+                _acting.Add(actor);
+                _entrance.Add(new EntranceSlot
+                {
+                    Actor = actor,
+                    StartX = startX,
+                    EndX = endX,
+                    PrevX = startX,
+                    WalkYaw = walkYaw,
+                    Walking = true,
+                });
+            }
+        }
+
+        /// <summary>入場の時刻（秒）に合わせて位置・向き・歩きの足を合わせる。</summary>
+        public void SeekEntrance(float seconds)
+        {
+            if (!_entranceActive) return;
+            seconds = Mathf.Max(0f, seconds);
+            bool reset = _entranceTime < 0f || seconds < _entranceTime;
+            _entranceTime = seconds;
+            float walk = Mathf.Clamp01(seconds / EntranceWalkSeconds);
+            float turn = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((seconds - EntranceWalkSeconds) / EntranceTurnSeconds));
+            bool shouldWalk = seconds < EntranceWalkSeconds - 0.15f;
+
+            for (int i = 0; i < _entrance.Count; i++)
+            {
+                var slot = _entrance[i];
+                float x = Mathf.Lerp(slot.StartX, slot.EndX, walk);
+                float yaw = Mathf.LerpAngle(slot.WalkYaw, 180f, turn);
+                if (reset)
+                {
+                    slot.Actor.Character.SetPosture(shouldWalk ? AdvCharacter.PostureMode.Walk : AdvCharacter.PostureMode.Stand, true);
+                    slot.Actor.Character.AdvanceWalkDistance(Mathf.Abs(x - slot.StartX));
+                    slot.Walking = shouldWalk;
+                }
+                else
+                {
+                    float moved = Mathf.Abs(x - slot.PrevX);
+                    if (moved > 0f) slot.Actor.Character.AdvanceWalkDistance(moved);
+                    if (slot.Walking != shouldWalk)
+                    {
+                        slot.Actor.Character.SetPosture(shouldWalk ? AdvCharacter.PostureMode.Walk : AdvCharacter.PostureMode.Stand);
+                        slot.Walking = shouldWalk;
+                    }
+                }
+
+                slot.PrevX = x;
+                _entrance[i] = slot;
+                slot.Actor.Character.SetLocalPosition(new Vector3(x, 0f, EntranceLineZ));
+                slot.Actor.Character.SetYaw(yaw);
+                if (slot.Actor.Shadow != null)
+                {
+                    slot.Actor.Shadow.localPosition = new Vector3(x, 0.012f, EntranceLineZ);
+                    slot.Actor.Shadow.localScale = slot.Actor.ShadowScale;
+                }
+            }
         }
 
         /// <summary>姿勢の左右を入れ替える。</summary>

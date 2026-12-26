@@ -34,7 +34,7 @@ namespace SoccerLife.Match3D
         Material _puffWhite, _puffGrass;
         Vector3 _lastBall;
 
-        public bool MotionPlaying => _scene != null || _clip != null;
+        public bool MotionPlaying => _scene != null || _clip != null || _entranceActive;
         public float MotionSpeed { get; set; } = 1f;
         public string MotionLabel => _scene != null ? _scene.Label : (_clip != null ? _clip.Label : "");
 
@@ -98,11 +98,15 @@ namespace SoccerLife.Match3D
             _mirror = false;
             _matchTime = -1f;
             _homeAttacks = true;
+            _entranceActive = false;
+            _entranceTime = -1f;
+            _entrance.Clear();
             _scene = null;
             _clip = null;
             foreach (var a in _acting)
             {
                 a.Used = false;
+                a.Character.SetPosture(AdvCharacter.PostureMode.Stand, true);
                 a.Character.SetVisible(false);
                 if (a.Shadow != null) a.Shadow.gameObject.SetActive(false);
             }
@@ -185,6 +189,11 @@ namespace SoccerLife.Match3D
         void TickMotion(float dt)
         {
             if (!MotionPlaying) return;
+            if (_entranceActive)
+            {
+                foreach (var a in _acting) a.Character.Tick(dt);
+                return;
+            }
             if (_matchTime >= 0f)
             {
                 // 本番の試合では、試合画面が決めた時刻の絵を出す（くり返さない）
@@ -377,6 +386,9 @@ namespace SoccerLife.Match3D
 
         void DisposeMotion()
         {
+            _entranceActive = false;
+            _entranceTime = -1f;
+            _entrance.Clear();
             _scene = null;
             _clip = null;
             _acting.Clear();

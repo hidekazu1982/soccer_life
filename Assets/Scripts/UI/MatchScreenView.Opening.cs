@@ -491,9 +491,25 @@ namespace SoccerClub.UI
 
         // =========================================================== ⑤ 両チーム入場
 
-        /// <summary>選手が左右から歩いて入り、試合と同じ位置に立つ。ホームは前の 3 人を左（1〜3）、アウェーは守備の 2 人と GK を右（4〜6）。</summary>
+        /// <summary>選手が左右から歩いて入り、試合と同じ位置に立つ。3D の設定なら 3D で描き、2D か用意できないときは 2D を描く。</summary>
         void DrawEntrance(Fixture fixture, TeamSheet homeSheet, TeamSheet awaySheet, float local)
         {
+            if (Wants3D())
+            {
+                var homeFive = PickEntranceFive(homeSheet);
+                var awayFive = PickEntranceFive(awaySheet);
+                Texture picture = Main3DHook.MatchScene.RenderEntrance(fixture.Home, fixture.Away, homeFive, awayFive, local);
+                if (picture != null)
+                {
+                    float x = GameRunner.HorizontalEdgeInset;
+                    float y = GameRunner.VerticalEdgeInset;
+                    var canvas = new Rect(-x, -y, GameRunner.ReferenceWidth + x * 2f, GameRunner.ReferenceHeight + y * 2f);
+                    GUI.color = Color.white;
+                    GUI.DrawTexture(canvas, picture, ScaleMode.ScaleAndCrop, false);
+                    return;
+                }
+            }
+
             _opCast.Clear();
             var home = PickFront(homeSheet, 3);
             for (int i = 0; i < home.Count; i++)
@@ -522,6 +538,41 @@ namespace SoccerClub.UI
                 DrawFigure(_opCast[i], true, clock, null, 0f);
             for (int i = 0; i < _opCast.Count; i++)
                 DrawName(_opCast[i], true);
+        }
+
+        /// <summary>3D 入場用の 5 人（前の選手から 4 人と GK 1 人）。人が足りなければ、いる人数だけ返す。</summary>
+        static LineupSlot[] PickEntranceFive(TeamSheet sheet)
+        {
+            var list = new List<LineupSlot>(5);
+            if (sheet == null || sheet.StartingXi == null) return list.ToArray();
+            var order = new[] { PositionGroup.FW, PositionGroup.MF, PositionGroup.DF };
+            for (int g = 0; g < order.Length && list.Count < 4; g++)
+                for (int i = 0; i < sheet.StartingXi.Length && list.Count < 4; i++)
+                {
+                    var slot = sheet.StartingXi[i];
+                    if (slot == null || slot.Player == null || slot.Slot == Position.GK) continue;
+                    if (PositionUtility.GroupOf(slot.Slot) != order[g]) continue;
+                    if (!ContainsPlayer(list, slot.Player)) list.Add(slot);
+                }
+
+            for (int i = 0; i < sheet.StartingXi.Length; i++)
+            {
+                var slot = sheet.StartingXi[i];
+                if (slot != null && slot.Player != null && slot.Slot == Position.GK && !ContainsPlayer(list, slot.Player))
+                {
+                    list.Add(slot);
+                    break;
+                }
+            }
+
+            return list.ToArray();
+        }
+
+        static bool ContainsPlayer(List<LineupSlot> list, Player player)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Player == player) return true;
+            return false;
         }
 
         /// <summary>前の線（FW → MF → DF）から count 人。</summary>

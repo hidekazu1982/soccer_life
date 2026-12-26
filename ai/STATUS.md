@@ -14,6 +14,38 @@
 
 ---
 
+## 2026-12-26 T-075 試合前の「両チーム入場」を 3D にする（作業役）
+- 変えたファイル：`Assets/Scripts/UI/IMatchScene3D.cs`、`Assets/Scripts/UI/MatchScreenView.Opening.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Match3D/SoccerPoseRig.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Motion.cs`、`Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs`、`CHANGES_NEXT.md`、`ai/assets/T-075/unity_enter_walk.png`、`ai/assets/T-075/unity_enter_line.png`、`ai/assets/T-075/unity_enter_kickoff.png`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **実装完了・コンパイル確認済み（エラー 0 件・新しい警告 0 件）**：
+    - `AdvCharacter.cs` に最小限の `EndExternalPose()` を追加し、`BeginExternalPose` のコメントを更新（既存の歩き・座り・ジェスチャー計算は未変更）。
+    - `SoccerPoseRig.cs` に `Reset()`（腰位置と追加 4 本の骨 `foot.L`・`foot.R`・`hand.L`・`hand.R` を初期ローカル姿勢に戻し `EndExternalPose()` を呼ぶ）と、再 `Apply` 時の `BeginExternalPose()` し直しを追加。
+    - `IMatchScene3D` に `RenderEntrance(Club home, Club away, LineupSlot[] homeFive, LineupSlot[] awayFive, float seconds)` を追加し、`MatchScene3D`・`MatchPitchStage`（`ShowEntrance`・`SeekEntrance`・`ActorCapacity` で 10 人以上保証）・`MatchSceneCast.LookOf` を実装。入場開始時に `_result = null; _round = -1;` で次の試合場面を初期化。
+    - `MatchScreenView.Opening.cs` の `DrawEntrance` を 3D 対応（`PickEntranceFive` で各チーム前の選手 4 人＋GK 1 人を選出、`Wants3D()` かつ `RenderEntrance` が non-null なら 3D 描画、2D 設定または null なら従来の 2D 入場を描画）。
+  - **PlayMode 実画面撮影（1920×1080・本物の `MatchScreenView.DrawOpening` 経由）完了・目視確認済み**：
+    - `ai/assets/T-075/unity_enter_walk.png`（歩き途中 `t=15.25s`・「両チーム入場」テロップ付き）：左右から重なりなく歩き、テロップが顔にかからないことを確認。
+    - `ai/assets/T-075/unity_enter_line.png`（横 1 列正面立ち `t=16.25s`・「両チーム入場」テロップ付き）：アヒル・ヴィレッジ（黄・左端 GK 赤）とコアラ・アスレチック（青・右端 GK 赤）の 10 人全員の顔・体・装飾が 16:9 に収まり、足元 y≈905・頭上 y≈500 付近で見本どおりであることを確認。
+    - `ai/assets/T-075/unity_enter_kickoff.png`（キックオフ `t=17.20s`・スコアバグと時間タブ付き）：並んだままスコアバグ・時間タブ・SL SPORTS LIVE が出ることを確認。
+  - **完了条件 ①〜⑤ すべて確認完了**：
+    - ① 姿勢の往復・入場 → 最初の試合場面：OK（`Reset` のあと腰のずれ `0.00000`・足した骨 `0.0000` 度、歩きの太もも `15.25` 度、もう一度 `Apply` すると腰 `0.0033`・骨 `35.00` 度で最初と同じ。入場 → 最初の試合の場面も 10 人・いちばん近い 2 人の間 `0.540 m` で正常遷移）。
+    - ② 10 人の髪型・装飾・服の色：OK（全員取得済み。ホーム `FBFF00`・アウェー `95001F`・GK `11C2FE`。近い色の入れ替えは働き、ふつうの色では入れ替わらない）。
+    - ③ 2D 設定とスキップ：OK（PlayMode・`Main3DHook.MatchScene` ありの状態で、`match_view_3d=0` で `Wants3D()=False`・`match_view_3d=1` で `Wants3D()=True` を確認。`OpeningSkipTarget` も対戦カード `4.9`・スタメン `-1`・注目選手/入場/キックオフすべて `17.5` (`OpeningLength`) で試合開始へ遷移することを確認）。
+    - ④ 入場中の 1 コマ最大時間（PlayMode・`MatchPitchStage`・10 人入場）：OK
+      - 事前準備（`PrepareNextActor` 25 ステップ合計）：`19.2 ms`
+      - 入場初回フレーム（`ShowEntrance` + `SeekEntrance(0)` + `TickAndRender`）：**`8.54 ms`**
+      - 入場中 36 コマ（0.05s 刻み、`SeekEntrance` + `TickAndRender`）：平均 **`0.80 ms`**、最大 **`1.33 ms`**（大きな引っかかりなし。エディタ計測のため実機の重さは端末で確認）。
+    - ⑤ 3D 劇の確認（歩く台本 1 本・座る台本 1 本・PlayMode）：OK
+      - 歩く台本 `daily_talk_02`（ベンチ・13 ステップ）：全 13/13 ステップ完走（249 ticks）、歩行・立ち・退場の姿勢と表示を撮影して目視確認、従来と同じ。
+      - 座る台本 `daily_talk_03`（ベンチ・17 ステップ）：全 17/17 ステップ完走（231 ticks）、2 人がベンチに座った状態を撮影して目視確認、姿勢・すそ・足元とも従来と同じ。
+  - **後処理**：`CHANGES_NEXT.md` に指定の 1 行を追記。PlayMode を終了し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（PlayMode 終了・シーン開き直し後の最終 `Unity_ReadConsole` でエラー 0 件・新しい警告 0 件を確認）
+- CHANGES_NEXT.md：
+  - `- 試合前の両チーム入場に3Dの場面を追加`
+- コミット：（直前の途中コミット `28128b6` を統合して T-075 の 1 コミットにまとめた）
+- 気になったこと：なし（前回発生していた MCP の `NamedPipeTransport` タイムアウトは、今回の Unity 再起動後には解消し、すべてのコマンドが正常に応答しました）
+
+---
+
 ## 2026-12-26 T-074 会話の画面の立ち絵を窓の上に上げ、試合後のインタビューを決めた構図に直す（作業役）
 - 変えたファイル：`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/MiniEventSpotlight.cs`、`Assets/Scripts/UI/MatchScreenView.Locker.cs`、`Assets/Scripts/UI/MatchScreenView.PostShow.cs`、`Assets/Scripts/UI/MeetingRoomView.cs`、`Assets/Scripts/UI/SkillTrainingView.cs`、`Assets/Scripts/UI/SponsorOfferView.cs`、`Assets/Scripts/UI/SupportEventView.cs`、`Assets/Resources/MainScreen/interview_mic.png`、`Assets/Resources/MainScreen/interview_mic.png.meta`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`、`ai/assets/T-074/unity_locker_manager.png`、`ai/assets/T-074/unity_locker_captain.png`、`ai/assets/T-074/unity_interview.png`、`ai/assets/T-074/unity_interview_manager.png`、`ai/assets/T-074/unity_meeting.png`、`ai/assets/T-074/unity_training.png`、`ai/assets/T-074/unity_sponsor.png`、`ai/assets/T-074/unity_support.png`
 - したこと：

@@ -18,13 +18,17 @@ namespace SoccerLife.Match3D
 
         static readonly Dictionary<Mesh, PatchedMesh> Cache = new Dictionary<Mesh, PatchedMesh>();
 
+        readonly AdvCharacter _character;
         readonly Transform _model;
         readonly Transform[] _bones = new Transform[SoccerPoseMath.BoneCount];
         readonly Quaternion[] _rest = new Quaternion[SoccerPoseMath.BoneCount];
         readonly float[][] _global = new float[SoccerPoseMath.BoneCount][];
         readonly float[] _q = new float[4];
         readonly Vector3 _hipsRest;
+        readonly Vector3 _hipsRestLocalPos;
+        readonly Quaternion[] _extraRestLocalRot = new Quaternion[4];
         readonly float _scale = 1f;
+        bool _active;
 
         public bool Ready { get; }
         /// <summary>腰の場所（影を体の真下に置くため）</summary>
@@ -32,6 +36,7 @@ namespace SoccerLife.Match3D
 
         public SoccerPoseRig(AdvCharacter character)
         {
+            _character = character;
             _model = character.BeginExternalPose();
             if (_model == null) return;
             for (int i = 0; i < 11; i++)
@@ -44,6 +49,7 @@ namespace SoccerLife.Match3D
                 }
             }
             _hipsRest = _model.InverseTransformPoint(_bones[0].position);
+            _hipsRestLocalPos = _bones[0].localPosition;
             _scale = _hipsRest.y / SoccerPoseMath.Head[0, 2];
             // 左足は Unity の向きで -X にある。逆なら FBX の向きが想定と違う
             if (_model.InverseTransformPoint(_bones[7].position).x > 0f)
@@ -58,12 +64,14 @@ namespace SoccerLife.Match3D
                 t.rotation = _model.rotation;
                 _bones[i] = t;
             }
+            for (int i = 0; i < 4; i++) _extraRestLocalRot[i] = _bones[11 + i].localRotation;
             var inv = Quaternion.Inverse(_model.rotation);
             for (int i = 0; i < _bones.Length; i++) _rest[i] = inv * _bones[i].rotation;
 
             foreach (var smr in _model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (smr.name.StartsWith("adv_body")) PatchBody(smr);
             Ready = true;
+            _active = true;
         }
 
         void PatchBody(SkinnedMeshRenderer smr)
@@ -177,10 +185,26 @@ namespace SoccerLife.Match3D
             };
         }
 
+        /// <summary>腰の位置と足した 4 本の骨を元の姿勢に戻し、AdvCharacter の歩き・立ちへ戻せるようにする。</summary>
+        public void Reset()
+        {
+            if (!Ready || _model == null) return;
+            if (_bones[0] != null) _bones[0].localPosition = _hipsRestLocalPos;
+            for (int i = 0; i < 4; i++)
+                if (_bones[11 + i] != null) _bones[11 + i].localRotation = _extraRestLocalRot[i];
+            _character.EndExternalPose();
+            _active = false;
+        }
+
         /// <summary>姿勢を付ける。pose は MotionClip.Sample や場面のコマの数字。</summary>
         public void Apply(float[] pose)
         {
             if (!Ready || _model == null) return;
+            if (!_active)
+            {
+                _character.BeginExternalPose();
+                _active = true;
+            }
             SoccerPoseMath.Solve(pose, _global);
             var root = _model.rotation;
             _bones[0].position = _model.TransformPoint(_hipsRest

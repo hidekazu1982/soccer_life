@@ -28,5 +28,8 @@ namespace SoccerClub.UI
 
         /// <summary>round の回の場面 id の、seconds 秒目を描いた絵。用意できなければ null。</summary>
         Texture Render(MatchResult result, int round, string id, float seconds);
+
+        /// <summary>試合前の両チーム入場の seconds 秒目を描いた絵。用意できなければ null。</summary>
+        Texture RenderEntrance(Club home, Club away, LineupSlot[] homeFive, LineupSlot[] awayFive, float seconds);
     }
 }

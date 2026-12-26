@@ -21,6 +21,8 @@ namespace SoccerLife.Match3D
         int _awayEmblem;
         MatchResult _result;
         int _round = -1;
+        bool _inEntrance;
+        int _entranceKey;
         float _lastUse;
         int _renderedFrame = -1;
 
@@ -63,6 +65,8 @@ namespace SoccerLife.Match3D
             _stage = null;
             _result = null;
             _round = -1;
+            _inEntrance = false;
+            _entranceKey = 0;
         }
 
         public string[] Plan(IList<DuelEvent> events) { return MatchScenePlan.Build(events); }
@@ -107,11 +111,13 @@ namespace SoccerLife.Match3D
         {
             if (result == null || result.Home == null || result.Away == null) return null;
             Open(result.Home, result.Away);
-            if (!ReferenceEquals(_result, result) || _round != round)
+            if (_inEntrance || !ReferenceEquals(_result, result) || _round != round)
             {
                 var duel = result.Events[round];
                 bool homeAttacks = duel.AttackClub == result.Home;
                 if (!_stage.ShowMatchScene(id, homeAttacks, MatchSceneCast.Build(_stage, id, result, duel, homeAttacks))) return null;
+                _inEntrance = false;
+                _entranceKey = 0;
                 _result = result;
                 _round = round;
                 _renderedFrame = -1;
@@ -126,6 +132,83 @@ namespace SoccerLife.Match3D
             }
 
             return _stage.Texture;
+        }
+
+        public Texture RenderEntrance(Club home, Club away, LineupSlot[] homeFive, LineupSlot[] awayFive, float seconds)
+        {
+            if (home == null || away == null) return null;
+            if (Main3DHook.IsMatchPitchOpen != null && Main3DHook.IsMatchPitchOpen()) return null;
+            Open(home, away);
+            int key = EntranceKey(home, away, homeFive, awayFive);
+            if (!_inEntrance || _entranceKey != key)
+            {
+                var homeLooks = BuildEntranceLooks(homeFive, out var homeKeepers);
+                var awayLooks = BuildEntranceLooks(awayFive, out var awayKeepers);
+                _stage.ShowEntrance(homeLooks, homeKeepers, awayLooks, awayKeepers);
+                _inEntrance = true;
+                _entranceKey = key;
+                _result = null;
+                _round = -1;
+                _renderedFrame = -1;
+            }
+
+            _stage.SeekEntrance(seconds);
+            if (_renderedFrame != Time.frameCount && (Event.current == null || Event.current.type == EventType.Repaint))
+            {
+                _renderedFrame = Time.frameCount;
+                _stage.TickAndRender(Time.deltaTime);
+            }
+
+            return _stage.Texture;
+        }
+
+        static MatchPitchStage.ActorLook[] BuildEntranceLooks(LineupSlot[] slots, out bool[] keepers)
+        {
+            if (slots == null || slots.Length == 0)
+            {
+                keepers = new bool[0];
+                return new MatchPitchStage.ActorLook[0];
+            }
+
+            var looks = new List<MatchPitchStage.ActorLook>(slots.Length);
+            var isKeeper = new List<bool>(slots.Length);
+            for (int i = 0; i < slots.Length; i++)
+            {
+                var slot = slots[i];
+                if (slot == null || slot.Player == null) continue;
+                looks.Add(MatchSceneCast.LookOf(slot.Player));
+                isKeeper.Add(slot.Slot == Position.GK);
+            }
+
+            keepers = isKeeper.ToArray();
+            return looks.ToArray();
+        }
+
+        static int EntranceKey(Club home, Club away, LineupSlot[] homeFive, LineupSlot[] awayFive)
+        {
+            unchecked
+            {
+                int hash = home.EmblemIndex * 397 ^ away.EmblemIndex;
+                hash = HashSlots(hash, homeFive);
+                hash = HashSlots(hash, awayFive);
+                return hash;
+            }
+        }
+
+        static int HashSlots(int hash, LineupSlot[] slots)
+        {
+            unchecked
+            {
+                if (slots == null) return hash * 31;
+                hash = hash * 31 + slots.Length;
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    var slot = slots[i];
+                    hash = hash * 31 + (slot != null && slot.Player != null && slot.Player.Id != null ? slot.Player.Id.GetHashCode() : -1);
+                    hash = hash * 31 + (slot != null ? (int)slot.Slot : -1);
+                }
+                return hash;
+            }
         }
     }
 }
