@@ -25,13 +25,14 @@ namespace SoccerClub.UI
 
     /// <summary>
     /// 頭上の吹き出しアイコン。丸い吹き出し（縁は種類の色）に記号を 1 つ出し、上下にゆっくり揺らす。
-    /// 版 1.95：Resources/Bubble/bubble_*.png の絵があれば、記号の代わりに絵を出す（無い種類は記号のまま）。
+    /// T-089：Resources/Flat/flat_bubble_*.png の絵を使う（無い種類は記号のまま）。
     /// タップされたら Draw が true を返す。座標はメイン画面の chrome 座標。
     /// </summary>
     public sealed class HeadBubbleView
     {
-        // 版 1.61 で 72 → 108 に拡大（触りやすくする）。タップの判定はさらに HitPad だけ外へ広げる。
-        public const float Size = 108f;
+        // T-089：フラットデザインの吹き出し（248×292 の絵。丸の大きさは 112、しっぽの先が今と同じ位置）。影は付けない。
+        public const float Size = 112f;
+        const float DrawHeight = Size * 292f / 248f;
         const float TailHeight = 24f;
         const float TailWidth = 33f;
         const float Lift = 8f;
@@ -39,8 +40,6 @@ namespace SoccerClub.UI
         const float BobSpeed = 3f;
         const float Border = 7f;
         const float HitPad = 24f;
-        /// <summary>絵は白い丸（内側）のこの割合の正方形に収める。</summary>
-        const float IconFill = 0.8f;
 
         static readonly Texture2D[] Icons = new Texture2D[System.Enum.GetValues(typeof(HeadBubbleKind)).Length];
         static readonly bool[] IconLoaded = new bool[Icons.Length];
@@ -55,38 +54,31 @@ namespace SoccerClub.UI
         public static Rect BoundsAt(Vector2 head, float time, int index)
         {
             float bob = Mathf.Sin(time * BobSpeed + index * 1.3f) * BobPixels;
-            return new Rect(head.x - Size * 0.5f, head.y - Lift - TailHeight - Size + bob, Size, Size + TailHeight);
+            return new Rect(head.x - Size * 0.5f, head.y - Lift - DrawHeight + bob, Size, DrawHeight);
         }
 
         public bool Draw(Rect bounds, HeadBubbleKind kind, Font font)
         {
             Ensure(font);
             var previous = GUI.color;
-            var edge = EdgeColor(kind);
-            var disc = new Rect(bounds.x, bounds.y, Size, Size);
-            float cx = disc.center.x;
-
-            GUI.color = new Color(0f, 0f, 0f, 0.25f);
-            GUI.DrawTexture(new Rect(disc.x + 3f, disc.y + 6f, Size, Size), _disc);
-            GUI.DrawTexture(new Rect(cx - TailWidth * 0.5f + 3f, disc.yMax - 6f, TailWidth, TailHeight + 6f), _tail);
-
-            GUI.color = edge;
-            GUI.DrawTexture(disc, _disc);
-            GUI.DrawTexture(new Rect(cx - TailWidth * 0.5f, disc.yMax - 12f, TailWidth, TailHeight + 12f), _tail);
-
-            GUI.color = Color.white;
-            var inner = new Rect(disc.x + Border, disc.y + Border, Size - Border * 2f, Size - Border * 2f);
-            GUI.DrawTexture(inner, _disc);
-            GUI.DrawTexture(new Rect(cx - 9f, disc.yMax - Border - 6f, 18f, TailHeight - 3f), _tail);
-
             var icon = Icon(kind);
             if (icon != null)
             {
-                float side = inner.width * IconFill;
-                GUI.DrawTexture(new Rect(inner.center.x - side * 0.5f, inner.center.y - side * 0.5f, side, side), icon, ScaleMode.ScaleToFit, true);
+                GUI.color = Color.white;
+                GUI.DrawTexture(bounds, icon, ScaleMode.StretchToFill, true);
             }
             else
             {
+                var edge = EdgeColor(kind);
+                var disc = new Rect(bounds.x, bounds.y, Size, Size);
+                float cx = disc.center.x;
+                GUI.color = edge;
+                GUI.DrawTexture(disc, _disc);
+                GUI.DrawTexture(new Rect(cx - TailWidth * 0.5f, disc.yMax - 12f, TailWidth, TailHeight + 12f), _tail);
+                GUI.color = Color.white;
+                var inner = new Rect(disc.x + Border, disc.y + Border, Size - Border * 2f, Size - Border * 2f);
+                GUI.DrawTexture(inner, _disc);
+                GUI.DrawTexture(new Rect(cx - 9f, disc.yMax - Border - 6f, 18f, TailHeight - 3f), _tail);
                 _glyph.normal.textColor = edge;
                 GUI.Label(inner, Glyph(kind), _glyph);
             }
@@ -95,7 +87,7 @@ namespace SoccerClub.UI
             return GUI.Button(hit, GUIContent.none, _hit);
         }
 
-        /// <summary>種類の絵（Resources/Bubble/bubble_*）。無ければ null で、記号を出す。読むのは種類ごとに 1 回。</summary>
+        /// <summary>種類の絵（Resources/Flat/flat_bubble_*）。無ければ null で、記号を出す。読むのは種類ごとに 1 回。</summary>
         static Texture2D Icon(HeadBubbleKind kind)
         {
             int i = (int)kind;
@@ -104,7 +96,7 @@ namespace SoccerClub.UI
             {
                 IconLoaded[i] = true;
                 string name = IconName(kind);
-                if (name != null) Icons[i] = Resources.Load<Texture2D>("Bubble/" + name);
+                if (name != null) Icons[i] = Resources.Load<Texture2D>("Flat/" + name);
             }
 
             return Icons[i];
@@ -114,15 +106,16 @@ namespace SoccerClub.UI
         {
             switch (kind)
             {
-                case HeadBubbleKind.Facility: return "bubble_facility";
-                case HeadBubbleKind.Personnel: return "bubble_personnel";
-                case HeadBubbleKind.Sponsor: return "bubble_sponsor";
-                case HeadBubbleKind.Friend: return "bubble_friend";
-                case HeadBubbleKind.BestFriend: return "bubble_bestfriend";
-                case HeadBubbleKind.Lover: return "bubble_lover";
-                case HeadBubbleKind.Spouse: return "bubble_spouse";
-                case HeadBubbleKind.DailyTalk: return "bubble_dailytalk";
-                case HeadBubbleKind.ExtraPractice: return "bubble_extrapractice";
+                case HeadBubbleKind.Facility: return "flat_bubble_facility";
+                case HeadBubbleKind.Personnel: return "flat_bubble_personnel";
+                case HeadBubbleKind.Sponsor: return "flat_bubble_sponsor";
+                case HeadBubbleKind.Friend: return "flat_bubble_friend";
+                case HeadBubbleKind.BestFriend: return "flat_bubble_bestfriend";
+                case HeadBubbleKind.Lover: return "flat_bubble_lover";
+                case HeadBubbleKind.Spouse: return "flat_bubble_spouse";
+                case HeadBubbleKind.DailyTalk: return "flat_bubble_dailytalk";
+                case HeadBubbleKind.ExtraPractice: return "flat_bubble_extrapractice";
+                case HeadBubbleKind.Training: return "flat_bubble_training";
                 default: return null;
             }
         }

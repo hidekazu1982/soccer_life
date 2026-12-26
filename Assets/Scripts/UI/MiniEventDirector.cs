@@ -493,32 +493,41 @@ namespace SoccerClub.UI
             ShowBeat(0);
         }
 
-        /// <summary>head は UI 座標。frame_name はクラブカラー、character_name は背番号カラー。</summary>
+        /// <summary>head は UI 座標。フラットデザイン：白い箱（角丸 32、線なし）、名前は黄色の丸い札に #22304A（T-089）。</summary>
         public void Draw(Vector2 head, Font font, Color plateColor, Color nameColor)
         {
             if (!Active || font == null || string.IsNullOrEmpty(_line)) return;
             EnsureArt(font);
+            const float bubbleRadius = 32f;
+            const float flatNameH = 34f;
+            var flatYellow = new Color(1f, 0xD2 / 255f, 0x3F / 255f, 1f);
+            var flatInk = new Color(0x22 / 255f, 0x30 / 255f, 0x4A / 255f, 1f);
+
             bool below = head.y - BoxHeight - 8f < 16f;
             float left = Mathf.Clamp(head.x - BoxWidth * 0.5f, 16f, GameRunner.ReferenceWidth - BoxWidth - 16f);
             float top = below
                 ? Mathf.Clamp(head.y + 8f, 16f, GameRunner.ReferenceHeight - BoxHeight - 16f)
                 : Mathf.Clamp(head.y - BoxHeight - 8f, 16f, GameRunner.ReferenceHeight - BoxHeight - 16f);
-            float tailX = Mathf.Clamp(head.x - left - TailWidth * 0.5f, 24f, BoxWidth - TailWidth - 24f);
+            float tailX = Mathf.Clamp(head.x - left - TailWidth * 0.5f, 36f, BoxWidth - TailWidth - 36f);
             var previous = GUI.color;
 
             float bubbleTop = below ? TailHeight - TailOverlap : BubbleY;
-            float nameTop = bubbleTop - BubbleY;
+            float nameTop = bubbleTop - flatNameH * 0.5f;
             var tail = new Rect(left + tailX, below ? top : top + TailY, TailWidth, TailHeight);
             GUI.color = Color.white;
             GUI.DrawTexture(tail, below ? _tailUp : _tailDown, ScaleMode.StretchToFill, true);
-            GUI.DrawTexture(new Rect(left, top + bubbleTop, BoxWidth, BubbleHeight), _bubble, ScaleMode.StretchToFill, true);
-            GUI.color = plateColor;
-            GUI.DrawTexture(new Rect(left + NameX, top + nameTop, NameWidth, NameHeight), _namePlate, ScaleMode.StretchToFill, true);
+            GUI.DrawTexture(new Rect(left, top + bubbleTop, BoxWidth, BubbleHeight), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, Color.white, 0f, bubbleRadius);
+
+            string speaker = _speakerName ?? "";
+            float measuredW = _nameStyle.CalcSize(new GUIContent(speaker)).x + 40f;
+            float pillW = Mathf.Clamp(measuredW, 132f, NameWidth);
+            var nameRect = new Rect(left + NameX, top + nameTop, pillW, flatNameH);
+            GUI.DrawTexture(nameRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, flatYellow, 0f, flatNameH * 0.5f);
             GUI.color = previous;
 
-            _nameStyle.normal.textColor = nameColor;
-            GUI.Label(new Rect(left + NameX, top + nameTop, NameWidth, NameHeight), _speakerName ?? "", _nameStyle);
-            GUI.Label(new Rect(left + MessageX, top + bubbleTop + (MessageY - BubbleY), MessageWidth, MessageHeight), _line, _messageStyle);
+            _nameStyle.normal.textColor = flatInk;
+            GUI.Label(nameRect, speaker, _nameStyle);
+            GUI.Label(new Rect(left + MessageX, top + bubbleTop + 18f, MessageWidth, BubbleHeight - 24f), _line, _messageStyle);
         }
 
         /// <summary>
@@ -1423,36 +1432,37 @@ namespace SoccerClub.UI
 
         void EnsureArt(Font font)
         {
-            if (_bubble == null) _bubble = Capsule(Mathf.RoundToInt(BoxWidth), Mathf.RoundToInt(BubbleHeight));
-            if (_namePlate == null) _namePlate = Capsule(Mathf.RoundToInt(NameWidth), Mathf.RoundToInt(NameHeight));
             if (_tailDown == null) _tailDown = Triangle(Mathf.RoundToInt(TailWidth), Mathf.RoundToInt(TailHeight), true);
             if (_tailUp == null) _tailUp = Triangle(Mathf.RoundToInt(TailWidth), Mathf.RoundToInt(TailHeight), false);
             if (_messageStyle != null && _font == font) return;
             _font = font;
             var pad = new RectOffset(0, 0, 0, 0);
+            var ink = new Color(0x22 / 255f, 0x30 / 255f, 0x4A / 255f, 1f);
             _messageStyle = new GUIStyle(GUI.skin.label)
             {
                 font = font,
                 fontSize = 24,
+                fontStyle = FontStyle.Bold,
                 wordWrap = true,
-                alignment = TextAnchor.UpperLeft,
+                alignment = TextAnchor.MiddleLeft,
                 clipping = TextClipping.Clip,
                 richText = false,
                 padding = pad,
                 margin = pad,
-                normal = { textColor = Color.black }
+                normal = { textColor = ink }
             };
             _nameStyle = new GUIStyle(GUI.skin.label)
             {
                 font = font,
                 fontSize = 20,
+                fontStyle = FontStyle.Bold,
                 wordWrap = false,
                 alignment = TextAnchor.MiddleCenter,
                 clipping = TextClipping.Clip,
                 richText = false,
                 padding = pad,
                 margin = pad,
-                normal = { textColor = Color.black }
+                normal = { textColor = ink }
             };
         }
 

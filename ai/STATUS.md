@@ -14,6 +14,40 @@
 
 ---
 
+## 2026-12-26 T-089 メイン画面のボタン・札・吹き出しを、フラットデザインにする（作業役）
+- 変えたファイル：`Assets/Resources/Flat/`（18 枚＋meta 追加）、`Assets/Resources/Bubble/`（9 枚＋meta・フォルダ削除）、`Assets/Resources/MainScreen/`（旧 6 枚＋meta 削除）、`Assets/Resources/Stats/`（`icon_pickup_*` 5 枚＋meta 削除）、`Assets/Scripts/Core/GameRunner.MainChrome.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/HeadBubbleView.cs`、`Assets/Scripts/UI/MainPickupView.cs`、`Assets/Scripts/UI/GrowthLogView.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`CHANGES_NEXT.md`、`ai/assets/T-089/unity_home.png`、`ai/assets/T-089/unity_matchday.png`、`ai/assets/T-089/unity_home_wide.png`、`ai/assets/T-089/unity_bubbles.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
+- したこと：
+  - **実装・素材配置・不要リソース整理（コンパイル OK）**：
+    - `Assets/Resources/Flat/` に `flat_bubble_*`（10 枚）・`flat_pickup_*`（6 枚）・`flat_dateslab.png`・`flat_next.png` の計 18 枚を配置し、全 18 枚に `alphaIsTransparency=true`・`mipmapEnabled=false`・`npotScale=None`・`maxTextureSize=2048`・Android `ASTC_6x6` を設定。
+    - `GameRunner.MainChrome.cs`・`GameRunner.cs`：上の帯（`#22304A`・高さ 96・横長は左右端まで）・日付の面（`#3A4A68`＋`flat_dateslab`）・2 段文字（日付・総合力・資金・総年俸、細い斜め区切り、ウィンターブレイクや最大桁の自動縮小）・エンブレム白丸 (26, 12, 160 の中に 132、インカメラ避け)・MENU（1712, 30, 170 白ふち 8・黄色丸・三本線）・日送り（1540, 924, 348×124、`flat_next`／試合日は `#E5484D`＋白丸相手エンブレム、AUTO 中はうすく）・AUTO（1732, 846, 156×64、他画面は 119×60 収まり）・ゲージ（1540, 864, 176×28、他画面枠維持）・休日の印（112×40、`#E5484D` ふちなし）・シーズンのお知らせ（360, 136, 1200×64、`#22304A`＋黄丸「！」）・帯全体の当たり判定を実装。
+    - `HeadBubbleView.cs`：`Resources/Flat/flat_bubble_*`（特訓含む 10 種）へ切替、丸 112・しっぽ先位置維持・影なし。
+    - `MainPickupView.cs`：`Resources/Flat/flat_pickup_*`（6 種）を 80 で描画、上がる文字を能力 `#2E7BE6`・お金 `#35A853` に白いふちどり。
+    - `GrowthLogView.cs`：白い丸い行（高さ 42、線・影なし）・左に `flat_pickup_*` を 38・伸び `#2E7BE6`・下がり `#D2432F`・名前 `#22304A`。
+    - `MiniEventDirector.cs`：`Draw` と `EnsureArt` を白い角丸 32 の箱（線なし）・黄色丸い名前札（`#22304A` 文字）へ変更。
+    - 他で未参照であることを確認した T-089 で使わなくなった旧絵 20 枚（`Resources/Bubble/bubble_*.png` 9 枚、`MainScreen/{icon_nextday,icon_pickup_money,button_auto_off,button_auto_on,button_gameday,frame_00}.png` 6 枚、`Stats/icon_pickup_{def,dri,pas,sht,sta}.png` 5 枚）と不要な読み込みフィールド・`StatIcons.Pickup` を削除。
+    - 迷うもの／他画面で使用中のため残した絵：`MainScreen/gage_{frame,framebg,bar}_nextday.png`（`ClubDialogView.cs` 音量で使用中）、`MainScreen/button_nextday.png`（`ClubSelectView.cs` で使用中）、`Stats/icon_{def,dri,pas,sht,sta}.png`（`StatIcons.Draw` で使用中）、`MainScreen/day_off.png` など T-089 以前から未使用だったもの。
+  - **完了条件 1〜5 の検証結果（Unity 6000.3.26f1 PlayMode 実機確認・撮影 4 枚・目視照合）**：
+    1. **見本照合・最大桁**：OK
+       - `ai/assets/T-089/unity_home.png`（1920×1080・通常日）および `ai/assets/T-089/unity_matchday.png`（1920×1080・試合日＋AUTO オン＋ゲージ＋相手エンブレム）で見本（`mihon_home.png`・`mihon_matchday.png`）と同じ並び・色・はみ出しなしを確認。
+       - 資金・総年俸に `9999億9999万円` を入れた表示も自動縮小して区切り・MENU と重ならないことを確認（確認後復元）。
+    2. **当たり判定・帯の貫通防止**：OK
+       - `HitsInfoPlate(960, 48)=True`・`(960, 120)=False`、`HitsMainDayButton(1714, 986)=True`、`HitsMainAutoButton(1810, 878)=True`、`HitsMainControls` が MENU `(1797, 115)` および上の帯 `(600, 50)` で `True` となり後ろのキャラへ貫通しないことを確認。
+    3. **10 種の吹き出し・6 種の拾えるアイコン・成長ログ・休日の印・お知らせ**：OK
+       - `Flat/` 新規 18 枚すべてロード確認（18/18）。`ai/assets/T-089/unity_bubbles.png` で吹き出し・拾えるアイコン・上がる文字（青・緑の白ふちどり）・成長ログの白い丸い行・シーズンのお知らせが見本（`mihon_parts.png`）どおりに出ることを確認。
+    4. **横長（2424×1080）と縦長（1440×1080）**：OK
+       - `ai/assets/T-089/unity_home_wide.png`（2424×1080）で上の帯・日付の面が左右端まで伸び、エンブレムがインカメラ避け、MENU・日送り・AUTO が右端に収まりすき間なし。
+       - 縦長（1440×1080）でも一時撮影し、上下左右の端に合いすき間がないことを確認（一時ファイルは削除済み）。
+    5. **試合前・会議・スポンサーの他画面**：OK
+       - 置き場所と大きさを変更していない `LineupGaugeRect`/`LineupAutoRect`/`LineupDayButtonRect`、`MeetingGaugeRect`/`MeetingAutoRect`、`SponsorGaugeRect`/`SponsorAutoRect` の重なり `False`、`DrawFlatAutoButton` のコンパクト幅（119×60）収まりを確認。
+  - **後処理**：PlayMode を止め、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isPlaying=False`, `isDirty=False` を確認。
+- Unity Console のエラー：0 件（新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- メイン画面の上の帯・ボタン・吹き出しを、フラットな見た目に変更`
+- コミット：（途中コミット `21e6964` へ撮影 4 枚・`CHANGES_NEXT.md`・`ai/STATUS.md` を統合して T-089 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-093 クラブハウスの全身の姿を、ウサ耳や帽子の人も同じ大きさにする（作業役）
 - 変えたファイル：`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/UI/ClubDialogView.NewFront.cs`、`ai/assets/T-093/unity_player_rabbit.png`、`ai/assets/T-093/unity_player_normal.png`、`ai/assets/T-093/unity_player_hat.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
 - したこと：

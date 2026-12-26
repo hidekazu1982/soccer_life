@@ -42,49 +42,35 @@ namespace SoccerClub.Core
             LockerRoom
         }
 
-        // 版 1.73：エンブレムはヘッダーの一番左に置く（293×220 の比のまま）。
-        // 版 1.74：情報カードの高さ（104）の 1.5 倍に大きくし、上下の中心をカードより少し下（10〜166）にする。
-        static readonly Rect EmblemDesign = new Rect(31f, 10f, 208f, 156f);
-        // 横長のスマホでは左端のインカメラに被るので、log と同じだけ右へずらす。
+        // T-089：エンブレムは白い丸 (26, 12, 160) の中に 132 で比を保つ。インカメラ（切り欠き）をよける。
+        static readonly Rect EmblemDesign = new Rect(26f, 12f, 160f, 160f);
         static Rect EmblemRect
         {
             get
             {
                 var rect = ShiftLeft(PinTop(EmblemDesign));
                 rect.x += LeftCameraInset;
-                // 版 1.73：インカメラを避けてずらしても、右の情報カードには重ねない。
-                rect.x = Mathf.Min(rect.x, CardRect(0).x - 6f - rect.width);
+                rect.x = Mathf.Min(rect.x, DateTextX - 18f - rect.width);
                 return rect;
             }
         }
-        // main2 の frame_00。247 / 606 / 965 / 1324、高さ 100、幅 349、間隔 10。
-        const float InfoFrameHeight = 100f;
-        const float InfoFrameWidth = 349f;
-        const float InfoFrameGap = 10f;
-        const float InfoFrameTop = 32f;
-        const float InfoRowX = 247f;
-        // 版 1.65 から main_redesign の info_bar（GameRunner.MainChrome.cs の CardRect）。
         static Rect DatePlateRect => CardRect(0);
         static Rect RatingPlateRect => CardRect(1);
         static Rect FundsPlateRect => CardRect(2);
         static Rect SalaryPlateRect => CardRect(3);
-        static Rect MenuButtonRect => PinTop(new Rect(ReferenceWidth - 48f - 156f, 36f, 156f, 156f));
+        static Rect MenuButtonRect => ShiftRight(PinTop(new Rect(1712f, 30f, 170f, 170f)));
         const float DayChromeScale = 0.5f;
         const float DayButtonWidth = 599f * DayChromeScale;
         const float DayButtonHeight = 235f * DayChromeScale;
         const float DayGaugeWidth = 599f * DayChromeScale;
         const float DayGaugeHeight = 87f * DayChromeScale;
-        const float DayGaugeFillOrigin = 51f * DayChromeScale;
-        const float DayGaugeFillSpan = 498f * DayChromeScale;
-        static readonly Rect SeasonNoticeRect = new Rect(360f, 136f, 1200f, 52f);
+        static Rect SeasonNoticeRect => PinTop(new Rect(360f, 136f, 1200f, 64f));
         static readonly Rect DayButtonDesign = new Rect(ReferenceWidth - 36f - DayButtonWidth, ReferenceHeight - 20f - DayButtonHeight, DayButtonWidth, DayButtonHeight);
         static Rect DayButtonRect => PinBottom(DayButtonDesign);
-        // main2 の日送り。1557,865 / 1557,918 / 1422,988。試合画面とリザルトは DayButtonRect のまま。
-        // main の auto（176:44）。ゲージ 1557,879 / 212×30.7、AUTO はその右 1769,850。
-        // 版 1.65 の main_redesign：黄色の札 1557,930 / 331×112、その上にゲージ 1557,887 と AUTO 1769,858。
-        static Rect MainGaugeRect => ShiftRight(PinBottom(new Rect(1557f, 887f, 212f, 30.74f)));
-        static Rect MainDayButtonRect => ShiftRight(PinBottom(new Rect(1557f, 930f, 331f, 112f)));
-        static Rect MainAutoRect => ShiftRight(PinBottom(new Rect(1769f, 858f, 119f, 60f)));
+        // T-089：メイン画面の日送り・AUTO・ゲージ（1920×1080）。ほかの画面の座標と大きさは変えない。
+        static Rect MainGaugeRect => ShiftRight(PinBottom(new Rect(1540f, 864f, 176f, 28f)));
+        static Rect MainDayButtonRect => ShiftRight(PinBottom(new Rect(1540f, 924f, 348f, 124f)));
+        static Rect MainAutoRect => ShiftRight(PinBottom(new Rect(1732f, 846f, 156f, 64f)));
         // デバッグビルドだけの「フル」と「デバッグ」。どの画面でも左下に並べる（フル 36,992、デバッグはその右）。
         static Rect DebugFullAutoRect => ShiftLeft(PinBottom(new Rect(36f, 992f, 119f, 60f)));
         static Rect DebugButtonRect => ShiftLeft(PinBottom(new Rect(36f + 119f + AutoDesignGap, 992f, 119f, 60f)));
@@ -205,25 +191,15 @@ namespace SoccerClub.Core
         GUIStyle _plateLabelLeft;
         GUIStyle _plateLabelRight;
         GUIStyle _plateValueStyle;
-        GUIStyle _noticeStyle;
         GUIStyle _dayButtonStyle;
         GUIStyle _gameDayTitleStyle;
         GUIStyle _gameDaySubtitleStyle;
         GUIStyle _volumeLabelStyle;
-        Texture2D _infoFrame;
-        Texture2D _circleTex;
-        Texture2D _nextDayButton;
-        Texture2D _gameDayButton;
-        Texture2D _autoOff;
-        Texture2D _autoOn;
         bool _autoPlay;
         bool _fullAuto;
         float _seasonNoticeElapsed;
         System.Numerics.BigInteger _payrollBeforeGrowth;
         bool _holdPayroll;
-        Texture2D _dayGaugeFrame;
-        Texture2D _dayGaugeTrack;
-        Texture2D _dayGaugeFill;
         float _viewZoom = 1f;
         Vector2 _viewOrigin;
         readonly MiniEventDirector _miniEvents = new MiniEventDirector();
@@ -257,14 +233,6 @@ namespace SoccerClub.Core
                 SetupDebugMenu();
                 Main3DHook.OnBuildingTapped = OnMain3DBuildingTapped;
                 _mainScreen = new MainScreenView();
-                _infoFrame = Resources.Load<Texture2D>("MainScreen/frame_00");
-                _nextDayButton = Resources.Load<Texture2D>("MainScreen/button_nextday");
-                _gameDayButton = Resources.Load<Texture2D>("MainScreen/button_gameday");
-                _autoOff = Resources.Load<Texture2D>("MainScreen/button_auto_off");
-                _autoOn = Resources.Load<Texture2D>("MainScreen/button_auto_on");
-                _dayGaugeFrame = Resources.Load<Texture2D>("MainScreen/gage_frame_nextday");
-                _dayGaugeTrack = Resources.Load<Texture2D>("MainScreen/gage_framebg_nextday");
-                _dayGaugeFill = Resources.Load<Texture2D>("MainScreen/gage_bar_nextday");
                 if (GameSaveStore.TryRead(out var restored))
                 {
                     AttachSession(restored);
@@ -1232,13 +1200,13 @@ namespace SoccerClub.Core
             {
                 if (!_dialogs.IsOpen && (_crowd == null || _crowd.SelectedId == null))
                     _growthLog.Draw(GrowthLogOrigin, _font);
-                DrawEmblem(club);
                 if (!hideCast)
                     DrawCharacterMessage(club);
                 DrawSupportCallout();
                 DrawPickups();
                 if (!clubhouseDialog)
                     DrawInfoPlates(club);
+                DrawEmblem(club);
                 DrawMenuButton();
                 DrawAutoButton(MainAutoRect);
                 DrawFullAutoButton(MainFullAutoAnchor);
@@ -1640,12 +1608,12 @@ namespace SoccerClub.Core
         {
             if (club == null) return;
             var texture = _clubSelect.EmblemTexture(club.EmblemIndex - 1);
-            if (texture == null) return;
-            GUI.DrawTexture(EmblemRect, texture, ScaleMode.StretchToFill, true);
+            DrawFlatEmblem(EmblemRect, texture);
         }
 
         void DrawInfoPlates(Club club)
         {
+            DrawFlatTopBarBackdrop();
             DrawDatePlate();
             DrawHolidayTagIfNeeded();
             DrawRatingPlate(club);
@@ -1703,47 +1671,17 @@ namespace SoccerClub.Core
             return count;
         }
 
-        void DrawInfoFrame(Rect rect)
-        {
-            if (_infoFrame == null) return;
-            GUI.DrawTexture(rect, _infoFrame, ScaleMode.StretchToFill, true);
-        }
-
-        void DrawInfoFrameText(Rect plate, string label, string value)
-        {
-            const float labelHeight = 30f;
-            const float valueHeight = 38f;
-            const float pad = 24f;
-            float y = plate.y + (plate.height - labelHeight - valueHeight) * 0.5f;
-            var labelRect = new Rect(plate.x + pad, y, plate.width - pad * 2f, labelHeight);
-            var valueRect = new Rect(plate.x + pad, y + labelHeight, plate.width - pad * 2f, valueHeight);
-            GUI.Label(labelRect, label, _plateLabelStyle);
-            GUI.Label(valueRect, value, _plateValueStyle);
-        }
-
         void DrawSeasonNotice()
         {
-            if (Session == null || string.IsNullOrEmpty(Session.SeasonNotice) || _noticeStyle == null) return;
-            var rect = SeasonNoticeRect;
-            GUI.color = new Color(0.05f, 0.16f, 0.10f, 0.94f);
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            GUI.Label(rect, Session.SeasonNotice, _noticeStyle);
+            if (Session == null || string.IsNullOrEmpty(Session.SeasonNotice)) return;
+            DrawFlatSeasonNotice(SeasonNoticeRect, Session.SeasonNotice);
         }
 
         void DrawMenuButton()
         {
             var mouse = MouseInReference();
             bool over = InCircle(MenuButtonRect, mouse);
-            var rim = Expand(MenuButtonRect, 8f);
-            GUI.color = new Color(0.22f, 0.16f, 0.05f, 1f);
-            GUI.DrawTexture(rim, _circleTex);
-            GUI.color = over
-                ? new Color(1f, 0.92f, 0.28f, 1f)
-                : new Color(1f, 0.84f, 0.1f, 1f);
-            GUI.DrawTexture(MenuButtonRect, _circleTex);
-            GUI.color = Color.white;
-            GUI.Label(MenuButtonRect, "MENU", _dayButtonStyle);
+            DrawFlatMenuButton(MenuButtonRect, over);
 
             var click = Event.current;
             if (over && click.type == EventType.MouseUp && click.button == 0)
@@ -1779,14 +1717,14 @@ namespace SoccerClub.Core
             }
         }
 
-        /// <summary>試合の日の日送り。黄色の丸い札に、相手のエンブレムと「試合開始」「GAME DAY」（版 1.65）。</summary>
+        /// <summary>試合の日の日送り。赤い丸い札（#E5484D に白）に、白い丸＋相手のエンブレムと「試合開始」「GAME DAY」（T-089）。</summary>
         void DrawGameDayButton(Fixture fixture)
         {
             var club = Session.PlayerClub;
             var opponent = fixture.Home == club ? fixture.Away : fixture.Home;
             Texture2D emblem = opponent != null ? _clubSelect.EmblemTexture(opponent.EmblemIndex - 1) : null;
             float aspect = emblem != null && emblem.height > 0 ? emblem.width / (float)emblem.height : 1f;
-            DrawDayPill(MainDayButtonRect, emblem, aspect, "試合開始", "GAME DAY", _autoPlay);
+            DrawDayPill(MainDayButtonRect, emblem, aspect, "試合開始", "GAME DAY", _autoPlay, gameDay: true);
         }
 
         Fixture PlayerFixtureToday()
@@ -1809,26 +1747,12 @@ namespace SoccerClub.Core
 
         void DrawDayGauge(Rect rect, float progress)
         {
-            if (_dayGaugeTrack != null)
-                GUI.DrawTexture(rect, _dayGaugeTrack, ScaleMode.StretchToFill, true);
-            float scale = rect.width / 599f;
-            float origin = 51f * scale;
-            float shown = origin + 498f * scale * Mathf.Clamp01(progress);
-            if (_dayGaugeFill != null && shown > origin)
-            {
-                GUI.BeginGroup(new Rect(rect.x, rect.y, shown, rect.height));
-                GUI.DrawTexture(new Rect(0f, 0f, rect.width, rect.height), _dayGaugeFill, ScaleMode.StretchToFill, true);
-                GUI.EndGroup();
-            }
-
-            if (_dayGaugeFrame != null)
-                GUI.DrawTexture(rect, _dayGaugeFrame, ScaleMode.StretchToFill, true);
-            GUI.color = Color.white;
+            DrawFlatGauge(rect, progress);
         }
 
         static bool HitsInfoPlate(Vector2 mouse)
         {
-            return DatePlateRect.Contains(mouse) || RatingPlateRect.Contains(mouse) || FundsPlateRect.Contains(mouse) || SalaryPlateRect.Contains(mouse);
+            return TopBarRect.Contains(mouse);
         }
 
         static bool HitsDayButton(Vector2 mouse)
@@ -2106,18 +2030,16 @@ namespace SoccerClub.Core
             DrawAutoButton(AutoButtonRect());
         }
 
-        /// <summary>版 1.65 から黄色の丸い札（左にボールとカレンダーのイラスト）。AUTO 中は暗くする。</summary>
+        /// <summary>フラットデザインの「1日進める」ボタン（左に #22304A の丸＋黄色 flat_next）。AUTO 中はうすくする。</summary>
         void DrawNextDayButton(Rect rect)
         {
             EnsureChromeStyles();
-            DrawDayPill(rect, _nextDayIcon, 1f, "1日進める", "NEXT DAY", _autoPlay);
+            DrawDayPill(rect, null, 1f, "1日進める", "NEXT DAY", _autoPlay, gameDay: false, nextArrow: true);
         }
 
         void DrawAutoButton(Rect rect)
         {
-            var texture = _autoPlay ? _autoOn : _autoOff;
-            if (texture != null)
-                GUI.DrawTexture(rect, texture, ScaleMode.StretchToFill, true);
+            DrawFlatAutoButton(rect, _autoPlay);
 
             var click = Event.current;
             if (InCapsule(rect, MouseInReference()) && click.type == EventType.MouseUp && click.button == 0)
@@ -2220,7 +2142,7 @@ namespace SoccerClub.Core
 
         bool HitsMainDayGauge(Vector2 mouse)
         {
-            return _dayElapsed >= 0f && InCapsule(MainGaugeRect, mouse);
+            return (_dayElapsed >= 0f || _matchDayWait >= 0f) && InCapsule(MainGaugeRect, mouse);
         }
 
         static bool InCircle(Rect rect, Vector2 point)
@@ -4248,15 +4170,6 @@ namespace SoccerClub.Core
                 richText = true,
                 normal = { textColor = Color.white }
             };
-            _noticeStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 26,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter,
-                wordWrap = false,
-                clipping = TextClipping.Overflow,
-                normal = { textColor = Color.white }
-            };
             _dayButtonStyle = new GUIStyle(GUIStyle.none)
             {
                 fontSize = 30,
@@ -4295,7 +4208,6 @@ namespace SoccerClub.Core
                 wordWrap = false,
                 normal = { textColor = Color.white }
             };
-            _circleTex = MakeRounded(156, 156, 78f);
             if (_font != null)
             {
                 _titleStyle.font = _font;
@@ -4306,7 +4218,6 @@ namespace SoccerClub.Core
                 _plateLabelLeft.font = _font;
                 _plateLabelRight.font = _font;
                 _plateValueStyle.font = _font;
-                _noticeStyle.font = _font;
                 _dayButtonStyle.font = _font;
                 _gameDayTitleStyle.font = _font;
                 _gameDaySubtitleStyle.font = _font;

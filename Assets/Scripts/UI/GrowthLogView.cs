@@ -66,19 +66,6 @@ namespace SoccerClub.UI
             _pass = Resources.Load<Texture2D>("Stats/icon_pas");
         }
 
-        static readonly Dictionary<GrowthStat, Texture2D> _pickup = new Dictionary<GrowthStat, Texture2D>();
-
-        /// <summary>拾える用の台座つきアイコン（なければ null）。</summary>
-        public static Texture2D Pickup(GrowthStat stat)
-        {
-            Texture2D texture;
-            if (_pickup.TryGetValue(stat, out texture)) return texture;
-            string key = stat == GrowthStat.Offense ? null : Label(stat).ToLowerInvariant();
-            texture = key != null ? Resources.Load<Texture2D>("Stats/icon_pickup_" + key) : null;
-            _pickup[stat] = texture;
-            return texture;
-        }
-
         /// <summary>アイコンを rect に描く（GUI.color の透明度を使う）。専用の絵がない SHT・DRI・PAS は文字を重ねる。</summary>
         public static void Draw(Rect rect, GrowthStat stat, Font font)
         {
@@ -148,15 +135,13 @@ namespace SoccerClub.UI
         // 一番上に着いてからこの秒数で消す。
         const float TopSeconds = 1f;
 
-        // 版 1.65 から main_redesign の log_row：1 行ずつクリームの角丸の札（線 #E2CFA5）に、
-        // アイコン 36、値（伸びは青 #2E5E9E、下がりは赤 #BF335E、26px）、名前（濃い茶色、22px）。
-        static readonly Color PlusColor = new Color(0.18f, 0.37f, 0.62f, 1f);
-        static readonly Color MinusColor = new Color(0.75f, 0.2f, 0.37f, 1f);
-        static readonly Color RowFill = new Color(1f, 0.992f, 0.965f, 0.94f);
-        static readonly Color RowLine = new Color(0.886f, 0.812f, 0.647f, 1f);
-        static readonly Color NameColor = new Color(0.29f, 0.18f, 0.078f, 1f);
+        // T-089：白い丸い行（高さ 42、線・影なし）、左に flat_pickup_* を 38、伸び #2E7BE6・下がり #D2432F、名前 #22304A。
+        static readonly Color PlusColor = new Color(0x2E / 255f, 0x7B / 255f, 0xE6 / 255f, 1f);
+        static readonly Color MinusColor = new Color(0xD2 / 255f, 0x43 / 255f, 0x2F / 255f, 1f);
+        static readonly Color RowFill = Color.white;
+        static readonly Color NameColor = new Color(0x22 / 255f, 0x30 / 255f, 0x4A / 255f, 1f);
         const float RowHeight = 42f;
-        const float RowIcon = 36f;
+        const float RowIcon = 38f;
 
         sealed class Entry
         {
@@ -171,9 +156,11 @@ namespace SoccerClub.UI
         int _leaving;
         float _scroll;
         float _topAge;
-        Texture2D _iconOffense;
-        Texture2D _iconDefense;
-        Texture2D _iconStamina;
+        Texture2D _iconSht;
+        Texture2D _iconDri;
+        Texture2D _iconPas;
+        Texture2D _iconDef;
+        Texture2D _iconSta;
         GUIStyle _value;
         GUIStyle _name;
         Font _font;
@@ -255,41 +242,51 @@ namespace SoccerClub.UI
                 string value = entry.Delta > 0 ? "+" + entry.Delta : entry.Delta.ToString();
                 float valueW = _value.CalcSize(new GUIContent(value)).x;
                 float nameW = Mathf.Min(260f, _name.CalcSize(new GUIContent(entry.Name)).x);
-                var row = new Rect(origin.x, y, 8f + RowIcon + 10f + valueW + 10f + nameW + 18f, RowHeight);
-                GUI.DrawTexture(new Rect(row.x, row.y + 2f, row.width, row.height), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
-                    new Color(0f, 0f, 0f, 0.2f * alpha), 0f, RowHeight * 0.5f);
+                var row = new Rect(origin.x, y, 4f + RowIcon + 10f + valueW + 10f + nameW + 18f, RowHeight);
                 GUI.DrawTexture(row, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
-                    new Color(RowFill.r, RowFill.g, RowFill.b, RowFill.a * alpha), 0f, RowHeight * 0.5f);
-                GUI.DrawTexture(row, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
-                    new Color(RowLine.r, RowLine.g, RowLine.b, alpha), 2f, RowHeight * 0.5f);
+                    new Color(RowFill.r, RowFill.g, RowFill.b, alpha), 0f, RowHeight * 0.5f);
                 GUI.color = new Color(1f, 1f, 1f, alpha);
-                StatIcons.Draw(new Rect(row.x + 8f, row.y + (RowHeight - RowIcon) * 0.5f, RowIcon, RowIcon), entry.Stat, font);
-                float x = row.x + 8f + RowIcon + 10f;
-                _value.normal.textColor = entry.Delta > 0 ? PlusColor : MinusColor;
+                var iconRect = new Rect(row.x + 4f, row.y + (RowHeight - RowIcon) * 0.5f, RowIcon, RowIcon);
+                var flatIcon = FlatIcon(entry.Stat);
+                if (flatIcon != null)
+                    GUI.DrawTexture(iconRect, flatIcon, ScaleMode.ScaleToFit, true);
+                else
+                    StatIcons.Draw(iconRect, entry.Stat, font);
+                float x = row.x + 4f + RowIcon + 10f;
+                _value.normal.textColor = new Color(
+                    entry.Delta > 0 ? PlusColor.r : MinusColor.r,
+                    entry.Delta > 0 ? PlusColor.g : MinusColor.g,
+                    entry.Delta > 0 ? PlusColor.b : MinusColor.b,
+                    alpha);
                 GUI.Label(new Rect(x, row.y, valueW + 2f, RowHeight), value, _value);
                 x += valueW + 10f;
-                _name.normal.textColor = NameColor;
+                _name.normal.textColor = new Color(NameColor.r, NameColor.g, NameColor.b, alpha);
                 GUI.Label(new Rect(x, row.y, nameW + 2f, RowHeight), entry.Name, _name);
             }
 
             GUI.color = previous;
         }
 
-        Texture2D Icon(GrowthStat stat)
+        Texture2D FlatIcon(GrowthStat stat)
         {
             switch (stat)
             {
-                case GrowthStat.Offense: return _iconOffense;
-                case GrowthStat.Defense: return _iconDefense;
-                default: return _iconStamina;
+                case GrowthStat.Shoot: return _iconSht;
+                case GrowthStat.Dribble: return _iconDri;
+                case GrowthStat.Pass: return _iconPas;
+                case GrowthStat.Defense: return _iconDef;
+                case GrowthStat.Stamina: return _iconSta;
+                default: return _iconSht;
             }
         }
 
         void EnsureAssets(Font font)
         {
-            if (_iconOffense == null) _iconOffense = Resources.Load<Texture2D>("MainScreen/icon_off2");
-            if (_iconDefense == null) _iconDefense = Resources.Load<Texture2D>("MainScreen/icon_def2");
-            if (_iconStamina == null) _iconStamina = Resources.Load<Texture2D>("MainScreen/icon_sta2");
+            if (_iconSht == null) _iconSht = Resources.Load<Texture2D>("Flat/flat_pickup_sht");
+            if (_iconDri == null) _iconDri = Resources.Load<Texture2D>("Flat/flat_pickup_dri");
+            if (_iconPas == null) _iconPas = Resources.Load<Texture2D>("Flat/flat_pickup_pas");
+            if (_iconDef == null) _iconDef = Resources.Load<Texture2D>("Flat/flat_pickup_def");
+            if (_iconSta == null) _iconSta = Resources.Load<Texture2D>("Flat/flat_pickup_sta");
             if (_value != null && _font == font) return;
             _font = font;
             _value = new GUIStyle(GUI.skin.label)

@@ -19,7 +19,7 @@ namespace SoccerClub.UI
     /// </summary>
     public sealed class MainPickupView
     {
-        const float Size = 76f;
+        const float Size = 80f;
         const float HitPad = 18f;
         const float Lift = 10f;
         const float Life = 12f;
@@ -33,10 +33,9 @@ namespace SoccerClub.UI
         const float GainSeconds = 1.3f;
         const float GainRise = 80f;
 
-        static readonly Color Edge = new Color(0.29f, 0.18f, 0.078f, 1f);
-        static readonly Color Cream = new Color(1f, 0.992f, 0.965f, 1f);
-        static readonly Color MoneyColor = new Color(0.96f, 0.77f, 0.26f, 1f);
-        static readonly Color StatColor = new Color(0.18f, 0.37f, 0.62f, 1f);
+        // T-089：能力 #2E7BE6・お金 #35A853、白いふちどり。
+        static readonly Color MoneyColor = new Color(0x35 / 255f, 0xA8 / 255f, 0x53 / 255f, 1f);
+        static readonly Color StatColor = new Color(0x2E / 255f, 0x7B / 255f, 0xE6 / 255f, 1f);
 
         sealed class Item
         {
@@ -63,10 +62,11 @@ namespace SoccerClub.UI
         int _spawnedToday;
         float _nextSpawn = FirstSpawnDelay;
         Texture2D _coin;
-        Texture2D _offense;
-        Texture2D _defense;
-        Texture2D _stamina;
-        Texture2D _disc;
+        Texture2D _sht;
+        Texture2D _dri;
+        Texture2D _pas;
+        Texture2D _def;
+        Texture2D _sta;
         GUIStyle _gainStyle;
         GUIStyle _hit;
         Font _font;
@@ -275,37 +275,30 @@ namespace SoccerClub.UI
 
         void DrawIcon(Rect rect, PickupKind kind, float alpha)
         {
-            if (kind == PickupKind.Money && _coin != null)
+            var tex = FlatIconOf(kind);
+            if (tex != null)
             {
-                GUI.color = new Color(0f, 0f, 0f, 0.25f * alpha);
-                GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 5f, rect.width, rect.height), _disc, ScaleMode.StretchToFill, true);
                 GUI.color = new Color(1f, 1f, 1f, alpha);
-                GUI.DrawTexture(rect, _coin, ScaleMode.StretchToFill, true);
+                GUI.DrawTexture(rect, tex, ScaleMode.ScaleToFit, true);
                 return;
             }
 
-            // 版 1.77：台座つきの絵（Stats/icon_pickup_*）があればそれを描く。
-            var own = StatIcons.Pickup(StatOf(kind));
-            if (own != null)
-            {
-                GUI.color = new Color(0f, 0f, 0f, 0.25f * alpha);
-                GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 5f, rect.width, rect.height), _disc, ScaleMode.StretchToFill, true);
-                GUI.color = new Color(1f, 1f, 1f, alpha);
-                GUI.DrawTexture(rect, own, ScaleMode.ScaleToFit, true);
-                return;
-            }
-
-            // 能力は、クリームの丸に焦げ茶の縁、中に成長ログと同じアイコン。
-            GUI.color = new Color(0f, 0f, 0f, 0.25f * alpha);
-            GUI.DrawTexture(new Rect(rect.x + 2f, rect.y + 5f, rect.width, rect.height), _disc, ScaleMode.StretchToFill, true);
-            GUI.color = new Color(Edge.r, Edge.g, Edge.b, alpha);
-            GUI.DrawTexture(rect, _disc, ScaleMode.StretchToFill, true);
-            float border = rect.width * 0.06f;
-            GUI.color = new Color(Cream.r, Cream.g, Cream.b, alpha);
-            GUI.DrawTexture(new Rect(rect.x + border, rect.y + border, rect.width - border * 2f, rect.height - border * 2f), _disc, ScaleMode.StretchToFill, true);
-            float inner = rect.width * 0.62f;
             GUI.color = new Color(1f, 1f, 1f, alpha);
-            StatIcons.Draw(new Rect(rect.center.x - inner * 0.5f, rect.center.y - inner * 0.5f, inner, inner), StatOf(kind), _font);
+            StatIcons.Draw(rect, StatOf(kind), _font);
+        }
+
+        Texture2D FlatIconOf(PickupKind kind)
+        {
+            switch (kind)
+            {
+                case PickupKind.Money: return _coin;
+                case PickupKind.Shoot: return _sht;
+                case PickupKind.Dribble: return _dri;
+                case PickupKind.Pass: return _pas;
+                case PickupKind.Defense: return _def;
+                case PickupKind.Stamina: return _sta;
+                default: return _sht;
+            }
         }
 
         static GrowthStat StatOf(PickupKind kind)
@@ -323,8 +316,8 @@ namespace SoccerClub.UI
             _gainStyle.fontSize = Mathf.RoundToInt(36f * pop);
             var size = _gainStyle.CalcSize(content);
             var rect = new Rect(gain.At.x - size.x * 0.5f, gain.At.y - size.y * 0.5f - rise, size.x, size.y);
-            // 濃い茶色のふちどり、その上に色の文字。
-            _gainStyle.normal.textColor = new Color(Edge.r, Edge.g, Edge.b, alpha);
+            // 白いふちどり、その上に色の文字（T-089）。
+            _gainStyle.normal.textColor = new Color(1f, 1f, 1f, alpha);
             for (int dx = -3; dx <= 3; dx += 3)
             {
                 for (int dy = -3; dy <= 3; dy += 3)
@@ -349,11 +342,12 @@ namespace SoccerClub.UI
 
         void EnsureAssets(Font font)
         {
-            if (_coin == null) _coin = Resources.Load<Texture2D>("MainScreen/icon_pickup_money");
-            if (_offense == null) _offense = Resources.Load<Texture2D>("MainScreen/icon_off2");
-            if (_defense == null) _defense = Resources.Load<Texture2D>("MainScreen/icon_def2");
-            if (_stamina == null) _stamina = Resources.Load<Texture2D>("MainScreen/icon_sta2");
-            if (_disc == null) _disc = MakeDisc(128);
+            if (_coin == null) _coin = Resources.Load<Texture2D>("Flat/flat_pickup_money");
+            if (_sht == null) _sht = Resources.Load<Texture2D>("Flat/flat_pickup_sht");
+            if (_dri == null) _dri = Resources.Load<Texture2D>("Flat/flat_pickup_dri");
+            if (_pas == null) _pas = Resources.Load<Texture2D>("Flat/flat_pickup_pas");
+            if (_def == null) _def = Resources.Load<Texture2D>("Flat/flat_pickup_def");
+            if (_sta == null) _sta = Resources.Load<Texture2D>("Flat/flat_pickup_sta");
             if (_gainStyle != null && _font == font) return;
             _font = font;
             _gainStyle = new GUIStyle(GUI.skin.label)
@@ -367,30 +361,6 @@ namespace SoccerClub.UI
                 padding = new RectOffset(0, 0, 0, 0)
             };
             _hit = new GUIStyle(GUIStyle.none);
-        }
-
-        static Texture2D MakeDisc(int size)
-        {
-            var pixels = new Color32[size * size];
-            float radius = size * 0.5f;
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = x + 0.5f - radius;
-                    float dy = y + 0.5f - radius;
-                    float cover = Mathf.Clamp01(radius - Mathf.Sqrt(dx * dx + dy * dy));
-                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(cover * 255f));
-                }
-            }
-
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            texture.hideFlags = HideFlags.HideAndDontSave;
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            texture.filterMode = FilterMode.Bilinear;
-            texture.wrapMode = TextureWrapMode.Clamp;
-            return texture;
         }
     }
 }
