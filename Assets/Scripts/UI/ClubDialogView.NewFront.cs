@@ -8,143 +8,160 @@ using UnityEngine;
 namespace SoccerClub.UI
 {
     /// <summary>
-    /// 新しいクラブハウスのフロントタブ（Figma の main_clubhouse_design_front のフロントリスト / フロント詳細）。
+    /// クラブハウスのフロントタブ（フラットデザイン。T-088）。
     /// 一覧は 12 枠（秘書、GM、強化 2、営業 2、広報 2、事業 2、育成 2）。空き枠をタップすると採用候補を出す。
-    /// 詳細の下に「交代」「解雇」、候補の一覧では「戻る」「契約」を出す。契約は今までの確認パネルを使う。
-    /// 一覧と候補の作り方、契約と解雇の処理は今までのフロント画面（ClubDialogView.cs）と同じ。
+    /// 詳細の下に「交代する」「解雇する」、候補の一覧では「戻る」「契約する」を出す。
+    /// メイン画面のフロント詳細（ClubDialogView.MainDetail.cs）が使う部品（NcEffectRow・NcButton など）は残す。
     /// </summary>
     public sealed partial class ClubDialogView
     {
-        static readonly string[] NcFrontHeadLabels = { "POS", "M/F", "名前", "AGE", "LV", "年俸", "" };
-
-        // 詳細の下のボタン（1077〜1117、236 幅を 2 つ、間 9）。版 1.73 で詳細枠を縦に広げ、枠の下端に合わせた。
-        // 効果・次LV は吹き出しの下（771・819）、パーソナルデータは 867〜1069。
+        // メイン画面の詳細（DrawMainFrontDetail / DrawMainDetail）が使う座標。
         static readonly Rect NcFrontLeftButton = new Rect(236f, 1077f, 236f, 40f);
         static readonly Rect NcFrontRightButton = new Rect(481f, 1077f, 236f, 40f);
-        // 版 1.80：効果・次LV は顔の下の箱の下（755・803）、パーソナルデータは 851〜1069。
         const float NcFrontEffectTop = 755f;
         const float NcFrontInfoTop = 851f;
         const float NcFrontInfoBottom = 1069f;
-        const float NcEffectPillWidth = 72f;
 
-        void DrawNcFront(GameSession session, Club club, Action<string> setStatus)
+        void DrawFlatFront(GameSession session, Club club, Action<string> setStatus)
         {
+            EnsureFlatResources();
             BuildFrontList(session, club);
 
-            for (int i = 0; i < NcHeadX.Length; i++)
-            {
-                string label = NcFrontHeadLabels[i];
-                if (i == 2 && _frontMarket)
-                    label = NcFrontCode(FrontOffice.RoleAt(_frontTargetSlot)) + "の候補";
-                DrawNcHead(i, label, false);
-            }
+            DrawFlatBackdrop(FlatFrontSlab, FlatFrontBand);
 
-            float content = NcContent(_frontListed.Count);
-            if (!_frontConfirm)
+            bool interactive = !_frontConfirm;
+            DrawFlatFrontList(session, club, interactive);
+            DrawFlatFrontLeft(session, club, ResolveFrontSelection(), setStatus, interactive);
+
+            if (!string.IsNullOrEmpty(_notice))
+                DrawFlatText(new Rect(900f, 1046f, 964f, 28f), _notice, 20, true, FlatDangerText, TextAnchor.MiddleCenter);
+
+            if (session != null && session.GameOver)
+                DrawFlatText(new Rect(868f, 90f, 996f, 24f), "資金ショートのためゲームオーバーです。", 20, true, FlatDangerText, TextAnchor.MiddleCenter);
+
+            DrawFlatTopBar("クラブハウス", club, true, interactive);
+
+            if (_frontConfirm)
+                DrawFlatFrontConfirm(session, setStatus);
+        }
+
+        void DrawFlatFrontList(GameSession session, Club club, bool interactive)
+        {
+            string nameHeader = _frontMarket
+                ? NcFrontCode(FrontOffice.RoleAt(_frontTargetSlot)) + "の候補"
+                : "名前";
+            DrawFlatText(new Rect(900f, 100f, 152f, 28f), "部署", 20, true, FlatSub, TextAnchor.MiddleCenter);
+            DrawFlatText(new Rect(1126f, 100f, 240f, 28f), nameHeader, 20, true, FlatSub, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(1368f, 100f, 96f, 28f), "年齢", 20, true, FlatSub, TextAnchor.MiddleCenter);
+            DrawFlatText(new Rect(1484f, 100f, 160f, 28f), "LV", 20, true, FlatSub, TextAnchor.MiddleCenter);
+            DrawFlatText(new Rect(1648f, 100f, 180f, 28f), "年俸", 20, true, FlatSub, TextAnchor.MiddleRight);
+
+            float content = _frontListed.Count == 0 ? 0f : _frontListed.Count * FlatListRowStride - (FlatListRowStride - FlatListRowHeight);
+            if (interactive)
             {
-                int clicked = UpdateNcScroll(content, _frontListed.Count, ref _frontScroll);
+                int clicked = UpdateNcScroll(content, _frontListed.Count, FlatListRows, FlatListTrack, FlatListRowHeight, FlatListRowStride, ref _frontScroll);
                 if (clicked >= 0 && clicked < _frontListed.Count)
                 {
+                    _notice = "";
                     var picked = _frontListed[clicked];
                     if (picked != null)
                         _frontSelectedId = picked.Id;
                     else if (!_frontMarket)
                         OpenFrontMarket(clicked);
                     BuildFrontList(session, club);
-                    content = NcContent(_frontListed.Count);
+                    content = _frontListed.Count == 0 ? 0f : _frontListed.Count * FlatListRowStride - (FlatListRowStride - FlatListRowHeight);
                 }
             }
 
             if (_frontListed.Count == 0)
             {
-                GUI.Label(NcRows, _frontMarket ? "採用できる候補はいません。" : "フロントはいません。", _ncCell);
+                DrawFlatText(FlatListRows, _frontMarket ? "採用できる候補はいません。" : "フロントはいません。", 28, true, FlatSub, TextAnchor.MiddleCenter);
             }
             else
             {
-                GUI.BeginGroup(NcRows);
+                GUI.BeginGroup(FlatListRows);
                 for (int i = 0; i < _frontListed.Count; i++)
                 {
-                    float y = i * NcRowStride - _frontScroll;
-                    if (y + NcRowHeight < 0f || y > NcRows.height) continue;
-                    DrawNcFrontRow(i, _frontListed[i], y);
+                    float y = i * FlatListRowStride - _frontScroll;
+                    if (y + FlatListRowHeight < 0f || y > FlatListRows.height) continue;
+                    var staff = _frontListed[i];
+                    var role = staff != null ? staff.FrontRole : FrontOffice.RoleAt(i);
+                    DrawFlatStaffListRow(
+                        y,
+                        staff != null && staff.Id == _frontSelectedId,
+                        FlatFrontSlab,
+                        NcFrontCode(role),
+                        staff,
+                        "（空き）　タップで採用");
                 }
 
                 GUI.EndGroup();
             }
 
-            DrawNcScrollbar(content, _frontScroll);
-            var matrix = BeginNcDetailArea();
-            DrawNcFrontDetail(session, club, ResolveFrontSelection(), setStatus);
-            GUI.matrix = matrix;
+            DrawFlatScrollbar(content, _frontScroll, FlatListRows, FlatListTrack);
         }
 
-        /// <summary>BeginGroup の中。index は一覧の番号（自クラブの一覧では枠の番号と同じ）。</summary>
-        void DrawNcFrontRow(int index, StaffMember staff, float y)
+        void DrawFlatFrontLeft(GameSession session, Club club, StaffMember staff, Action<string> setStatus, bool interactive)
         {
             if (staff == null)
             {
-                DrawNcEmptyRow(y, NcBrown, NcFrontCode(FrontOffice.RoleAt(index)), "（空き）タップで採用");
-                return;
-            }
-
-            DrawNcRowBase(y, staff.Id == _frontSelectedId, NcFrontCode(staff.FrontRole), NcBrown, staff.Gender, staff.Name, staff.Age);
-            FitNcLabel(new Rect(NcRowParam, y, NcHeadW[4], NcRowHeight), staff.Level.ToString(CultureInfo.InvariantCulture), _ncCell, 24);
-            FitNcLabel(NcSalaryCell(y), MoneyText.Format(staff.AnnualSalary), _ncCellRight, 24);
-        }
-
-        void DrawNcFrontDetail(GameSession session, Club club, StaffMember staff, Action<string> setStatus)
-        {
-            DrawNcDetailPanel();
-            if (staff == null)
-            {
-                if (_frontMarket && NcButton(NcFrontLeftButton, "戻る", !_frontConfirm, NcButtonKind.Neutral))
+                if (_frontMarket && DrawFlatPillButton(FlatFrontLeftBtn, "戻る", Color.white, FlatInk, interactive))
                     LeaveFrontMarket(club);
                 return;
             }
 
-            DrawNcDetailCommon(
-                staff.Id,
-                NcFrontCode(staff.FrontRole),
-                NcFrontRoleFill,
-                Color.white,
-                staff.Name,
-                null,
-                staff.Gender,
-                staff.Age,
-                AvatarPhotos.Enabled ? null : NcStaffStand(staff, club),
-                MoneyText.Format(staff.AnnualSalary),
-                subtitle: FrontRoleLabel(staff.FrontRole),
-                photoClub: club,
-                staffPhoto: AvatarPhotos.Enabled ? staff : null);
-            _ncShift = 0f;
+            string code = NcFrontCode(staff.FrontRole);
+            DrawFlatStaffHeaderBlock(
+                session,
+                club,
+                staff,
+                code,
+                FrontRoleLabel(staff.FrontRole),
+                NcStaffVoiceFor(session, staff, code, true),
+                _frontMarket ? "候補" : NcTenure(session, staff),
+                interactive);
 
-            // 版 1.78：ひとことは顔の右。顔の下に LV・部署人数・在籍・上限を 2 つずつ 2 行。
-            DrawNcVoiceArea(session, staff.Id, NcStaffVoiceFor(session, staff, NcFrontCode(staff.FrontRole), true));
-            NcLevelCell(NcGridCell(0, 0, 2), staff.Level);
-            NcTraitCell(NcGridCell(0, 1, 2), "部署人数", NcFrontCount(club, staff.FrontRole).ToString(CultureInfo.InvariantCulture) + "人");
-            NcTraitCell(NcGridCell(1, 0, 2), "在籍", _frontMarket ? "候補" : NcTenure(session, staff));
-            NcTraitCell(NcGridCell(1, 1, 2), "上限", "Lv" + FrontLevelCap.Max().ToString(CultureInfo.InvariantCulture));
+            DrawFlatWorkSubTabs(ref _flatFrontSubTab, interactive);
 
-            // 部署の効果。候補のときは次LVの代わりに契約金。
-            NcEffectRow(NcFrontEffectTop, "効果", NcFrontEffect(staff.FrontRole, staff.Level));
-            if (_frontMarket)
-                NcEffectRow(NcFrontEffectTop + 48f, "契約金", MoneyText.Format(FrontOfficeHiring.SigningFee(staff)));
+            NcRound(FlatFrontContentBox, Color.white, 32f);
+            if (_flatFrontSubTab == 0)
+            {
+                _flatWorkRows.Clear();
+                _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(
+                    "部署の人数", NcFrontCount(club, staff.FrontRole).ToString(CultureInfo.InvariantCulture) + "人"));
+                _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(
+                    "上限", "LV" + FrontLevelCap.Max().ToString(CultureInfo.InvariantCulture)));
+                _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(
+                    "効果", NcFrontEffect(staff.FrontRole, staff.Level)));
+                if (_frontMarket)
+                {
+                    _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(
+                        "契約金", MoneyText.Format(FrontOfficeHiring.SigningFee(staff))));
+                }
+                else
+                {
+                    _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(
+                        "次のLV", NcFrontNext(staff)));
+                }
+
+                DrawFlatWorkRows(FlatFrontContentBox, _flatWorkRows);
+            }
             else
-                NcEffectRow(NcFrontEffectTop + 48f, "次LV", NcFrontNext(staff));
+            {
+                DrawFlatProfileRows(session, staff.Id, staff.Children, FlatFrontContentBox, interactive);
+            }
 
-            DrawNcInfo(session, staff.Id, staff.Children, NcFrontInfoTop, NcFrontInfoBottom);
-
-            bool active = !_frontConfirm;
             if (_frontMarket)
             {
-                if (NcButton(NcFrontLeftButton, "戻る", active, NcButtonKind.Neutral))
+                if (DrawFlatPillButton(FlatFrontLeftBtn, "戻る", Color.white, FlatInk, interactive))
                 {
                     LeaveFrontMarket(club);
                     return;
                 }
 
-                if (NcButton(NcFrontRightButton, "契約", active, NcButtonKind.Primary))
+                if (DrawFlatPillButton(FlatFrontRightBtn, "契約する", FlatYellow, FlatInk, interactive))
                 {
+                    _notice = "";
                     _frontConfirm = true;
                     _frontConfirmId = staff.Id;
                 }
@@ -153,23 +170,90 @@ namespace SoccerClub.UI
             }
 
             int slot = FrontSlotOf(staff);
-            if (NcButton(NcFrontLeftButton, "交代", active && slot >= 0, NcButtonKind.Primary))
+            if (DrawFlatPillButton(FlatFrontLeftBtn, "交代する", FlatYellow, FlatInk, interactive && slot >= 0))
             {
+                _notice = "";
                 OpenFrontMarket(slot);
                 return;
             }
 
             bool canDismiss = slot >= 0 && session.CanDismissFront(slot);
-            if (NcButton(NcFrontRightButton, "解雇", active && slot >= 0, NcButtonKind.Danger))
+            if (DrawFlatPillButton(FlatFrontRightBtn, "解雇する", Color.white, FlatDangerText, interactive && slot >= 0))
             {
                 if (!canDismiss)
-                    setStatus("部署の最後の1人なので解雇できません。交代は市場から契約してください。");
+                {
+                    const string msg = "部署の最後の1人なので解雇できません。交代は市場から契約してください。";
+                    _notice = msg;
+                    setStatus(msg);
+                }
                 else if (session.OwnerDismissesFront(slot))
                 {
+                    _notice = "";
                     setStatus(staff.Name + "を無償で解雇しました。");
                     if (_frontSelectedId == staff.Id) _frontSelectedId = null;
                 }
             }
+        }
+
+        void DrawFlatFrontConfirm(GameSession session, Action<string> setStatus)
+        {
+            var candidate = FrontById(_frontConfirmId);
+            var current = session != null && session.PlayerClub != null && session.PlayerClub.Front != null
+                ? session.PlayerClub.Front.GetAt(_frontTargetSlot)
+                : null;
+            bool replace = current != null;
+            string role = candidate != null ? FrontRoleLabel(candidate.FrontRole) : FrontRoleLabel(FrontOffice.RoleAt(_frontTargetSlot));
+            string message;
+            if (candidate == null)
+            {
+                message = "契約するフロントが見つかりません。";
+            }
+            else if (replace)
+            {
+                var fee = FrontOfficeHiring.SigningFee(candidate);
+                var salary = candidate.AnnualSalary;
+                message = current.Name + "を無償で解雇し、" + candidate.Name + "を" + role + "として契約します。\n"
+                    + "契約金 " + MoneyText.Format(fee) + " と年俸 " + MoneyText.Format(salary)
+                    + "、合計 " + MoneyText.Format(fee + salary) + " を支払います。";
+            }
+            else
+            {
+                var fee = FrontOfficeHiring.SigningFee(candidate);
+                var salary = candidate.AnnualSalary;
+                message = candidate.Name + "を" + role + "として契約します。\n"
+                    + "契約金 " + MoneyText.Format(fee) + " と年俸 " + MoneyText.Format(salary)
+                    + "、合計 " + MoneyText.Format(fee + salary) + " を支払います。";
+            }
+
+            var prev = GUI.color;
+            var screen = FlatScreenRect();
+            GUI.color = new Color(FlatInk.r, FlatInk.g, FlatInk.b, 0.55f);
+            GUI.DrawTexture(screen, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            var panel = new Rect(480f, 340f, 960f, 380f);
+            NcBox(panel, Color.white, FlatInk, 6f, 40f);
+            DrawFlatText(new Rect(panel.x + 40f, panel.y + 28f, panel.width - 80f, 44f), "契約の確認", 32, true, FlatInk, TextAnchor.MiddleCenter);
+            DrawFlatWrappedText(new Rect(panel.x + 48f, panel.y + 84f, panel.width - 96f, 172f), message, 26, 16, false, FlatInk, TextAnchor.MiddleCenter);
+
+            var cancelRect = new Rect(panel.x + 148f, panel.yMax - 92f, 280f, 64f);
+            var okRect = new Rect(panel.xMax - 148f - 280f, panel.yMax - 92f, 280f, 64f);
+
+            var pointer = Event.current;
+            if (pointer != null && pointer.type == EventType.MouseUp && pointer.button == 0 && !panel.Contains(pointer.mousePosition))
+            {
+                _frontConfirm = false;
+                pointer.Use();
+                GUI.color = prev;
+                return;
+            }
+
+            if (DrawFlatPillButton(cancelRect, "やめる", FlatTrack, FlatInk, true, 26))
+                _frontConfirm = false;
+            if (candidate != null && DrawFlatPillButton(okRect, "契約する", FlatYellow, FlatInk, true, 26))
+                CommitFrontContract(session, candidate, current, setStatus);
+
+            GUI.color = prev;
         }
 
         /// <summary>左に見出しの帯（80 幅）、右に文言（効果・次LV・契約金）。</summary>

@@ -10,90 +10,32 @@ using UnityEngine;
 namespace SoccerClub.UI
 {
     /// <summary>
-    /// 新しいクラブハウス（Figma の main_clubhouse_design_player / main_clubhouse_design_front）。
-    /// 選手・スタッフ・フロントの 3 タブを、茶色とクリーム色のデザイン（角丸、ステッチ、看板の見出し）で描く。
-    /// 左が選んだ人の詳細（詳細枠 192〜760）、右が一覧（776〜1700）。文字は 24（見出し 40、✕ 64）。
-    /// フロントは ClubDialogView.NewFront.cs。
+    /// クラブハウスの振り分けと、メイン画面の詳細・スタジアム・試合後などが共通で使う Nc… 部品。
+    /// クラブハウス本体の描画はフラットデザイン（ClubDialogView.Flat.cs / FlatFacility.cs / NewFront.cs）。
     /// </summary>
     public sealed partial class ClubDialogView
     {
-        // ---- 枠（dialog 205:2）。スタジアムと試合後はこの 1 枚の枠を使う。
+        // ---- 枠（dialog 205:2）。スタジアム・練習場・試合後はこの 1 枚の枠を使う。
         static readonly Rect NcDialog = new Rect(160f, 158f, 1600f, 800f);
         static readonly Rect NcStitch = new Rect(176f, 174f, 1568f, 768f);
         static readonly Rect NcTitlePlank = new Rect(750f, 136f, 420f, 76f);
         static readonly Rect NcClose = new Rect(1628f, 190f, 100f, 100f);
         const float NcTabY = 265f;
-        const float NcTabWidth = 240f;
         const float NcTabHeight = 56f;
-        const float NcTabStep = 248f;
+        const float NcHeadHeight = 56f;
 
-        // ---- 版 1.73：クラブハウスは、左の詳細ダイアログと右のリストダイアログに分ける（Figma の main_clubhouse_design_*_split）。
-        // どちらもヘッダー（下端 132）の下、172〜1050。看板と ✕ はリスト側に付ける。
-        static readonly Rect NcDetailDialog = new Rect(40f, 172f, 640f, 878f);
-        static readonly Rect NcDetailStitch = new Rect(56f, 188f, 608f, 846f);
-        static readonly Rect NcListDialog = new Rect(700f, 172f, 1180f, 878f);
-        static readonly Rect NcListStitch = new Rect(716f, 188f, 1148f, 846f);
-        static readonly Rect NcListPlank = new Rect(1080f, 150f, 420f, 76f);
-        static readonly Rect NcListClose = new Rect(1748f, 204f, 100f, 100f);
-        /// <summary>2 つのダイアログを合わせた範囲（裏の画面に触れないようにする範囲）。</summary>
-        static readonly Rect NcSplitBounds = new Rect(40f, 150f, 1840f, 900f);
-        /// <summary>
-        /// 詳細の中身は今までの座標（詳細枠 192,329）で描き、この分だけずらして詳細ダイアログ（詳細枠 76,204）に置く。
-        /// </summary>
-        static readonly Vector2 NcDetailOffset = new Vector2(-116f, -125f);
-        // タブは 828 から 4 つ（224 幅、間 8）。施設タブは中身をあとで決める。
-        const float NcTabX = 828f;
-        const float NcSplitTabY = 240f;
-        const float NcSplitTabWidth = 224f;
-        const float NcSplitTabStep = 232f;
         static readonly string[] NcTabLabels = { "選手", "スタッフ", "フロント", "施設" };
         static readonly ClubPage[] NcTabPages = { ClubPage.Players, ClubPage.Staff, ClubPage.Front, ClubPage.Facility };
 
-        // ---- 一覧。見出し 828,304 / 高さ 56、行 100（間 8）、見える範囲 368〜1008（6 行）。
-        const float NcListX = 828f;
-        const float NcListWidth = 924f;
-        const float NcHeadY = 304f;
-        const float NcHeadHeight = 56f;
-        static readonly Rect NcRows = new Rect(828f, 368f, 924f, 640f);
-        const float NcRowHeight = 100f;
-        const float NcRowStride = 108f;
-        static readonly Rect NcScrollTrack = new Rect(1760f, 368f, 10f, 640f);
-
-        // 見出しの列（選手とスタッフで同じ位置）。
-        static readonly float[] NcHeadX = { 828f, 928f, 1000f, 1256f, 1340f, 1464f, 1688f };
-        static readonly float[] NcHeadW = { 100f, 72f, 256f, 84f, 124f, 224f, 64f };
-        // 行の中の位置（一覧の左端を 0 にした座標）。
-        const float NcRowName = 177f;
-        const float NcRowNameWidth = 240f;
-        const float NcRowAge = 428f;
-        const float NcRowParam = 512f;
-        const float NcRowSalaryRight = 850f;
-        const float NcRowCondition = 868f;
-        static readonly string[] NcPlayerHeadLabels = { "POS", "M/F", "名前", "AGE", "総合力", "年俸", "" };
-        static readonly PlayerSort[] NcPlayerHeadSort =
-        {
-            PlayerSort.Position, PlayerSort.None, PlayerSort.Name, PlayerSort.Age, PlayerSort.Overall, PlayerSort.Salary, PlayerSort.Condition
-        };
-        static readonly string[] NcStaffHeadLabels = { "POS", "M/F", "名前", "AGE", "LV", "年俸", "" };
-        static readonly NcStaffSort[] NcStaffHeadSort =
-        {
-            NcStaffSort.Role, NcStaffSort.None, NcStaffSort.Name, NcStaffSort.Age, NcStaffSort.Level, NcStaffSort.Salary, NcStaffSort.None
-        };
-
-        // ---- 詳細（詳細枠 192,329 / 568×814、中身は 236〜717）。版 1.73 で縦に 596 → 814 へ広げた。
+        // ---- 詳細（メイン画面のキャラ詳細 DrawMainDetail で使用）
         static readonly Rect NcDetailPanel = new Rect(192f, 329f, 568f, 814f);
         /// <summary>スクロールする情報欄の下端（詳細枠の下から 26 上）。</summary>
         static float NcInfoBottom => NcDetailPanel.yMax - 26f;
         const float NcDetailX = 236f;
         const float NcDetailWidth = 481f;
-        const float NcPillX = 241f;
         // 右寄せの値の右端。
         const float NcRightX = 709f;
         static readonly Rect NcPortraitBox = new Rect(236f, 451f, 160f, 160f);
-        // 版 1.78（Figma の main_clubhouse_design_player_stats）：
-        // 1 行目の名前の枠を 2 行（355〜435）にし、2 行目にタイプ名（スタッフは役職名、フロントは部署名）。
-        // 版 1.80：性別・誕生日・年齢も名前の枠に入れ、性別の行をなくした。
-        // 年俸 443、顔 491〜651（右に吹き出し）、顔の下に能力の箱を 2 行（659・707）、情報欄は 755 から。
         const float NcNameRowHeight = 80f;
         const float NcNameBand = 100f;
         const float NcSalaryY = 443f;
@@ -105,24 +47,18 @@ namespace SoccerClub.UI
         const float NcGridGap = 8f;
         /// <summary>能力の箱の下（情報欄の上端）。</summary>
         const float NcGridInfoTop = 755f;
-        const float NcVoiceTop = NcGridInfoTop;
         float _ncShift;
         Rect NcShifted(Rect rect) => new Rect(rect.x, rect.y + _ncShift, rect.width, rect.height);
         // character3（244 角を 195,451 に置く）。シートは 2048 角の 212,46 / 1622×1998 を 244/2048 倍。
         const float NcPortraitScale = 244f / 2048f;
         static readonly Rect NcPortraitSheet = new Rect(
             195f + 212f * NcPortraitScale, 451f + 46f * NcPortraitScale, 1622f * NcPortraitScale, 1998f * NcPortraitScale);
-        // 顔の右の箱（404〜717）。特徴の行は、左にラベル（120）、右に値（193）。
-        const float NcBoxX = 404f;
-        const float NcBoxWidth = 313f;
-        const float NcTraitLabelWidth = 120f;
         // 関係とパーソナルデータ（667〜899）は、多いときにスクロールする。
         static readonly Rect NcInfoArea = new Rect(236f, 667f, 481f, 232f);
         static readonly Rect NcInfoTrack = new Rect(725f, 667f, 10f, 232f);
         const float NcInfoStride = 48f;
-        const float NcPersonalPillWidth = 160f;
 
-        // ---- 色（Figma の main_clubhouse_design_*）。
+        // ---- 色（スタジアム・練習場・試合後・メイン詳細が共通で使用）。
         static readonly Color NcCream = Hex(0xFFF8E7);        // ダイアログの地、見出しの文字
         static readonly Color NcDarkBrown = Hex(0x4A2E14);    // ダイアログ・看板・閉じる・選択タブの線
         static readonly Color NcStitchColor = Hex(0xD9C08E);  // ステッチ（破線）
@@ -130,16 +66,14 @@ namespace SoccerClub.UI
         static readonly Color NcPanelLine = Hex(0xC9A66B);    // 詳細枠・タブ・顔の線
         static readonly Color NcRowFill = Hex(0xFBF3DF);      // 詳細の行
         static readonly Color NcRowLine = Hex(0xE2CFA5);      // 行の線、スクロールの溝
-        static readonly Color NcBrown = Hex(0x8B5A2B);        // 札、スタッフ・フロントの POS、スクロールのつまみ
+        static readonly Color NcBrown = Hex(0x8B5A2B);        // 札、スクロールのつまみ
         static readonly Color NcHeadBrown = Hex(0x6B4423);    // 一覧の見出し
         static readonly Color NcText = Hex(0x3B2A1A);         // 本文
-        static readonly Color NcYellow = Hex(0xF5C542);       // 選択中、LV の箱、主ボタン
+        static readonly Color NcYellow = Hex(0xF5C542);       // 選択中、主ボタン
         static readonly Color NcListRow = Hex(0xFFFDF6);      // 一覧の行
         static readonly Color NcTabOff = Hex(0xF6EBD0);
-        static readonly Color NcPlayerPos = Hex(0x4F86C6);    // 選手の POS
         static readonly Color NcMaleFill = Hex(0xD6E8FA);
         static readonly Color NcMaleText = Hex(0x2F5E9E);
-        // Figma は M だけ。F は同じ形で桃色にする。
         static readonly Color NcFemaleFill = Hex(0xFADDE6);
         static readonly Color NcFemaleText = Hex(0xB03A68);
         static readonly Color NcDangerFill = Hex(0xF1D9C9);   // 解雇ボタン
@@ -149,11 +83,11 @@ namespace SoccerClub.UI
         static readonly Color NcStaffRoleFill = Hex(0x3E8E8A);  // 詳細の役職の帯（チームスタッフ）
         static readonly Color NcFrontRoleFill = Hex(0x3D4A6B);  // 詳細の役職の帯（フロント）
 
-        // ---- 詳細の見出しの帯（版 1.43〜1.45。一覧の POS と同じ形：行の左端、行と同じ高さ、左だけ角丸 12、白の太字）。
-        const float NcBandWidth = 80f;         // 左の列の短い見出し
-        const float NcPosBandWidth = 128f;     // 選手のポジション（「DF RSB」）。版 1.74
-        const float NcBoxBandWidth = 120f;     // 顔の右の箱の見出し
-        const float NcPersonalBandWidth = 165f; // パーソナルデータ
+        // ---- 詳細の見出しの帯
+        const float NcBandWidth = 80f;
+        const float NcPersonalBandWidth = 165f;
+        const int NcPosMainSize = 30;
+        const int NcPosSubSize = 22;
 
         static Texture2D _ncPlankTexture;
         static Texture2D _ncPortraitTexture;
@@ -186,7 +120,6 @@ namespace SoccerClub.UI
         GUIStyle _ncOverall;
         GUIStyle _ncHeadText;
         GUIStyle _ncPosText;
-        GUIStyle _ncPillText;
         GUIStyle _ncBold;
         Font _ncFont;
 
@@ -202,268 +135,30 @@ namespace SoccerClub.UI
         NcStaffSort _ncStaffSort = NcStaffSort.Role;
         bool _ncStaffAsc = true;
 
-        /// <summary>新しいクラブハウスで描くか。選手・スタッフ・フロントのタブ。</summary>
-        bool UsesNewClubhouse => _kind == Kind.Clubhouse
-                                 && (_page == ClubPage.Players || _page == ClubPage.Staff || _page == ClubPage.Front || _page == ClubPage.Facility);
-
-        void DrawNewClubhouse(GameSession session, Club club, System.Action<string> focusCharacter, System.Action<string> setStatus)
+        void DrawNewClubhouse(GameSession session, Club club, System.Action<string> setStatus)
         {
-            if (_page == ClubPage.Facility)
-            {
-                EnsureNcStyles();
-                DrawFlatFacility(session, club);
-                return;
-            }
-
-            if (_page == ClubPage.Players)
-            {
-                EnsureNcStyles();
-                DrawFlatPlayers(session, club);
-                return;
-            }
-
             EnsureNcStyles();
-            var previous = GUI.color;
-            GUI.color = new Color(0.04f, 0.06f, 0.05f, 0.45f);
-            GUI.DrawTexture(new Rect(-GameRunner.HorizontalEdgeInset, -GameRunner.VerticalEdgeInset,
-                GameRunner.ReferenceWidth + GameRunner.HorizontalEdgeInset * 2f,
-                GameRunner.ReferenceHeight + GameRunner.VerticalEdgeInset * 2f), Texture2D.whiteTexture);
-            // 暗幕の色のままだと、顔やコンディションのアイコンが暗く半透明になる。
-            GUI.color = Color.white;
-            DrawNcSplitFrame();
-
-            if (session.GameOver)
-                GUI.Label(new Rect(NcListDialog.x, 226f, NcListDialog.width, 28f), "資金ショートのためゲームオーバーです。", _ncSmallCenter);
-
-            if (_page == ClubPage.Front)
+            switch (_page)
             {
-                DrawNcFront(session, club, setStatus);
+                case ClubPage.Facility:
+                    DrawFlatFacility(session, club);
+                    break;
+                case ClubPage.Staff:
+                    DrawFlatStaff(session, club);
+                    break;
+                case ClubPage.Front:
+                    DrawFlatFront(session, club, setStatus);
+                    break;
+                default:
+                    DrawFlatPlayers(session, club);
+                    break;
             }
-            else if (_page == ClubPage.Staff)
-            {
-                CollectNcStaff(club);
-                DrawNcStaffList();
-                var matrix = BeginNcDetailArea();
-                DrawNcStaffDetail(session, club, SelectedNcStaff());
-                GUI.matrix = matrix;
-            }
-            else if (_page == ClubPage.Facility)
-            {
-                // 版 1.73：施設タブは枠だけ。中身はあとで決める。
-                GUI.Label(NcRows, "施設の情報は準備中です。", _ncCell);
-                var matrix = BeginNcDetailArea();
-                DrawNcDetailPanel();
-                GUI.matrix = matrix;
-            }
-            else
-            {
-                if (club != null) club.EnsureShirtNumbers();
-                CollectRoster(club);
-                DrawNcPlayerList();
-                var matrix = BeginNcDetailArea();
-                DrawNcDetail(session, club, SelectedPlayer());
-                GUI.matrix = matrix;
-            }
-
-            // 契約の確認中は、確認のパネルだけ押せる。
-            if (_page == ClubPage.Front && _frontConfirm)
-            {
-                DrawFrontConfirm(session, setStatus);
-                GUI.color = previous;
-                return;
-            }
-
-            // タブと閉じるボタンは最後に置いて、一覧のドラッグより先に押せるようにする。
-            for (int i = 0; i < NcTabLabels.Length; i++)
-            {
-                var tab = new Rect(NcTabX + NcSplitTabStep * i, NcSplitTabY, NcSplitTabWidth, NcTabHeight);
-                bool on = _page == NcTabPages[i];
-                if (on) NcBox(tab, NcYellow, NcDarkBrown, 4f, 28f);
-                else NcBox(tab, NcTabOff, NcPanelLine, 3f, 28f);
-                NcLabel(tab, NcTabLabels[i], _ncBold, on ? NcDarkBrown : NcHeadBrown);
-                if (!on && GUI.Button(tab, GUIContent.none, _hit))
-                    SetPage(NcTabPages[i]);
-            }
-
-            NcRound(new Rect(NcListClose.x, NcListClose.y + 4f, NcListClose.width, NcListClose.height), NcShade(0.35f), 50f);
-            NcBox(NcListClose, NcYellow, NcDarkBrown, 5f, 50f);
-            GUI.Label(NcListClose, "✕", _ncClose);
-            if (GUI.Button(NcListClose, GUIContent.none, _hit))
-                Close();
-
-            GUI.color = previous;
-        }
-
-        /// <summary>詳細の中身を詳細ダイアログの位置へずらす。戻すときは返した行列を GUI.matrix に入れる。</summary>
-        static Matrix4x4 BeginNcDetailArea()
-        {
-            var previous = GUI.matrix;
-            GUI.matrix = previous * Matrix4x4.Translate(new Vector3(NcDetailOffset.x, NcDetailOffset.y, 0f));
-            return previous;
-        }
-
-        /// <summary>左の詳細ダイアログと、右のリストダイアログ（看板付き）。</summary>
-        void DrawNcSplitFrame()
-        {
-            NcDialogBox(NcDetailDialog, NcDetailStitch);
-            NcDialogBox(NcListDialog, NcListStitch);
-            NcRound(new Rect(NcListPlank.x, NcListPlank.y + 5f, NcListPlank.width, NcListPlank.height), NcShade(0.4f), 38f);
-            GUI.DrawTexture(NcListPlank, NcPlankTexture(), ScaleMode.StretchToFill, true, 0f, Color.white, 0f, 38f);
-            NcOutline(NcListPlank, NcDarkBrown, 5f, 38f);
-            GUI.Label(NcListPlank, "クラブハウス", _ncTitle);
-        }
-
-        static void NcDialogBox(Rect dialog, Rect stitch)
-        {
-            NcRound(new Rect(dialog.x, dialog.y + 10f, dialog.width, dialog.height), NcShade(0.3f), 36f);
-            NcBox(dialog, NcCream, NcDarkBrown, 6f, 36f);
-            NcDashedRect(stitch, NcStitchColor, 3f, 24f, 14f, 10f);
-        }
-
-        // ---- 選手の一覧
-
-        void DrawNcPlayerList()
-        {
-            for (int i = 0; i < NcHeadX.Length; i++)
-            {
-                var sort = NcPlayerHeadSort[i];
-                string label = NcPlayerHeadLabels[i];
-                if (sort != PlayerSort.None && _playerSort == sort)
-                    label += _playerSortAsc ? "▲" : "▼";
-                if (DrawNcHead(i, label, sort != PlayerSort.None))
-                    TogglePlayerSort(sort);
-            }
-
-            float content = NcContent(_roster.Count);
-            int clicked = UpdateNcScroll(content, _roster.Count, ref _playerScroll);
-            if (clicked >= 0 && _roster[clicked] != null)
-                _selectedPlayerId = _roster[clicked].Id;
-
-            if (_roster.Count == 0)
-            {
-                GUI.Label(NcRows, "選手はいません。", _ncCell);
-            }
-            else
-            {
-                GUI.BeginGroup(NcRows);
-                for (int i = 0; i < _roster.Count; i++)
-                {
-                    float y = i * NcRowStride - _playerScroll;
-                    if (y + NcRowHeight < 0f || y > NcRows.height) continue;
-                    DrawNcPlayerRow(_roster[i], y);
-                }
-
-                GUI.EndGroup();
-            }
-
-            DrawNcScrollbar(content, _playerScroll);
-        }
-
-        /// <summary>BeginGroup の中。x は NcListX を 0 にした座標。</summary>
-        void DrawNcPlayerRow(Player player, float y)
-        {
-            // 版 1.63：ポジション別に色分けする（POS の札はポジションカラー、行の地にもうっすら同じ色）。
-            var group = PositionUtility.GroupOf(player.BestPosition());
-            var groupColor = PositionUtility.GroupColor(group);
-            _ncRowTint = groupColor;
-            _ncPosTextColor = group == PositionGroup.MF ? NcText : Color.white;
-            // 版 1.73：POS は 1 行目にライン（FW・MF・DF）を大きく、2 行目に細かいポジション（CF など）。GK は 1 行。
-            _ncPosSub = group == PositionGroup.GK ? null : player.BestPosition().ToString();
-            DrawNcRowBase(y, player.Id == _selectedPlayerId, NcGroupLabel(group), groupColor, player.Gender, player.Name, player.Age);
-            _ncRowTint = null;
-            _ncPosTextColor = null;
-            _ncPosSub = null;
-            FitNcLabel(new Rect(NcRowParam, y, NcHeadW[4], NcRowHeight), player.DisplayOverall.ToString(CultureInfo.InvariantCulture), _ncCell, 24);
-            FitNcLabel(NcSalaryCell(y), MoneyText.Format(player.AnnualSalary), _ncCellRight, 24);
-            DrawTex(new Rect(NcRowCondition, y + 26f, 48f, 49f), ConditionIcon(player));
-        }
-
-        /// <summary>年俸の欄（右端 850 にそろえる）。</summary>
-        static Rect NcSalaryCell(float y)
-        {
-            return new Rect(NcRowSalaryRight - 210f, y, 210f, NcRowHeight);
-        }
-
-        /// <summary>行の地（選択中は白地に黄色の線）。左に POS の札。</summary>
-        // 選手の行だけ使う（DrawNcPlayerRow が描く間だけ入れる）。
-        Color? _ncRowTint;
-        Color? _ncPosTextColor;
-        string _ncPosSub;
-        const float NcRowTintAlpha = 0.14f;
-        const int NcPosMainSize = 30;
-        const int NcPosSubSize = 22;
-
-        void DrawNcRowFrame(float y, bool selected, Color posColor, string pos)
-        {
-            var row = new Rect(0f, y, NcListWidth, NcRowHeight);
-            if (selected) NcRound(row, Color.white, 16f);
-            else if (_ncRowTint.HasValue) NcRound(row, Color.Lerp(NcListRow, _ncRowTint.Value, NcRowTintAlpha), 16f);
-            else NcRound(row, NcListRow, 16f);
-            NcRound(new Rect(0f, y, 100f, NcRowHeight), posColor, new Vector4(16f, 0f, 0f, 16f));
-            if (selected) NcOutline(row, NcYellow, 4f, 16f);
-            else NcOutline(row, NcRowLine, 2f, 16f);
-            var previous = _ncPosText.normal.textColor;
-            if (_ncPosTextColor.HasValue) _ncPosText.normal.textColor = _ncPosTextColor.Value;
-            if (_ncPosSub != null)
-            {
-                FitNcLabel(new Rect(0f, y + 14f, 100f, 40f), pos, _ncPosText, NcPosMainSize);
-                FitNcLabel(new Rect(0f, y + 54f, 100f, 30f), _ncPosSub, _ncPosText, NcPosSubSize);
-            }
-            else
-            {
-                FitNcLabel(new Rect(0f, y, 100f, NcRowHeight), pos, _ncPosText, _ncRowTint.HasValue ? NcPosMainSize : 24);
-            }
-
-            _ncPosText.normal.textColor = previous;
-        }
-
-        /// <summary>行の地、POS、M/F、名前、年齢（選手・スタッフ・フロントで共通）。</summary>
-        void DrawNcRowBase(float y, bool selected, string pos, Color posColor, Gender gender, string name, int age)
-        {
-            DrawNcRowFrame(y, selected, posColor, pos);
-            bool female = gender == Gender.Female;
-            var mf = new Rect(112f, y + 10f, 48f, 80f);
-            NcRound(mf, female ? NcFemaleFill : NcMaleFill, 12f);
-            NcLabel(mf, female ? "F" : "M", _ncPosText, female ? NcFemaleText : NcMaleText);
-            FitNcLabel(new Rect(NcRowName, y, NcRowNameWidth, NcRowHeight), name ?? "", _ncCellLeft, 24);
-            GUI.Label(new Rect(NcRowAge, y, NcHeadW[3], NcRowHeight), age.ToString(CultureInfo.InvariantCulture), _ncCell);
-        }
-
-        /// <summary>空き枠の行。</summary>
-        void DrawNcEmptyRow(float y, Color posColor, string pos, string text)
-        {
-            DrawNcRowFrame(y, false, posColor, pos);
-            NcLabel(new Rect(NcRowName, y, 600f, NcRowHeight), text, _ncCellLeft, new Color(NcText.r, NcText.g, NcText.b, 0.55f));
-        }
-
-        /// <summary>見出し 1 列。並べ替えできる列なら、押されたら true。地は列ごとでなく DrawNcHeadBar でまとめて描く。</summary>
-        bool DrawNcHead(int column, string label, bool sortable)
-        {
-            if (column == 0) DrawNcHeadBar();
-            var cell = new Rect(NcHeadX[column], NcHeadY, NcHeadW[column], NcHeadHeight);
-            FitNcLabel(cell, label, _ncHeadText, 24);
-            return sortable && GUI.Button(cell, GUIContent.none, _hit);
-        }
-
-        static void DrawNcHeadBar()
-        {
-            NcRound(new Rect(NcListX, NcHeadY, NcListWidth, NcHeadHeight), NcHeadBrown, 16f);
-        }
-
-        static float NcContent(int count)
-        {
-            return count == 0 ? 0f : count * NcRowStride - (NcRowStride - NcRowHeight);
         }
 
         /// <summary>
         /// 一覧のスクロールと行のタップ。ドラッグ、ホイール、つまみで動かす。
         /// ドラッグしないで離したら、その行の番号を返す（なければ -1）。
         /// </summary>
-        int UpdateNcScroll(float content, int count, ref float scroll)
-        {
-            return UpdateNcScroll(content, count, NcRows, NcScrollTrack, NcRowHeight, NcRowStride, ref scroll);
-        }
-
         int UpdateNcScroll(float content, int count, Rect rowsRect, Rect trackRect, float rowHeight, float rowStride, ref float scroll)
         {
             float maxScroll = Mathf.Max(0f, content - rowsRect.height);
@@ -542,29 +237,13 @@ namespace SoccerClub.UI
             return -1;
         }
 
-        float NcThumbHeight(float content)
-        {
-            return NcThumbHeight(content, NcRows, NcScrollTrack);
-        }
-
         static float NcThumbHeight(float content, Rect rowsRect, Rect trackRect)
         {
             if (content <= rowsRect.height) return trackRect.height;
             return Mathf.Clamp(trackRect.height * rowsRect.height / content, 48f, trackRect.height);
         }
 
-        void DrawNcScrollbar(float content, float scroll)
-        {
-            var track = NcScrollTrack;
-            NcRound(track, NcRowLine, 5f);
-            float maxScroll = Mathf.Max(0f, content - NcRows.height);
-            float thumbH = NcThumbHeight(content);
-            float span = Mathf.Max(1f, track.height - thumbH);
-            float t = maxScroll <= 0.5f ? 0f : scroll / maxScroll;
-            NcRound(new Rect(track.x, track.y + span * t, track.width, thumbH), NcBrown, 5f);
-        }
-
-        // ---- スタッフの一覧
+        // ---- スタッフの並び替えと選択
 
         /// <summary>チームスタッフを役職の順（監督、ヘッドコーチ、コーチ、フィジカルコーチ、トレーナー、ドクター）に集める。空き枠も行にする。</summary>
         void CollectNcStaff(Club club)
@@ -647,57 +326,6 @@ namespace SoccerClub.UI
 
             _ncStaffSelectedId = first != null ? first.Id : null;
             return first;
-        }
-
-        void DrawNcStaffList()
-        {
-            for (int i = 0; i < NcHeadX.Length; i++)
-            {
-                var sort = NcStaffHeadSort[i];
-                string label = NcStaffHeadLabels[i];
-                if (sort != NcStaffSort.None && _ncStaffSort == sort)
-                    label += _ncStaffAsc ? "▲" : "▼";
-                if (DrawNcHead(i, label, sort != NcStaffSort.None))
-                    ToggleNcStaffSort(sort);
-            }
-
-            float content = NcContent(_ncStaff.Count);
-            int clicked = UpdateNcScroll(content, _ncStaff.Count, ref _ncStaffScroll);
-            if (clicked >= 0 && _ncStaff[clicked].Staff != null)
-                _ncStaffSelectedId = _ncStaff[clicked].Staff.Id;
-
-            if (_ncStaff.Count == 0)
-            {
-                GUI.Label(NcRows, "スタッフはいません。", _ncCell);
-            }
-            else
-            {
-                GUI.BeginGroup(NcRows);
-                for (int i = 0; i < _ncStaff.Count; i++)
-                {
-                    float y = i * NcRowStride - _ncStaffScroll;
-                    if (y + NcRowHeight < 0f || y > NcRows.height) continue;
-                    DrawNcStaffRow(_ncStaff[i], y);
-                }
-
-                GUI.EndGroup();
-            }
-
-            DrawNcScrollbar(content, _ncStaffScroll);
-        }
-
-        void DrawNcStaffRow(NcStaffEntry entry, float y)
-        {
-            var staff = entry.Staff;
-            if (staff == null)
-            {
-                DrawNcEmptyRow(y, NcBrown, NcRoleCode(entry.Role), "（空き）");
-                return;
-            }
-
-            DrawNcRowBase(y, staff.Id == _ncStaffSelectedId, NcRoleCode(entry.Role), NcBrown, staff.Gender, staff.Name, staff.Age);
-            FitNcLabel(new Rect(NcRowParam, y, NcHeadW[4], NcRowHeight), staff.Level.ToString(CultureInfo.InvariantCulture), _ncCell, 24);
-            FitNcLabel(NcSalaryCell(y), MoneyText.Format(staff.AnnualSalary), _ncCellRight, 24);
         }
 
         /// <summary>POS の欄の略号。</summary>
@@ -821,19 +449,6 @@ namespace SoccerClub.UI
         static void DrawNcDetailPanel()
         {
             NcBox(NcDetailPanel, NcPanel, NcPanelLine, 3f, 24f);
-        }
-
-        /// <summary>
-        /// 顔の右の一番上の行（選手は総合力、スタッフとフロントは LV）。版 1.44 から、ボタンに見えないよう
-        /// ほかの行と同じ地と線にし、見出しの帯（120）と、28px の太字 #8B5A2B の値（709 に右寄せ）で目立たせる。
-        /// </summary>
-        void NcTopBox(string label, string value)
-        {
-            float y = 451f + _ncShift;
-            var box = new Rect(NcBoxX, y, NcBoxWidth, 40f);
-            NcRowBox(box);
-            NcBand(box, NcBoxBandWidth, label, NcBrown, Color.white);
-            NcLabel(new Rect(NcBoxX + NcBoxBandWidth, y, NcRightX - NcBoxX - NcBoxBandWidth, 40f), value, _ncOverall, NcBrown);
         }
 
         // ---- 選手の詳細
@@ -985,17 +600,6 @@ namespace SoccerClub.UI
             NcTraitCell(NcGridCell(1, 0, 2), l2, v2);
             NcTraitCell(NcGridCell(1, 1, 2), l3, v3);
             DrawNcInfo(session, staff.Id, staff.Children, NcGridInfoTop, NcInfoBottom);
-        }
-
-        /// <summary>左に見出しの帯（120 幅）、右に値（193 幅）。帯と値の枠は 1 本の行につながる。</summary>
-        void NcTrait(float y, string label, string value)
-        {
-            float valueX = NcBoxX + NcTraitLabelWidth;
-            var row = new Rect(NcBoxX, y, NcBoxWidth, 40f);
-            NcRowBox(row);
-            NcBand(row, NcTraitLabelWidth, label ?? "", NcBrown, Color.white);
-            if (!string.IsNullOrEmpty(value))
-                FitNcLabel(new Rect(valueX + 7f, y, NcBoxWidth - NcTraitLabelWidth - 14f, 40f), value, _ncSmall, 24);
         }
 
         static void NcStaffTraits(StaffMember staff, out string l1, out string v1, out string l2, out string v2, out string l3, out string v3)
@@ -1344,13 +948,6 @@ namespace SoccerClub.UI
 
         // ---- 部品
 
-        /// <summary>茶色の札（角丸 16）に白い太字。</summary>
-        void NcPill(Rect rect, string text)
-        {
-            NcRound(rect, NcBrown, 16f);
-            FitNcLabel(rect, text, _ncPillText, 24);
-        }
-
         /// <summary>
         /// 詳細の見出しの帯（一覧の POS と同じ形）。行の左端に、行と同じ高さで、左の角だけ行と同じ角丸 12。
         /// 文字は太字で中央。行の箱（NcRowBox）を描いたあとに重ねる。
@@ -1538,7 +1135,6 @@ namespace SoccerClub.UI
             _ncBold = new GUIStyle(bold);
             _ncHeadText = new GUIStyle(bold) { normal = { textColor = NcCream } };
             _ncPosText = new GUIStyle(bold) { normal = { textColor = Color.white } };
-            _ncPillText = new GUIStyle(bold) { normal = { textColor = NcCream } };
             _ncSmall = new GUIStyle(label) { fontSize = 24, alignment = TextAnchor.MiddleLeft };
             _ncSmallCenter = new GUIStyle(label) { fontSize = 24 };
             _ncSmallRight = new GUIStyle(label) { fontSize = 24, alignment = TextAnchor.MiddleRight };

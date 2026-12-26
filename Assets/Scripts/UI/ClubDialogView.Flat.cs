@@ -34,6 +34,11 @@ namespace SoccerClub.UI
         internal static readonly Color FlatPosFwBand = Hex(0x52BE6E);
         internal static readonly Color FlatStatSta = Hex(0xF07B3F);
         internal static readonly Color FlatTalkHighlight = Hex(0xFFF6D6);
+        internal static readonly Color FlatStaffSlab = Hex(0x189A94);
+        internal static readonly Color FlatStaffBand = Hex(0x37B3AC);
+        internal static readonly Color FlatFrontSlab = Hex(0x5661D8);
+        internal static readonly Color FlatFrontBand = Hex(0x727CE6);
+        internal static readonly Color FlatDangerText = Hex(0xD2432F);
 
         internal const float FlatTopBarHeight = 88f;
         const float FlatSlabWidth = 880f;
@@ -56,6 +61,9 @@ namespace SoccerClub.UI
         const float FlatSubTabWidth = 196f;
         const float FlatSubTabHeight = 52f;
         static readonly Rect FlatContentBox = new Rect(56f, 772f, 630f, 282f);
+        static readonly Rect FlatFrontContentBox = new Rect(56f, 772f, 630f, 232f);
+        static readonly Rect FlatFrontLeftBtn = new Rect(56f, 1016f, 300f, 54f);
+        static readonly Rect FlatFrontRightBtn = new Rect(372f, 1016f, 300f, 54f);
 
         static readonly Rect FlatListRows = new Rect(868f, 136f, 996f, 908f);
         static readonly Rect FlatListTrack = new Rect(1886f, 136f, 12f, 908f);
@@ -63,6 +71,7 @@ namespace SoccerClub.UI
         const float FlatListRowStride = 132f;
 
         static readonly string[] FlatPlayerSubLabels = { "能力", "スキル", "プロフィール" };
+        static readonly string[] FlatWorkSubLabels = { "しごと", "プロフィール" };
 
         enum FlatPlayerSubTab
         {
@@ -85,21 +94,32 @@ namespace SoccerClub.UI
         Font _flatStyleFont;
 
         FlatPlayerSubTab _flatPlayerSubTab = FlatPlayerSubTab.Stats;
+        int _flatStaffSubTab;
+        int _flatFrontSubTab;
         float _flatProfileScroll;
         bool _flatProfilePress;
         bool _flatProfileMoved;
         Vector2 _flatProfilePressPos;
         float _flatProfileLastY;
+        readonly System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>> _flatWorkRows =
+            new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>(4);
 
         /// <summary>画面いっぱいのフラット枠を表示しているか（メイン画面の札・ボタンを隠す判定に使う）。</summary>
-        public bool UsesFullScreenFlat => _kind == Kind.Clubhouse && (_page == ClubPage.Facility || _page == ClubPage.Players);
+        public bool UsesFullScreenFlat => _kind == Kind.Clubhouse;
 
-        void ResetFlatPlayer()
+        void ResetFlatTabs()
         {
             _flatPlayerSubTab = FlatPlayerSubTab.Stats;
+            _flatStaffSubTab = 0;
+            _flatFrontSubTab = 0;
             _flatProfileScroll = 0f;
             _flatProfilePress = false;
             _flatProfileMoved = false;
+            _ncStaffScroll = 0f;
+            _ncStaffSelectedId = null;
+            _ncStaffSort = NcStaffSort.Role;
+            _ncStaffAsc = true;
+            ClearNcTalk();
         }
 
         /// <summary>16:9 基準座標系における、実際の画面全体（横長・縦長の余白を含む）。</summary>
@@ -213,7 +233,7 @@ namespace SoccerClub.UI
         /// フラット画面の上の帯（題字・タブ・資金・✕）を描く。横長・縦長とも帯を端まで伸ばす。
         /// showTabs が true のときはクラブハウスの 4 タブを表示して切替できる。
         /// </summary>
-        void DrawFlatTopBar(string title, Club club, bool showTabs)
+        void DrawFlatTopBar(string title, Club club, bool showTabs, bool interactive = true)
         {
             EnsureFlatResources();
             float hx = GameRunner.HorizontalEdgeInset;
@@ -237,7 +257,7 @@ namespace SoccerClub.UI
                     bool on = _page == NcTabPages[i];
                     NcRound(tabRect, on ? FlatYellow : FlatTabOff, 30f);
                     DrawFlatText(tabRect, NcTabLabels[i], 26, true, on ? FlatInk : FlatNavSub, TextAnchor.MiddleCenter);
-                    if (!on && GUI.Button(tabRect, GUIContent.none, _hit))
+                    if (interactive && !on && GUI.Button(tabRect, GUIContent.none, _hit))
                         SetPage(NcTabPages[i]);
                 }
             }
@@ -259,7 +279,7 @@ namespace SoccerClub.UI
             // ✕ ボタン（1812, 10, 68 の白い丸）
             NcRound(FlatCloseRect, Color.white, FlatCloseRect.width * 0.5f);
             DrawFlatCloseMark(FlatCloseRect, FlatInk);
-            if (GUI.Button(FlatCloseRect, GUIContent.none, _hit))
+            if (interactive && GUI.Button(FlatCloseRect, GUIContent.none, _hit))
                 Close();
 
             GUI.color = prev;
@@ -401,7 +421,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>左の面のひとこと（吹き出し）。説明表示中はタップで元のひとことに戻る。</summary>
-        void DrawFlatSpeechBubble(string personId, string voice)
+        void DrawFlatSpeechBubble(string personId, string voice, bool interactive = true)
         {
             if (_ncTalkId != null && _ncTalkId != personId) ClearNcTalk();
             bool talking = _ncTalkId == personId && !string.IsNullOrEmpty(_ncTalkText);
@@ -422,7 +442,7 @@ namespace SoccerClub.UI
                 DrawFlatWrappedText(inner, text, 24, 14, false, FlatInk, TextAnchor.MiddleLeft);
             }
 
-            if (talking && GUI.Button(FlatSpeechRect, GUIContent.none, _hit))
+            if (interactive && talking && GUI.Button(FlatSpeechRect, GUIContent.none, _hit))
                 ClearNcTalk();
         }
 
@@ -652,7 +672,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>プロフィール小タブの中身（関係・趣味・食べ物・子ども）。箱の中だけ縦にスクロールし、タップで吹き出し説明を出す。</summary>
-        void DrawFlatProfileRows(GameSession session, string id, int childCount, Rect box)
+        void DrawFlatProfileRows(GameSession session, string id, int childCount, Rect box, bool interactive = true)
         {
             string key = id + "|" + (session != null ? session.Time.CurrentDate.Ticks : 0L);
             if (_ncInfoKey != key)
@@ -682,7 +702,7 @@ namespace SoccerClub.UI
             float content = rows == 0 ? 0f : rows * stride - (stride - rowH);
             float maxScroll = Mathf.Max(0f, content - viewRect.height);
 
-            int tapped = UpdateFlatProfileScroll(maxScroll, viewRect, trackRect, rows, rowH, stride);
+            int tapped = interactive ? UpdateFlatProfileScroll(maxScroll, viewRect, trackRect, rows, rowH, stride) : -1;
             if (tapped >= 0 && tapped < rows)
             {
                 var row = _ncInfoRows[tapped];
@@ -879,6 +899,302 @@ namespace SoccerClub.UI
 
             // 調子 48 角（画面 x=1794 → グループ x=926）
             DrawTex(new Rect(926f, y + 34f, 48f, 48f), ConditionIcon(player));
+        }
+
+        // ---- クラブハウス：スタッフ・フロント共通の部品とスタッフタブ（T-088）
+
+        /// <summary>スタッフ・フロントの全身立ち絵（3D 設定時は写真、2D 設定時は 2D 立ち絵）。</summary>
+        Texture2D FlatStaffStand(StaffMember staff, Club club)
+        {
+            if (staff == null || club == null) return null;
+            int cacheGroup = AvatarPhotos.Enabled ? -103 : -3;
+            if (_portrait != null && _portraitId == staff.Id && _portraitEmblem == club.EmblemIndex && _portraitGroup == cacheGroup)
+                return _portrait;
+            ReleasePortrait();
+            var outfit = AvatarLibrary.OutfitOf(staff);
+            var stand = AvatarPhotos.Enabled ? AvatarPhotos.Stand(staff, club.EmblemIndex, PortraitPixels, outfit, false) : null;
+            if (stand == null)
+            {
+                if (!_avatars.Ready) _avatars.Load();
+                if (!_avatars.Ready) return null;
+                stand = _avatars.CreateStand(staff.Id, AvatarLibrary.Kit(club.EmblemIndex), AvatarLibrary.NaturalHair(staff.Id), PortraitPixels, outfit, gender: staff.Gender);
+            }
+
+            if (stand == null) return null;
+            _portrait = stand;
+            _portraitId = staff.Id;
+            _portraitEmblem = club.EmblemIndex;
+            _portraitGroup = cacheGroup;
+            return _portrait;
+        }
+
+        /// <summary>スタッフ・フロント左の面の上部（名前・札・性別・メタ・姿・ひとこと・LV・年俸・在籍）。</summary>
+        void DrawFlatStaffHeaderBlock(
+            GameSession session,
+            Club club,
+            StaffMember staff,
+            string badgeText,
+            string roleTitle,
+            string voice,
+            string tenureText,
+            bool interactive = true)
+        {
+            // 名前 (56, 106, 520×70、56px 白)
+            DrawFlatText(new Rect(56f, 106f, 520f, 70f), staff.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
+
+            // 役職・部署の札 (56, 192, 132×56、#22304A に黄色の 26px)
+            var badgeRect = new Rect(56f, 192f, 132f, 56f);
+            NcRound(badgeRect, FlatInk, 28f);
+            DrawFlatText(new Rect(badgeRect.x + 8f, badgeRect.y, badgeRect.width - 16f, badgeRect.height),
+                badgeText ?? "", 26, true, FlatYellow, TextAnchor.MiddleCenter);
+
+            // 性別の丸 (200, 192, 56×56)
+            var genderRect = new Rect(200f, 192f, 56f, 56f);
+            bool female = staff.Gender == Gender.Female;
+            NcRound(genderRect, female ? NcFemaleFill : NcMaleFill, 28f);
+            DrawFlatTextRaw(genderRect, female ? "F" : "M", 26, true, female ? NcFemaleText : NcMaleText, TextAnchor.MiddleCenter);
+
+            // 役職名／部署名・誕生日・年齢 (272, 200, 524×40、26px 白)
+            int month;
+            int day;
+            CharacterLife.Birthday(staff.Id, out month, out day);
+            string meta = (roleTitle ?? "") + "　"
+                          + month.ToString(CultureInfo.InvariantCulture) + "/" + day.ToString(CultureInfo.InvariantCulture)
+                          + "生まれ " + staff.Age.ToString(CultureInfo.InvariantCulture) + "歳";
+            DrawFlatText(new Rect(272f, 200f, 524f, 40f), meta, 26, true, Color.white, TextAnchor.MiddleLeft);
+
+            // 姿 (56, 268, 310×420)
+            DrawFlatStand(FlatStandRect, FlatStaffStand(staff, club));
+
+            // ひとこと (404, 276, 372×136)
+            DrawFlatSpeechBubble(staff.Id, voice, interactive);
+
+            // LV (404, 432, 366×92、#22304A)
+            var lvRect = new Rect(404f, 432f, 366f, 92f);
+            NcRound(lvRect, FlatInk, 28f);
+            DrawFlatTextRaw(new Rect(lvRect.x + 28f, lvRect.y, 116f, lvRect.height), "LV", 26, true, FlatYellow, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(lvRect.x + 144f, lvRect.y, lvRect.width - 172f, lvRect.height),
+                staff.Level.ToString(CultureInfo.InvariantCulture), 52, true, Color.white, TextAnchor.MiddleRight);
+
+            // 年俸 (404, 540, 350×58)
+            var salRect = new Rect(404f, 540f, 350f, 58f);
+            NcRound(salRect, Color.white, 29f);
+            DrawFlatTextRaw(new Rect(salRect.x + 24f, salRect.y, 80f, salRect.height), "年俸", 22, true, FlatSub, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(salRect.x + 104f, salRect.y, salRect.width - 128f, salRect.height),
+                MoneyText.Format(staff.AnnualSalary), 28, true, FlatInk, TextAnchor.MiddleRight);
+
+            // 在籍 (404, 610, 350×58)
+            var tenRect = new Rect(404f, 610f, 350f, 58f);
+            NcRound(tenRect, Color.white, 29f);
+            DrawFlatTextRaw(new Rect(tenRect.x + 24f, tenRect.y, 80f, tenRect.height), "在籍", 22, true, FlatSub, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(tenRect.x + 104f, tenRect.y, tenRect.width - 128f, tenRect.height),
+                tenureText ?? "", 28, true, FlatInk, TextAnchor.MiddleRight);
+        }
+
+        /// <summary>「しごと」「プロフィール」の 2 つの小タブ。</summary>
+        void DrawFlatWorkSubTabs(ref int selectedTab, bool interactive = true)
+        {
+            for (int i = 0; i < FlatWorkSubLabels.Length; i++)
+            {
+                var tabRect = new Rect(FlatSubTabX[i], FlatSubTabY, FlatSubTabWidth, FlatSubTabHeight);
+                bool on = selectedTab == i;
+                NcRound(tabRect, on ? FlatYellow : Color.white, FlatSubTabHeight * 0.5f);
+                DrawFlatTextRaw(tabRect, FlatWorkSubLabels[i], 24, true, on ? FlatInk : FlatSub, TextAnchor.MiddleCenter);
+                if (interactive && !on && GUI.Button(tabRect, GUIContent.none, _hit))
+                {
+                    selectedTab = i;
+                    _flatProfileScroll = 0f;
+                }
+            }
+        }
+
+        /// <summary>「しごと」小タブの中身。箱の中を等分し、間に #D5E1E8 の 2px の線を引く。</summary>
+        void DrawFlatWorkRows(Rect box, System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>> rows)
+        {
+            int count = rows.Count;
+            if (count == 0) return;
+
+            const float padY = 12f;
+            float rowH = (box.height - padY * 2f) / count;
+            var prev = GUI.color;
+            for (int i = 0; i < count; i++)
+            {
+                float y = box.y + padY + i * rowH;
+                if (i > 0)
+                {
+                    GUI.color = FlatTrack;
+                    GUI.DrawTexture(new Rect(box.x + 28f, y - 1f, box.width - 56f, 2f), Texture2D.whiteTexture);
+                    GUI.color = Color.white;
+                }
+
+                DrawFlatText(new Rect(box.x + 28f, y, 148f, rowH), rows[i].Key ?? "", 22, true, FlatSub, TextAnchor.MiddleLeft, 14);
+                DrawFlatText(new Rect(box.x + 184f, y, box.width - 212f, rowH), rows[i].Value ?? "", 24, true, FlatInk, TextAnchor.MiddleRight, 14);
+            }
+
+            GUI.color = prev;
+        }
+
+        /// <summary>丸いフラットボタン（角丸は高さの半分）。押せないときは薄くして反応しない。</summary>
+        bool DrawFlatPillButton(Rect rect, string label, Color fill, Color textColor, bool enabled, int fontSize = 24)
+        {
+            if (!enabled)
+            {
+                fill.a *= 0.45f;
+                textColor.a *= 0.45f;
+            }
+
+            NcRound(rect, fill, rect.height * 0.5f);
+            DrawFlatText(new Rect(rect.x + 12f, rect.y, rect.width - 24f, rect.height), label ?? "", fontSize, true, textColor, TextAnchor.MiddleCenter);
+            return enabled && GUI.Button(rect, GUIContent.none, _hit);
+        }
+
+        /// <summary>スタッフ・フロント共通の一覧 1 行（グループ原点 x=868）。staff == null は空き枠。</summary>
+        void DrawFlatStaffListRow(float y, bool selected, Color badgeColor, string badgeText, StaffMember staff, string emptyText)
+        {
+            bool activeRow = selected && staff != null;
+            var rowRect = activeRow
+                ? new Rect(0f, y, 996f, FlatListRowHeight)
+                : new Rect(32f, y, 964f, FlatListRowHeight);
+            NcRound(rowRect, activeRow ? FlatInk : Color.white, 58f);
+
+            if (activeRow && _flatArrow != null)
+            {
+                var prev = GUI.color;
+                GUI.color = FlatYellow;
+                GUI.DrawTexture(new Rect(20f, y + 40f, 24f, 36f), _flatArrow, ScaleMode.ScaleToFit, true);
+                GUI.color = prev;
+            }
+
+            float badgeX = activeRow ? 52f : 44f;
+            var badgeRect = new Rect(badgeX, y + 10f, 128f, 96f);
+            NcRound(badgeRect, badgeColor, 48f);
+            DrawFlatText(new Rect(badgeRect.x + 10f, badgeRect.y, badgeRect.width - 20f, badgeRect.height),
+                badgeText ?? "", 28, true, Color.white, TextAnchor.MiddleCenter);
+
+            if (staff == null)
+            {
+                DrawFlatText(new Rect(204f, y, 740f, FlatListRowHeight), emptyText ?? "（空き）", 28, true, FlatSub, TextAnchor.MiddleLeft);
+                return;
+            }
+
+            // 性別の丸 48（画面 x=1062 → グループ x=194）
+            bool female = staff.Gender == Gender.Female;
+            var genderRect = new Rect(194f, y + 34f, 48f, 48f);
+            NcRound(genderRect, female ? NcFemaleFill : NcMaleFill, 24f);
+            DrawFlatTextRaw(genderRect, female ? "F" : "M", 22, true, female ? NcFemaleText : NcMaleText, TextAnchor.MiddleCenter);
+
+            // 名前 32px（画面 x=1126 → グループ x=258、幅 240）
+            DrawFlatText(new Rect(258f, y, 240f, FlatListRowHeight), staff.Name ?? "", 32, true,
+                activeRow ? Color.white : FlatInk, TextAnchor.MiddleLeft);
+
+            // 年齢（画面 x=1368 → グループ x=500、幅 96）
+            DrawFlatText(new Rect(500f, y, 96f, FlatListRowHeight), staff.Age.ToString(CultureInfo.InvariantCulture), 24, true,
+                activeRow ? FlatNavSub : FlatSub, TextAnchor.MiddleCenter);
+
+            // LV 38px（画面 x=1484 → グループ x=616、幅 160）
+            DrawFlatText(new Rect(616f, y, 160f, FlatListRowHeight), staff.Level.ToString(CultureInfo.InvariantCulture), 38, true,
+                activeRow ? Color.white : FlatInk, TextAnchor.MiddleCenter);
+
+            // 年俸（画面 x=1648 → グループ x=780、幅 180）
+            DrawFlatText(new Rect(780f, y, 180f, FlatListRowHeight), MoneyText.Format(staff.AnnualSalary), 26, true,
+                activeRow ? FlatNavSub : FlatSub, TextAnchor.MiddleRight);
+        }
+
+        // ---- クラブハウス：スタッフタブ（フラットデザイン。T-088）
+
+        void DrawFlatStaff(GameSession session, Club club)
+        {
+            EnsureFlatResources();
+            CollectNcStaff(club);
+            var selected = SelectedNcStaff();
+
+            DrawFlatBackdrop(FlatStaffSlab, FlatStaffBand);
+
+            if (selected != null)
+                DrawFlatStaffLeft(session, club, selected);
+
+            DrawFlatStaffList();
+
+            if (session != null && session.GameOver)
+                DrawFlatText(new Rect(868f, 90f, 996f, 24f), "資金ショートのためゲームオーバーです。", 20, true, FlatDangerText, TextAnchor.MiddleCenter);
+
+            DrawFlatTopBar("クラブハウス", club, true);
+        }
+
+        void DrawFlatStaffLeft(GameSession session, Club club, StaffMember staff)
+        {
+            string code = NcRoleCode(staff.TeamRole);
+            DrawFlatStaffHeaderBlock(
+                session,
+                club,
+                staff,
+                code,
+                NcStaffRoleName(staff.TeamRole),
+                NcStaffVoiceFor(session, staff, code, false),
+                NcTenure(session, staff));
+
+            DrawFlatWorkSubTabs(ref _flatStaffSubTab);
+
+            NcRound(FlatContentBox, Color.white, 32f);
+            if (_flatStaffSubTab == 0)
+            {
+                _flatWorkRows.Clear();
+                _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>("役職", NcStaffRoleName(staff.TeamRole)));
+                string l1, v1, l2, v2, l3, v3;
+                NcStaffTraits(staff, out l1, out v1, out l2, out v2, out l3, out v3);
+                if (!string.IsNullOrEmpty(l1)) _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(l1, v1));
+                if (!string.IsNullOrEmpty(l2)) _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(l2, v2));
+                if (!string.IsNullOrEmpty(l3)) _flatWorkRows.Add(new System.Collections.Generic.KeyValuePair<string, string>(l3, v3));
+                DrawFlatWorkRows(FlatContentBox, _flatWorkRows);
+            }
+            else
+            {
+                DrawFlatProfileRows(session, staff.Id, staff.Children, FlatContentBox);
+            }
+        }
+
+        void DrawFlatStaffList()
+        {
+            DrawFlatStaffHeader(new Rect(900f, 100f, 152f, 28f), "役職", NcStaffSort.Role, TextAnchor.MiddleCenter);
+            DrawFlatStaffHeader(new Rect(1126f, 100f, 240f, 28f), "名前", NcStaffSort.Name, TextAnchor.MiddleLeft);
+            DrawFlatStaffHeader(new Rect(1368f, 100f, 96f, 28f), "年齢", NcStaffSort.Age, TextAnchor.MiddleCenter);
+            DrawFlatStaffHeader(new Rect(1484f, 100f, 160f, 28f), "LV", NcStaffSort.Level, TextAnchor.MiddleCenter);
+            DrawFlatStaffHeader(new Rect(1648f, 100f, 180f, 28f), "年俸", NcStaffSort.Salary, TextAnchor.MiddleRight);
+
+            float content = _ncStaff.Count == 0 ? 0f : _ncStaff.Count * FlatListRowStride - (FlatListRowStride - FlatListRowHeight);
+            int clicked = UpdateNcScroll(content, _ncStaff.Count, FlatListRows, FlatListTrack, FlatListRowHeight, FlatListRowStride, ref _ncStaffScroll);
+            if (clicked >= 0 && clicked < _ncStaff.Count && _ncStaff[clicked].Staff != null)
+                _ncStaffSelectedId = _ncStaff[clicked].Staff.Id;
+
+            if (_ncStaff.Count == 0)
+            {
+                DrawFlatText(FlatListRows, "スタッフはいません。", 28, true, FlatSub, TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                GUI.BeginGroup(FlatListRows);
+                for (int i = 0; i < _ncStaff.Count; i++)
+                {
+                    float y = i * FlatListRowStride - _ncStaffScroll;
+                    if (y + FlatListRowHeight < 0f || y > FlatListRows.height) continue;
+                    var entry = _ncStaff[i];
+                    var staff = entry.Staff;
+                    DrawFlatStaffListRow(y, staff != null && staff.Id == _ncStaffSelectedId, FlatStaffSlab, NcRoleCode(entry.Role), staff, "（空き）");
+                }
+
+                GUI.EndGroup();
+            }
+
+            DrawFlatScrollbar(content, _ncStaffScroll, FlatListRows, FlatListTrack);
+        }
+
+        void DrawFlatStaffHeader(Rect rect, string label, NcStaffSort sort, TextAnchor anchor)
+        {
+            bool active = _ncStaffSort == sort;
+            string text = active ? label + (_ncStaffAsc ? " ▲" : " ▼") : label;
+            DrawFlatText(rect, text, 20, true, active ? FlatInk : FlatSub, anchor);
+            if (GUI.Button(rect, GUIContent.none, _hit))
+                ToggleNcStaffSort(sort);
         }
     }
 }

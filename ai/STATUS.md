@@ -14,6 +14,36 @@
 
 ---
 
+## 2026-12-26 T-088 クラブハウスのスタッフとフロントのタブを、フラットデザインにする（作業役）
+- 変えたファイル：`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/UI/ClubDialogView.NewFront.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`CHANGES_NEXT.md`、`ai/assets/T-088/unity_staff.png`、`ai/assets/T-088/unity_front.png`、`ai/assets/T-088/unity_front_market.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
+- したこと：
+  - **実装・旧クラブハウス専用コードの削除（コンパイル OK）**：
+    - `ClubDialogView.Flat.cs`：`UsesFullScreenFlat` をクラブハウス全 4 タブ（`_kind == Kind.Clubhouse`）に広げ、スタッフ・フロント共通の左の面部品（`FlatStaffStand`・`DrawFlatStaffHeaderBlock`・`DrawFlatWorkSubTabs`・`DrawFlatWorkRows`・`DrawFlatPillButton`・`DrawFlatStaffListRow`）およびスタッフタブ（`DrawFlatStaff`・`DrawFlatStaffLeft`・`DrawFlatStaffList`・`DrawFlatStaffHeader`）を実装。
+      - 面の色はスタッフ `#189A94`（帯 `#37B3AC`）、フロント `#5661D8`（帯 `#727CE6`）。一覧左の札も同じ色で、役職の略号・部署名を 1 行で表示。
+      - 左の面は総合力の代わりに LV、試合数の代わりに在籍（`NcTenure`、候補時は「候補」）、姿は `AvatarPhotos.Stand`（`AvatarLibrary.OutfitOf` 準拠で現場スタッフはジャージ・フロントはスーツ、2D 設定時は 2D 立ち絵へフォールバック）、小タブは「しごと」「プロフィール」。
+      - スタッフの「しごと」は役職＋`NcStaffTraits` の各行で箱を等分し、間に `#D5E1E8` の 2px 線。一覧は M/F 以外の 5 列（役職・名前・年齢・LV・年俸）で並べ替え可能、空き枠は「（空き）」で選択不可。
+    - `ClubDialogView.NewFront.cs`：フロントタブのフラットデザイン（`DrawFlatFront`・`DrawFlatFrontList`・`DrawFlatFrontLeft`・`DrawFlatFrontConfirm`）を実装。箱の高さ 232、下に「交代する」(56, 1016, 300×54、黄色)・「解雇する」(372, 1016, 300×54、白に `#D2432F`)。候補一覧（「○○の候補」・「戻る」・「契約する」）および契約確認モーダル（「契約の確認」・角丸 40・線 `#22304A` 6px・「やめる」・「契約する」）もフラットデザインに統一し、部署最後の 1 人は解雇不可の判定と文言を維持。一覧は並べ替えなし、空き枠は「（空き）　タップで採用」。メイン画面詳細（`MainDetail.cs`）が使う `NcEffectRow`・`NcButton` 等は維持。
+    - `ClubDialogView.NewClubhouse.cs`・`ClubDialogView.cs`：クラブハウスの 4 タブすべてがフラット化したため、クラブハウス専用だった古い分割枠・一覧・詳細・旧 v1 クラブハウス（`DrawClubhouseDialog`・`DrawPlayers`・`DrawTeamStaff`・`DrawFront`・`DrawRadar`・`DrawNcPlayerList`・`DrawNcStaffList`・`DrawNcSplitFrame` 等）を削除。`DrawMainDetail` およびスタジアム・練習場・試合後等が使う `Nc…` 部品はそのまま維持。
+    - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **完了条件 1〜4 の検証結果（Unity 6000.3.26f1 PlayMode 実機確認・撮影・目視照合）**：
+    1. **見本照合・長文＆はみ出し確認**：OK
+       - `ai/assets/T-088/unity_staff.png`（1920×1080・こーら MGR 選択・`役職 ▲`）と `ai/assets/T-088/unity_front.png`（1920×1080・そうた 営業選択・空き枠「（空き）　タップで採用」表示）で見本（`mihon_staff.png`・`mihon_front.png`）と同じ並び・色・はみ出しなしを確認。
+    2. **フロントの採用・交代・解雇（確認画面・断る文）・空き枠から候補一覧＆戻る**：OK
+       - `ai/assets/T-088/unity_front_market.png`（1920×1080・「営業の候補」・ユウト選択・「戻る」「契約する」・契約金表示）を確認。
+       - 分離セッションで、最後の 1 人の解雇不可（`CanDismissFront=False`＋断る文）・2 人目の解雇成功・空き枠から市場遷移・`LeaveFrontMarket` での復帰・`CommitFrontContract` による採用／交代が前と同じに働くことを確認。
+    3. **スタッフの空き枠と 0 人役職**：OK
+       - 空き枠は選択不可。ドクター・コーチ空枠および全スタッフ空の状態でもエラーなし、5 列（役職・名前・年齢・LV・年俸）の並べ替えすべて正常。
+    4. **メイン画面の詳細・スタジアム・試合後の見た目**：OK
+       - PlayMode でスタジアム（`Kind.Stadium`, `UsesFullScreenFlat=False`）およびメイン画面の事業部詳細（`DrawMainDetail`、「施設のレベルアップを相談する」ボタン付き）を表示・撮影して前と同じ見た目であることを確認。試合後・練習場・月次報告等が使う `Nc…` も未変更。
+  - **後処理**：検証用の一時ファイルを削除し、PlayMode 停止後に `Assets/Scenes/SampleScene.unity` を保存せず開き直して `isPlaying=False`, `isDirty=False` を確認。
+- Unity Console のエラー：0 件（新しい警告 0 件）
+- CHANGES_NEXT.md：
+  - `- クラブハウスのスタッフとフロントのタブを、フラットな見た目に変更`
+- コミット：（途中コミット `befa515` へ撮影 3 枚と `ai/STATUS.md` を統合して T-088 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-087 クラブハウスの選手のタブを、フラットデザインにする（作業役）
 - 変えたファイル：`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`CHANGES_NEXT.md`、`ai/assets/T-087/unity_player_fw.png`、`ai/assets/T-087/unity_player_gk.png`、`ai/assets/T-087/unity_player_profile.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
 - したこと：
