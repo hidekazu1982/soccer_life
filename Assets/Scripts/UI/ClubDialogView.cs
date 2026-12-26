@@ -278,6 +278,7 @@ namespace SoccerClub.UI
             _playerScroll = 0f;
             ResetFront();
             ResetFlatFacility();
+            ResetFlatPlayer();
             _playerThumbDrag = false;
             _playerPress = false;
             _playerDragging = false;
@@ -1575,7 +1576,8 @@ namespace SoccerClub.UI
         {
             if (player == null || club == null) return null;
             int group = (int)PositionUtility.GroupOf(player.BestPosition());
-            if (_portrait != null && _portraitId == player.Id && _portraitEmblem == club.EmblemIndex && _portraitGroup == group)
+            int cacheGroup = group + (AvatarPhotos.Enabled ? 100 : 0);
+            if (_portrait != null && _portraitId == player.Id && _portraitEmblem == club.EmblemIndex && _portraitGroup == cacheGroup)
                 return _portrait;
             ReleasePortrait();
             var stand = AvatarPhotos.Enabled ? AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, PortraitPixels, false) : null;
@@ -1592,7 +1594,7 @@ namespace SoccerClub.UI
             _portrait = stand;
             _portraitId = player.Id;
             _portraitEmblem = club.EmblemIndex;
-            _portraitGroup = group;
+            _portraitGroup = cacheGroup;
             return _portrait;
         }
 

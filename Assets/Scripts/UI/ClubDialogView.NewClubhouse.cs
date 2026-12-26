@@ -215,6 +215,13 @@ namespace SoccerClub.UI
                 return;
             }
 
+            if (_page == ClubPage.Players)
+            {
+                EnsureNcStyles();
+                DrawFlatPlayers(session, club);
+                return;
+            }
+
             EnsureNcStyles();
             var previous = GUI.color;
             GUI.color = new Color(0.04f, 0.06f, 0.05f, 0.45f);
@@ -454,12 +461,17 @@ namespace SoccerClub.UI
         /// </summary>
         int UpdateNcScroll(float content, int count, ref float scroll)
         {
-            float maxScroll = Mathf.Max(0f, content - NcRows.height);
+            return UpdateNcScroll(content, count, NcRows, NcScrollTrack, NcRowHeight, NcRowStride, ref scroll);
+        }
+
+        int UpdateNcScroll(float content, int count, Rect rowsRect, Rect trackRect, float rowHeight, float rowStride, ref float scroll)
+        {
+            float maxScroll = Mathf.Max(0f, content - rowsRect.height);
             scroll = Mathf.Clamp(scroll, 0f, maxScroll);
             var e = Event.current;
             if (e == null) return -1;
 
-            bool overRows = NcRows.Contains(e.mousePosition);
+            bool overRows = rowsRect.Contains(e.mousePosition);
             if (e.type == EventType.MouseDown && e.button == 0 && overRows)
             {
                 _playerPress = true;
@@ -486,9 +498,9 @@ namespace SoccerClub.UI
                 int clicked = -1;
                 if (!dragged && overRows)
                 {
-                    float local = e.mousePosition.y - NcRows.y + scroll;
-                    int index = (int)(local / NcRowStride);
-                    if (index >= 0 && index < count && local - index * NcRowStride <= NcRowHeight)
+                    float local = e.mousePosition.y - rowsRect.y + scroll;
+                    int index = (int)(local / rowStride);
+                    if (index >= 0 && index < count && local - index * rowStride <= rowHeight)
                         clicked = index;
                 }
 
@@ -504,12 +516,11 @@ namespace SoccerClub.UI
 
             if (maxScroll <= 0.5f) return -1;
 
-            var track = NcScrollTrack;
-            float thumbH = NcThumbHeight(content);
-            float span = Mathf.Max(1f, track.height - thumbH);
-            float thumbY = track.y + span * (scroll / maxScroll);
+            float thumbH = NcThumbHeight(content, rowsRect, trackRect);
+            float span = Mathf.Max(1f, trackRect.height - thumbH);
+            float thumbY = trackRect.y + span * (scroll / maxScroll);
             // 細いバーなので、つかむ範囲は左右に広げる。
-            var grab = new Rect(track.x - 12f, thumbY, track.width + 24f, thumbH);
+            var grab = new Rect(trackRect.x - 12f, thumbY, trackRect.width + 24f, thumbH);
             if (e.type == EventType.ScrollWheel && (overRows || grab.Contains(e.mousePosition)))
             {
                 scroll = Mathf.Clamp(scroll + e.delta.y * 40f, 0f, maxScroll);
@@ -524,7 +535,7 @@ namespace SoccerClub.UI
             else if (_playerThumbDrag && e.type == EventType.MouseDrag)
             {
                 float y = e.mousePosition.y - _playerThumbGrab;
-                scroll = Mathf.Clamp01((y - track.y) / span) * maxScroll;
+                scroll = Mathf.Clamp01((y - trackRect.y) / span) * maxScroll;
                 e.Use();
             }
 
@@ -533,8 +544,13 @@ namespace SoccerClub.UI
 
         float NcThumbHeight(float content)
         {
-            if (content <= NcRows.height) return NcScrollTrack.height;
-            return Mathf.Clamp(NcScrollTrack.height * NcRows.height / content, 48f, NcScrollTrack.height);
+            return NcThumbHeight(content, NcRows, NcScrollTrack);
+        }
+
+        static float NcThumbHeight(float content, Rect rowsRect, Rect trackRect)
+        {
+            if (content <= rowsRect.height) return trackRect.height;
+            return Mathf.Clamp(trackRect.height * rowsRect.height / content, 48f, trackRect.height);
         }
 
         void DrawNcScrollbar(float content, float scroll)

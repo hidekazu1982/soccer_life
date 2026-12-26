@@ -14,6 +14,39 @@
 
 ---
 
+## 2026-12-26 T-087 クラブハウスの選手のタブを、フラットデザインにする（作業役）
+- 変えたファイル：`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`CHANGES_NEXT.md`、`ai/assets/T-087/unity_player_fw.png`、`ai/assets/T-087/unity_player_gk.png`、`ai/assets/T-087/unity_player_profile.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
+- したこと：
+  - **実装・コンパイル OK**：
+    - `ClubDialogView.Flat.cs`：`UsesFullScreenFlat` に `ClubPage.Players` を追加し、選手タブのフラットデザイン（`DrawFlatPlayers`・`DrawFlatPlayerLeft`・`DrawFlatPlayerList` および T-088／T-090 で再利用する共通部品 `DrawFlatStand`・`DrawFlatSpeechBubble`・`DrawFlatWrappedText`・`DrawFlatProfileRows`・`DrawFlatScrollbar`）を実装。
+      - 左の面の色はポジション別（GK `#E5484D`/帯 `#EE6F73`・DF `#2E7BE6`/帯 `#4A91F2`・MF `#F2B21B`/帯 `#F7C54D`・FW `#35A853`/帯 `#52BE6E`）。一覧のポジション札は MF のみ文字 `#22304A`、ほかは白。
+      - 名前・ポジションの札（GK は 1 語、ほかは `FW CF` 等）・性別の丸・タイプ／誕生日／年齢・全身の姿（`PortraitOf` で `AvatarPhotos.Stand(..., talkFace: false)` を取得し `(56, 268, 310×420)` に縦横比維持・下揃えで収める。2D 設定時は既存 2D 立ち絵へフォールバック）・ひとこと吹き出し（`flat_tail`・折返し自動縮小）・総合力・年俸・試合数・小タブ（「能力」「スキル」「プロフィール」。選手切替で維持し、クラブハウス開き直しで「能力」へ戻す）・中身の箱を実装。
+      - 能力タブ：5 行（GK はディフェンスを「セービング」）、自クラブの最大値（GK のセービングは GK どうし、フィールドのディフェンスは非 GK どうし。0 除算なし）に対するゲージと `Display…` の値を表示。
+      - スキルタブ：`AddNcSkillRows` と同じ 3 行を表示し、タップで `DetailTalkCatalog.Explain` をひとこと箱へ表示、箱タップで元に戻す。
+      - プロフィールタブ：関係・趣味・好きな食べ物・苦手な食べ物・子どもを表示し、箱内スクロールと行タップ説明・箱タップ復帰を実装。
+      - 右の一覧：見出し 6 列（並べ替え中の列は `#22304A` ＋ `▲▼`）、行（x 900・幅 964・高さ 116・角丸 58、選択行は x 868・幅 996・`#22304A`＋黄色 `flat_arrow`）、ポジション札 2 段（GK は 1 段）・性別の丸・名前・年齢・総合力・年俸・調子アイコン・スクロールバーを実装。
+    - `ClubDialogView.NewClubhouse.cs`：`DrawNewClubhouse` で `ClubPage.Players` を `DrawFlatPlayers` へ振り分け、`UpdateNcScroll` と `NcThumbHeight` に一覧の矩形・トラック・行高さを渡せるオーバーロードを追加（既存のスタッフ・フロント・スタジアムの呼び出しは変更なし）。
+    - `ClubDialogView.cs`：`Open` で小タブとスクロールを初期化する `ResetFlatPlayer()` を呼び、`PortraitOf` のキャッシュキーに 2D/3D モードを含めた。
+    - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **完了条件 1〜5 の検証結果（Unity 6000.3.26f1 PlayMode 実機確認・撮影・目視照合）**：
+    1. **見本照合・長文＆最大桁**：OK
+       - `ai/assets/T-087/unity_player_fw.png`（1920×1080・くじゃく FW/CF・`総合力 ▼`）で見本（`mihon_player.png`）と同じ並びを確認。長名（20 文字）・高能力値（5 桁）・3 人編成でもはみ出し・重なり・エラーなし。
+    2. **4 ポジション色＆札・GK セービング・ウサ耳**：OK
+       - `ai/assets/T-087/unity_player_gk.png`（くり GK・赤面・`GK` 札・`セービング` 表示・`ポジション ▲`）、`unity_player_fw.png`（緑面・`FW CF`、一覧に DF 青・FW 緑・MF 黄＋紺文字 `#22304A` を確認）、`unity_player_profile.png`（みのり DF/LSB・青面・ウサ耳 `ears_bunny` が `(56, 268, 310×420)` の枠内に収まり下揃え）。
+    3. **一覧スクロール・並べ替え・行選択・小タブ・情報タップ・7 人未満**：OK
+       - ドラッグ・ホイール・つまみドラッグ・6 列の並べ替え・行選択・スキル／プロフィール小タブ切替・行タップによる吹き出し説明表示（`unity_player_profile.png` で「友達 けい」タップ時の黄色強調と吹き出し説明を確認）・吹き出しタップでの復帰・3 人編成（7 人未満）での表示をすべて確認。
+    4. **選手を続けて切り替えたときの 1 コマの時間（エディタ・PlayMode・全身 3D 写真撮影込み）**：
+       - 7 人を連続切替した実測：**最長 1 コマ `319.38 ms`**（平均 `122.44 ms`）。
+    5. **メイン画面のキャラの詳細**：OK（`DrawMainDetail` は既存の `DrawNcDetail` をそのまま使用し、見た目・動作とも未変更であることをコードおよび PlayMode 呼び出しで確認）。
+  - **後処理**：PlayMode を停止し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isPlaying=False`, `isDirty=False` を確認。
+- Unity Console のエラー：0 件（新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- クラブハウスの選手のタブを、全身の姿と能力のゲージが見えるフラットな見た目に変更`
+- コミット：（途中コミット `360eb55` へ撮影 3 枚・最終記録を統合して T-087 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-086 クラブハウスをフラットデザインにする その1：新しい枠と、施設のタブ（作業役）
 - 変えたファイル：`Assets/Scripts/Data/Facility.cs`、`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`（新規）、`Assets/Scripts/UI/ClubDialogView.FlatFacility.cs`（新規）、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Resources/Flat/`（5 枚＋meta）、`Assets/Resources/Facility/`（12 枚＋meta）、`CHANGES_NEXT.md`、`ai/assets/T-086/unity_facility_stadium.png`、`ai/assets/T-086/unity_facility_ground.png`、`ai/assets/T-086/unity_facility_wide.png`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

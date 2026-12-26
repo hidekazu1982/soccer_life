@@ -23,6 +23,18 @@ namespace SoccerClub.UI
         internal static readonly Color FlatTrack = Hex(0xD5E1E8);        // ゲージの地・区切り線・未到達丸
         internal static readonly Color FlatNextAccent = Hex(0xE2562B);   // 次の効果の強調色
 
+        // ポジションごとの面の色と帯の色（T-087）
+        internal static readonly Color FlatPosGk = Hex(0xE5484D);
+        internal static readonly Color FlatPosGkBand = Hex(0xEE6F73);
+        internal static readonly Color FlatPosDf = Hex(0x2E7BE6);
+        internal static readonly Color FlatPosDfBand = Hex(0x4A91F2);
+        internal static readonly Color FlatPosMf = Hex(0xF2B21B);
+        internal static readonly Color FlatPosMfBand = Hex(0xF7C54D);
+        internal static readonly Color FlatPosFw = Hex(0x35A853);
+        internal static readonly Color FlatPosFwBand = Hex(0x52BE6E);
+        internal static readonly Color FlatStatSta = Hex(0xF07B3F);
+        internal static readonly Color FlatTalkHighlight = Hex(0xFFF6D6);
+
         internal const float FlatTopBarHeight = 88f;
         const float FlatSlabWidth = 880f;
         const float FlatSlabHeight = 992f;
@@ -35,6 +47,30 @@ namespace SoccerClub.UI
         const float FlatTabHeight = 60f;
         static readonly Rect FlatCloseRect = new Rect(1812f, 10f, 68f, 68f);
 
+        // 左の面・一覧の共通座標（1920×1080）
+        static readonly Rect FlatStandRect = new Rect(56f, 268f, 310f, 420f);
+        static readonly Rect FlatSpeechRect = new Rect(404f, 276f, 372f, 136f);
+        static readonly Rect FlatTailRect = new Rect(382f, 324f, 28f, 36f);
+        static readonly float[] FlatSubTabX = { 56f, 262f, 468f };
+        const float FlatSubTabY = 706f;
+        const float FlatSubTabWidth = 196f;
+        const float FlatSubTabHeight = 52f;
+        static readonly Rect FlatContentBox = new Rect(56f, 772f, 630f, 282f);
+
+        static readonly Rect FlatListRows = new Rect(868f, 136f, 996f, 908f);
+        static readonly Rect FlatListTrack = new Rect(1886f, 136f, 12f, 908f);
+        const float FlatListRowHeight = 116f;
+        const float FlatListRowStride = 132f;
+
+        static readonly string[] FlatPlayerSubLabels = { "能力", "スキル", "プロフィール" };
+
+        enum FlatPlayerSubTab
+        {
+            Stats,
+            Skills,
+            Profile
+        }
+
         Texture2D _flatSlab;
         Texture2D _flatSlabBand;
         Texture2D _flatBgBand;
@@ -44,10 +80,27 @@ namespace SoccerClub.UI
 
         GUIStyle _flatBold;
         GUIStyle _flatRegular;
+        GUIStyle _flatWrapped;
+        GUIStyle _flatWrappedBold;
         Font _flatStyleFont;
 
+        FlatPlayerSubTab _flatPlayerSubTab = FlatPlayerSubTab.Stats;
+        float _flatProfileScroll;
+        bool _flatProfilePress;
+        bool _flatProfileMoved;
+        Vector2 _flatProfilePressPos;
+        float _flatProfileLastY;
+
         /// <summary>画面いっぱいのフラット枠を表示しているか（メイン画面の札・ボタンを隠す判定に使う）。</summary>
-        public bool UsesFullScreenFlat => _kind == Kind.Clubhouse && _page == ClubPage.Facility;
+        public bool UsesFullScreenFlat => _kind == Kind.Clubhouse && (_page == ClubPage.Facility || _page == ClubPage.Players);
+
+        void ResetFlatPlayer()
+        {
+            _flatPlayerSubTab = FlatPlayerSubTab.Stats;
+            _flatProfileScroll = 0f;
+            _flatProfilePress = false;
+            _flatProfileMoved = false;
+        }
 
         /// <summary>16:9 基準座標系における、実際の画面全体（横長・縦長の余白を含む）。</summary>
         internal static Rect FlatScreenRect()
@@ -85,6 +138,15 @@ namespace SoccerClub.UI
                 normal = { textColor = FlatInk }
             };
             _flatBold = new GUIStyle(_flatRegular)
+            {
+                fontStyle = FontStyle.Bold
+            };
+            _flatWrapped = new GUIStyle(_flatRegular)
+            {
+                wordWrap = true,
+                clipping = TextClipping.Clip
+            };
+            _flatWrappedBold = new GUIStyle(_flatWrapped)
             {
                 fontStyle = FontStyle.Bold
             };
@@ -274,6 +336,549 @@ namespace SoccerClub.UI
             style.fontSize = prevSize;
             style.alignment = prevAlign;
             style.normal.textColor = prevColor;
+        }
+
+        void DrawFlatWrappedText(Rect rect, string text, int maxSize, int minSize, bool bold, Color color, TextAnchor anchor = TextAnchor.MiddleLeft)
+        {
+            EnsureFlatResources();
+            var style = bold ? _flatWrappedBold : _flatWrapped;
+            int prevSize = style.fontSize;
+            var prevAlign = style.alignment;
+            var prevColor = style.normal.textColor;
+            var content = new GUIContent(text ?? "");
+            int size = maxSize;
+            float width = Mathf.Max(16f, rect.width);
+            while (size > minSize)
+            {
+                style.fontSize = size;
+                if (style.CalcHeight(content, width) <= rect.height) break;
+                size -= 2;
+            }
+            style.fontSize = Math.Max(minSize, size);
+            style.alignment = anchor;
+            style.normal.textColor = color;
+            GUI.Label(rect, content, style);
+            style.fontSize = prevSize;
+            style.alignment = prevAlign;
+            style.normal.textColor = prevColor;
+        }
+
+        static void FlatPositionColors(PositionGroup group, out Color slab, out Color band, out Color badgeText)
+        {
+            switch (group)
+            {
+                case PositionGroup.GK:
+                    slab = FlatPosGk;
+                    band = FlatPosGkBand;
+                    badgeText = Color.white;
+                    return;
+                case PositionGroup.DF:
+                    slab = FlatPosDf;
+                    band = FlatPosDfBand;
+                    badgeText = Color.white;
+                    return;
+                case PositionGroup.MF:
+                    slab = FlatPosMf;
+                    band = FlatPosMfBand;
+                    badgeText = FlatInk;
+                    return;
+                default:
+                    slab = FlatPosFw;
+                    band = FlatPosFwBand;
+                    badgeText = Color.white;
+                    return;
+            }
+        }
+
+        /// <summary>立ち絵を縦横の比を変えずに下をそろえて枠に収める（ウサ耳・帽子も含めて収まる）。</summary>
+        static void DrawFlatStand(Rect box, Texture2D stand)
+        {
+            if (stand == null || stand.width <= 0 || stand.height <= 0) return;
+            float scale = Mathf.Min(box.width / stand.width, box.height / stand.height);
+            float w = stand.width * scale;
+            float h = stand.height * scale;
+            GUI.DrawTexture(new Rect(box.center.x - w * 0.5f, box.yMax - h, w, h), stand, ScaleMode.StretchToFill, true);
+        }
+
+        /// <summary>左の面のひとこと（吹き出し）。説明表示中はタップで元のひとことに戻る。</summary>
+        void DrawFlatSpeechBubble(string personId, string voice)
+        {
+            if (_ncTalkId != null && _ncTalkId != personId) ClearNcTalk();
+            bool talking = _ncTalkId == personId && !string.IsNullOrEmpty(_ncTalkText);
+            string text = talking ? _ncTalkText : voice;
+
+            NcRound(FlatSpeechRect, Color.white, 28f);
+            if (_flatTail != null)
+            {
+                var prev = GUI.color;
+                GUI.color = Color.white;
+                GUI.DrawTexture(FlatTailRect, _flatTail, ScaleMode.StretchToFill, true);
+                GUI.color = prev;
+            }
+
+            if (!string.IsNullOrEmpty(text))
+            {
+                var inner = new Rect(FlatSpeechRect.x + 24f, FlatSpeechRect.y + 12f, FlatSpeechRect.width - 48f, FlatSpeechRect.height - 24f);
+                DrawFlatWrappedText(inner, text, 24, 14, false, FlatInk, TextAnchor.MiddleLeft);
+            }
+
+            if (talking && GUI.Button(FlatSpeechRect, GUIContent.none, _hit))
+                ClearNcTalk();
+        }
+
+        /// <summary>一覧右端のフラットスクロールバー。</summary>
+        void DrawFlatScrollbar(float content, float scroll, Rect rowsRect, Rect trackRect)
+        {
+            float radius = trackRect.width * 0.5f;
+            NcRound(trackRect, FlatTrack, radius);
+            float maxScroll = Mathf.Max(0f, content - rowsRect.height);
+            float thumbH = NcThumbHeight(content, rowsRect, trackRect);
+            float span = Mathf.Max(1f, trackRect.height - thumbH);
+            float t = maxScroll <= 0.5f ? 0f : scroll / maxScroll;
+            NcRound(new Rect(trackRect.x, trackRect.y + span * t, trackRect.width, thumbH), FlatInk, radius);
+        }
+
+        // ---- クラブハウス：選手タブ（フラットデザイン。T-087）
+
+        void DrawFlatPlayers(GameSession session, Club club)
+        {
+            EnsureFlatResources();
+            if (club != null) club.EnsureShirtNumbers();
+            CollectRoster(club);
+            var selected = SelectedPlayer();
+
+            Color slabColor = FlatPosFw;
+            Color bandColor = FlatPosFwBand;
+            if (selected != null)
+            {
+                Color unused;
+                FlatPositionColors(PositionUtility.GroupOf(selected.BestPosition()), out slabColor, out bandColor, out unused);
+            }
+
+            DrawFlatBackdrop(slabColor, bandColor);
+
+            if (selected != null)
+                DrawFlatPlayerLeft(session, club, selected);
+
+            DrawFlatPlayerList();
+
+            if (session != null && session.GameOver)
+                DrawFlatText(new Rect(868f, 90f, 996f, 24f), "資金ショートのためゲームオーバーです。", 20, true, Hex(0xD2432F), TextAnchor.MiddleCenter);
+
+            DrawFlatTopBar("クラブハウス", club, true);
+        }
+
+        void DrawFlatPlayerLeft(GameSession session, Club club, Player player)
+        {
+            var bestPos = player.BestPosition();
+            var group = PositionUtility.GroupOf(bestPos);
+            bool keeper = group == PositionGroup.GK;
+
+            // 名前 (56, 106, 520×70、56px 白)
+            DrawFlatText(new Rect(56f, 106f, 520f, 70f), player.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
+
+            // ポジションの札 (56, 192, 132×56、#22304A に黄色の 26px)
+            var posRect = new Rect(56f, 192f, 132f, 56f);
+            NcRound(posRect, FlatInk, 28f);
+            string posLabel = keeper ? "GK" : NcGroupLabel(group) + " " + bestPos.ToString();
+            DrawFlatText(new Rect(posRect.x + 8f, posRect.y, posRect.width - 16f, posRect.height), posLabel, 26, true, FlatYellow, TextAnchor.MiddleCenter);
+
+            // 性別の丸 (200, 192, 56×56)
+            var genderRect = new Rect(200f, 192f, 56f, 56f);
+            bool female = player.Gender == Gender.Female;
+            NcRound(genderRect, female ? NcFemaleFill : NcMaleFill, 28f);
+            DrawFlatTextRaw(genderRect, female ? "F" : "M", 26, true, female ? NcFemaleText : NcMaleText, TextAnchor.MiddleCenter);
+
+            // タイプ・誕生日・年齢 (272, 204, 26px 白)
+            int month;
+            int day;
+            CharacterLife.Birthday(player.Id, out month, out day);
+            string meta = PlayerTypeCatalog.Label(player.Type) + "　"
+                          + month.ToString(CultureInfo.InvariantCulture) + "/" + day.ToString(CultureInfo.InvariantCulture)
+                          + "生まれ " + player.Age.ToString(CultureInfo.InvariantCulture) + "歳";
+            DrawFlatText(new Rect(272f, 200f, 524f, 40f), meta, 26, true, Color.white, TextAnchor.MiddleLeft);
+
+            // 姿 (56, 268, 310×420)
+            DrawFlatStand(FlatStandRect, PortraitOf(player, club));
+
+            // ひとこと (404, 276, 372×136)
+            DrawFlatSpeechBubble(player.Id, NcVoiceFor(session, player));
+
+            // 総合力 (404, 432, 366×92、#22304A)
+            var ovrRect = new Rect(404f, 432f, 366f, 92f);
+            NcRound(ovrRect, FlatInk, 28f);
+            DrawFlatTextRaw(new Rect(ovrRect.x + 28f, ovrRect.y, 116f, ovrRect.height), "総合力", 26, true, FlatYellow, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(ovrRect.x + 144f, ovrRect.y, ovrRect.width - 172f, ovrRect.height),
+                player.DisplayOverall.ToString(CultureInfo.InvariantCulture), 52, true, Color.white, TextAnchor.MiddleRight);
+
+            // 年俸 (404, 540, 350×58)
+            var salRect = new Rect(404f, 540f, 350f, 58f);
+            NcRound(salRect, Color.white, 29f);
+            DrawFlatTextRaw(new Rect(salRect.x + 24f, salRect.y, 80f, salRect.height), "年俸", 22, true, FlatSub, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(salRect.x + 104f, salRect.y, salRect.width - 128f, salRect.height),
+                MoneyText.Format(player.AnnualSalary), 28, true, FlatInk, TextAnchor.MiddleRight);
+
+            // 試合数 (404, 610, 350×58)
+            var appRect = new Rect(404f, 610f, 350f, 58f);
+            NcRound(appRect, Color.white, 29f);
+            DrawFlatTextRaw(new Rect(appRect.x + 24f, appRect.y, 92f, appRect.height), "試合数", 22, true, FlatSub, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(appRect.x + 116f, appRect.y, appRect.width - 140f, appRect.height),
+                player.SeasonRatedMatches.ToString(CultureInfo.InvariantCulture) + "試合", 28, true, FlatInk, TextAnchor.MiddleRight);
+
+            // 小タブ：「能力」「スキル」「プロフィール」(56・262・468, 706, 196×52)
+            for (int i = 0; i < FlatPlayerSubLabels.Length; i++)
+            {
+                var tabRect = new Rect(FlatSubTabX[i], FlatSubTabY, FlatSubTabWidth, FlatSubTabHeight);
+                bool on = (int)_flatPlayerSubTab == i;
+                NcRound(tabRect, on ? FlatYellow : Color.white, FlatSubTabHeight * 0.5f);
+                DrawFlatTextRaw(tabRect, FlatPlayerSubLabels[i], 24, true, on ? FlatInk : FlatSub, TextAnchor.MiddleCenter);
+                if (!on && GUI.Button(tabRect, GUIContent.none, _hit))
+                {
+                    _flatPlayerSubTab = (FlatPlayerSubTab)i;
+                    _flatProfileScroll = 0f;
+                }
+            }
+
+            // 中身の箱 (56, 772, 630×282、白、角丸 32)
+            NcRound(FlatContentBox, Color.white, 32f);
+            switch (_flatPlayerSubTab)
+            {
+                case FlatPlayerSubTab.Stats:
+                    DrawFlatPlayerStats(club, player, keeper);
+                    break;
+                case FlatPlayerSubTab.Skills:
+                    DrawFlatPlayerSkills(session, player);
+                    break;
+                default:
+                    DrawFlatProfileRows(session, player.Id, player.Children, FlatContentBox);
+                    break;
+            }
+        }
+
+        void DrawFlatPlayerStats(Club club, Player player, bool keeper)
+        {
+            int maxShoot = 0;
+            int maxDribble = 0;
+            int maxPass = 0;
+            int maxDefense = 0;
+            int maxStamina = 0;
+            var squad = club != null ? club.Squad : null;
+            if (squad != null)
+            {
+                for (int i = 0; i < squad.Count; i++)
+                {
+                    var p = squad[i];
+                    if (p == null) continue;
+                    if (p.DisplayShoot > maxShoot) maxShoot = p.DisplayShoot;
+                    if (p.DisplayDribble > maxDribble) maxDribble = p.DisplayDribble;
+                    if (p.DisplayPass > maxPass) maxPass = p.DisplayPass;
+                    if (p.DisplayStaminaMax > maxStamina) maxStamina = p.DisplayStaminaMax;
+                    bool pKeeper = PositionUtility.GroupOf(p.BestPosition()) == PositionGroup.GK;
+                    if (pKeeper == keeper && p.DisplayDefense > maxDefense) maxDefense = p.DisplayDefense;
+                }
+            }
+
+            DrawFlatStatRow(0, "シュート", player.DisplayShoot, maxShoot, FlatPosGk);
+            DrawFlatStatRow(1, "ドリブル", player.DisplayDribble, maxDribble, FlatPosFw);
+            DrawFlatStatRow(2, "パス", player.DisplayPass, maxPass, FlatPosMf);
+            DrawFlatStatRow(3, keeper ? "セービング" : "ディフェンス", player.DisplayDefense, maxDefense, FlatPosDf);
+            DrawFlatStatRow(4, "スタミナ", player.DisplayStaminaMax, maxStamina, FlatStatSta);
+        }
+
+        void DrawFlatStatRow(int index, string label, int value, int maxValue, Color barColor)
+        {
+            float y = FlatContentBox.y + 16f + index * 50f;
+            DrawFlatText(new Rect(FlatContentBox.x + 28f, y, 150f, 50f), label, 22, true, FlatSub, TextAnchor.MiddleLeft);
+
+            var track = new Rect(FlatContentBox.x + 186f, y + 16f, 270f, 18f);
+            NcRound(track, FlatTrack, 9f);
+            float ratio = maxValue > 0 ? Mathf.Clamp01(value / (float)maxValue) : 0f;
+            if (ratio > 0f)
+            {
+                float fillW = Mathf.Min(track.width, Mathf.Max(18f, track.width * ratio));
+                NcRound(new Rect(track.x, track.y, fillW, track.height), barColor, 9f);
+            }
+
+            DrawFlatText(new Rect(FlatContentBox.x + 468f, y, 134f, 50f),
+                value.ToString(CultureInfo.InvariantCulture), 32, true, FlatInk, TextAnchor.MiddleRight);
+        }
+
+        void DrawFlatPlayerSkills(GameSession session, Player player)
+        {
+            _ncInfoRows.Clear();
+            AddNcSkillRows(session, player);
+            int count = _ncInfoRows.Count;
+            if (count == 0) return;
+
+            const float padY = 18f;
+            float rowH = (FlatContentBox.height - padY * 2f) / count;
+            long day = session != null ? session.Time.CurrentDate.Date.Ticks : 0L;
+            var prev = GUI.color;
+
+            for (int i = 0; i < count; i++)
+            {
+                var info = _ncInfoRows[i];
+                float y = FlatContentBox.y + padY + i * rowH;
+                if (i > 0)
+                {
+                    GUI.color = FlatTrack;
+                    GUI.DrawTexture(new Rect(FlatContentBox.x + 28f, y - 1f, FlatContentBox.width - 56f, 2f), Texture2D.whiteTexture);
+                    GUI.color = Color.white;
+                }
+
+                var hitRect = new Rect(FlatContentBox.x + 16f, y + 5f, FlatContentBox.width - 32f, rowH - 10f);
+                bool talking = _ncTalkId == player.Id && info.Label + (info.Tag ?? "") == _ncTalkLabel && info.Value == _ncTalkValue;
+                if (talking)
+                    NcBox(hitRect, FlatTalkHighlight, FlatYellow, 3f, 16f);
+
+                var pillRect = new Rect(hitRect.x + 12f, hitRect.center.y - 22f, 156f, 44f);
+                NcRound(pillRect, info.Dim ? FlatTrack : FlatPosMf, 22f);
+                DrawFlatText(new Rect(pillRect.x + 8f, pillRect.y, pillRect.width - 16f, pillRect.height),
+                    info.Label, 20, true, info.Dim ? FlatSub : FlatInk, TextAnchor.MiddleCenter);
+
+                var valRect = new Rect(pillRect.xMax + 18f, hitRect.y, hitRect.xMax - pillRect.xMax - 30f, hitRect.height);
+                DrawFlatText(valRect, info.Value ?? "", 24, true, info.Dim ? FlatSub : FlatInk, TextAnchor.MiddleLeft);
+
+                if (GUI.Button(hitRect, GUIContent.none, _hit))
+                {
+                    _ncTalkId = player.Id;
+                    _ncTalkLabel = info.Label + (info.Tag ?? "");
+                    _ncTalkValue = info.Value;
+                    _ncTalkText = DetailTalkCatalog.Explain(player.Id, info.TalkKey ?? info.Label, info.TalkValue ?? info.Value, day);
+                }
+            }
+
+            GUI.color = prev;
+        }
+
+        /// <summary>プロフィール小タブの中身（関係・趣味・食べ物・子ども）。箱の中だけ縦にスクロールし、タップで吹き出し説明を出す。</summary>
+        void DrawFlatProfileRows(GameSession session, string id, int childCount, Rect box)
+        {
+            string key = id + "|" + (session != null ? session.Time.CurrentDate.Ticks : 0L);
+            if (_ncInfoKey != key)
+            {
+                _ncInfoKey = key;
+                _ncInfoScroll = 0f;
+                _flatProfileScroll = 0f;
+                BuildNcRelations(session, id);
+            }
+
+            _ncInfoRows.Clear();
+            for (int i = 0; i < _ncRelations.Count; i++)
+                AddNcInfoRow(_ncRelations[i].Key, _ncRelations[i].Value, NcPersonalBandWidth);
+            string hobby = CharacterLife.Hobby(id);
+            if (CharacterLife.IsMovie(hobby)) hobby = "映画（" + CharacterLife.Movie(id) + "）";
+            AddNcInfoRow("趣味", hobby, NcPersonalBandWidth);
+            AddNcInfoRow("好きな食べ物", CharacterLife.FavoriteFood(id), NcPersonalBandWidth);
+            AddNcInfoRow("苦手な食べ物", CharacterLife.DislikedFood(id), NcPersonalBandWidth);
+            if (childCount > 0)
+                AddNcInfoRow("子ども", childCount.ToString(CultureInfo.InvariantCulture) + "人", NcPersonalBandWidth);
+
+            const float rowH = 46f;
+            const float stride = 50f;
+            int rows = _ncInfoRows.Count;
+            var viewRect = new Rect(box.x + 16f, box.y + 14f, box.width - 42f, box.height - 28f);
+            var trackRect = new Rect(box.xMax - 18f, box.y + 18f, 8f, box.height - 36f);
+            float content = rows == 0 ? 0f : rows * stride - (stride - rowH);
+            float maxScroll = Mathf.Max(0f, content - viewRect.height);
+
+            int tapped = UpdateFlatProfileScroll(maxScroll, viewRect, trackRect, rows, rowH, stride);
+            if (tapped >= 0 && tapped < rows)
+            {
+                var row = _ncInfoRows[tapped];
+                long day = session != null ? session.Time.CurrentDate.Date.Ticks : 0L;
+                _ncTalkId = id;
+                _ncTalkLabel = row.Label + (row.Tag ?? "");
+                _ncTalkValue = row.Value;
+                _ncTalkText = DetailTalkCatalog.Explain(id, row.TalkKey ?? row.Label, row.TalkValue ?? row.Value, day);
+            }
+
+            var prev = GUI.color;
+            GUI.BeginGroup(viewRect);
+            float y = -_flatProfileScroll;
+            for (int i = 0; i < rows; i++, y += stride)
+            {
+                if (y + rowH < 0f || y > viewRect.height) continue;
+                var info = _ncInfoRows[i];
+                var rowRect = new Rect(0f, y, viewRect.width, rowH);
+                bool talking = _ncTalkId == id && info.Label + (info.Tag ?? "") == _ncTalkLabel && info.Value == _ncTalkValue;
+                if (i > 0 && !talking)
+                {
+                    GUI.color = FlatTrack;
+                    GUI.DrawTexture(new Rect(12f, y - 2f, viewRect.width - 24f, 2f), Texture2D.whiteTexture);
+                    GUI.color = Color.white;
+                }
+
+                if (talking)
+                    NcBox(rowRect, FlatTalkHighlight, FlatYellow, 3f, 12f);
+
+                DrawFlatText(new Rect(14f, y, 160f, rowH), info.Label, 20, true, FlatSub, TextAnchor.MiddleLeft);
+                DrawFlatText(new Rect(182f, y, viewRect.width - 196f, rowH), info.Value ?? "", 22, true, FlatInk, TextAnchor.MiddleLeft);
+            }
+            GUI.EndGroup();
+            GUI.color = prev;
+
+            if (maxScroll > 0.5f)
+            {
+                NcRound(trackRect, FlatTrack, 4f);
+                float thumbH = Mathf.Clamp(trackRect.height * viewRect.height / content, 28f, trackRect.height);
+                float span = Mathf.Max(1f, trackRect.height - thumbH);
+                NcRound(new Rect(trackRect.x, trackRect.y + span * (_flatProfileScroll / maxScroll), trackRect.width, thumbH), FlatInk, 4f);
+            }
+        }
+
+        int UpdateFlatProfileScroll(float maxScroll, Rect viewRect, Rect trackRect, int count, float rowH, float stride)
+        {
+            _flatProfileScroll = Mathf.Clamp(_flatProfileScroll, 0f, maxScroll);
+            var e = Event.current;
+            if (e == null) return -1;
+            var hitArea = new Rect(viewRect.x, viewRect.y, trackRect.xMax - viewRect.x, viewRect.height);
+            bool over = hitArea.Contains(e.mousePosition);
+            if (e.type == EventType.ScrollWheel && over && maxScroll > 0.5f)
+            {
+                _flatProfileScroll = Mathf.Clamp(_flatProfileScroll + e.delta.y * 24f, 0f, maxScroll);
+                e.Use();
+            }
+            else if (e.type == EventType.MouseDown && e.button == 0 && over)
+            {
+                _flatProfilePress = true;
+                _flatProfileMoved = false;
+                _flatProfilePressPos = e.mousePosition;
+                _flatProfileLastY = e.mousePosition.y;
+                e.Use();
+            }
+            else if (_flatProfilePress && e.type == EventType.MouseDrag)
+            {
+                if (!_flatProfileMoved && Mathf.Abs(e.mousePosition.y - _flatProfilePressPos.y) > 8f)
+                    _flatProfileMoved = true;
+                if (_flatProfileMoved && maxScroll > 0.5f)
+                {
+                    _flatProfileScroll = Mathf.Clamp(_flatProfileScroll - (e.mousePosition.y - _flatProfileLastY), 0f, maxScroll);
+                    _flatProfileLastY = e.mousePosition.y;
+                }
+                e.Use();
+            }
+            else if (_flatProfilePress && e.type == EventType.MouseUp)
+            {
+                _flatProfilePress = false;
+                e.Use();
+                if (_flatProfileMoved || !viewRect.Contains(e.mousePosition)) return -1;
+                float local = e.mousePosition.y - viewRect.y + _flatProfileScroll;
+                int index = Mathf.FloorToInt(local / stride);
+                if (index >= 0 && index < count && local - index * stride <= rowH) return index;
+            }
+
+            return -1;
+        }
+
+        void DrawFlatPlayerList()
+        {
+            DrawFlatPlayerHeader(new Rect(900f, 100f, 152f, 28f), "ポジション", PlayerSort.Position, TextAnchor.MiddleCenter);
+            DrawFlatPlayerHeader(new Rect(1126f, 100f, 240f, 28f), "名前", PlayerSort.Name, TextAnchor.MiddleLeft);
+            DrawFlatPlayerHeader(new Rect(1368f, 100f, 72f, 28f), "年齢", PlayerSort.Age, TextAnchor.MiddleCenter);
+            DrawFlatPlayerHeader(new Rect(1446f, 100f, 156f, 28f), "総合力", PlayerSort.Overall, TextAnchor.MiddleCenter);
+            DrawFlatPlayerHeader(new Rect(1606f, 100f, 176f, 28f), "年俸", PlayerSort.Salary, TextAnchor.MiddleRight);
+            DrawFlatPlayerHeader(new Rect(1784f, 100f, 68f, 28f), "調子", PlayerSort.Condition, TextAnchor.MiddleCenter);
+
+            float content = _roster.Count == 0 ? 0f : _roster.Count * FlatListRowStride - (FlatListRowStride - FlatListRowHeight);
+            int clicked = UpdateNcScroll(content, _roster.Count, FlatListRows, FlatListTrack, FlatListRowHeight, FlatListRowStride, ref _playerScroll);
+            if (clicked >= 0 && _roster[clicked] != null)
+                _selectedPlayerId = _roster[clicked].Id;
+
+            if (_roster.Count == 0)
+            {
+                DrawFlatText(FlatListRows, "選手はいません。", 28, true, FlatSub, TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                GUI.BeginGroup(FlatListRows);
+                for (int i = 0; i < _roster.Count; i++)
+                {
+                    float y = i * FlatListRowStride - _playerScroll;
+                    if (y + FlatListRowHeight < 0f || y > FlatListRows.height) continue;
+                    DrawFlatPlayerRow(_roster[i], y);
+                }
+                GUI.EndGroup();
+            }
+
+            DrawFlatScrollbar(content, _playerScroll, FlatListRows, FlatListTrack);
+        }
+
+        void DrawFlatPlayerHeader(Rect rect, string label, PlayerSort sort, TextAnchor anchor)
+        {
+            bool active = _playerSort == sort;
+            string text = active ? label + (_playerSortAsc ? " ▲" : " ▼") : label;
+            DrawFlatText(rect, text, 20, true, active ? FlatInk : FlatSub, anchor);
+            if (GUI.Button(rect, GUIContent.none, _hit))
+                TogglePlayerSort(sort);
+        }
+
+        void DrawFlatPlayerRow(Player player, float y)
+        {
+            if (player == null) return;
+            bool selected = player.Id == _selectedPlayerId;
+            var bestPos = player.BestPosition();
+            var group = PositionUtility.GroupOf(bestPos);
+            bool keeper = group == PositionGroup.GK;
+
+            // 行の箱（選択中: x=868, w=996 / 非選択: x=900, w=964。グループ原点 x=868）
+            var rowRect = selected
+                ? new Rect(0f, y, 996f, FlatListRowHeight)
+                : new Rect(32f, y, 964f, FlatListRowHeight);
+            NcRound(rowRect, selected ? FlatInk : Color.white, 58f);
+
+            if (selected && _flatArrow != null)
+            {
+                var prev = GUI.color;
+                GUI.color = FlatYellow;
+                GUI.DrawTexture(new Rect(20f, y + 40f, 24f, 36f), _flatArrow, ScaleMode.ScaleToFit, true);
+                GUI.color = prev;
+            }
+
+            // ポジションの札（行の左 12、128×96、角丸 48、2 段。選択行は矢印の右へ寄せる）
+            Color posColor;
+            Color unusedBand;
+            Color posTextColor;
+            FlatPositionColors(group, out posColor, out unusedBand, out posTextColor);
+            float badgeX = selected ? 52f : 44f;
+            var badgeRect = new Rect(badgeX, y + 10f, 128f, 96f);
+            NcRound(badgeRect, posColor, 48f);
+            if (keeper)
+            {
+                DrawFlatText(badgeRect, "GK", 28, true, posTextColor, TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                DrawFlatText(new Rect(badgeRect.x + 8f, badgeRect.y + 12f, badgeRect.width - 16f, 40f),
+                    NcGroupLabel(group), 26, true, posTextColor, TextAnchor.MiddleCenter);
+                DrawFlatText(new Rect(badgeRect.x + 8f, badgeRect.y + 52f, badgeRect.width - 16f, 32f),
+                    bestPos.ToString(), 20, true, posTextColor, TextAnchor.MiddleCenter);
+            }
+
+            // 性別の丸 48（画面 x=1062 → グループ x=194）
+            bool female = player.Gender == Gender.Female;
+            var genderRect = new Rect(194f, y + 34f, 48f, 48f);
+            NcRound(genderRect, female ? NcFemaleFill : NcMaleFill, 24f);
+            DrawFlatTextRaw(genderRect, female ? "F" : "M", 22, true, female ? NcFemaleText : NcMaleText, TextAnchor.MiddleCenter);
+
+            // 名前 32px（画面 x=1126 → グループ x=258、幅 240）
+            DrawFlatText(new Rect(258f, y, 240f, FlatListRowHeight), player.Name ?? "", 32, true,
+                selected ? Color.white : FlatInk, TextAnchor.MiddleLeft);
+
+            // 年齢（画面 x=1368 → グループ x=500、幅 72）
+            DrawFlatText(new Rect(500f, y, 72f, FlatListRowHeight), player.Age.ToString(CultureInfo.InvariantCulture), 24, true,
+                selected ? FlatNavSub : FlatSub, TextAnchor.MiddleCenter);
+
+            // 総合力 38px（画面 x=1446 → グループ x=578、幅 156）
+            DrawFlatText(new Rect(578f, y, 156f, FlatListRowHeight), player.DisplayOverall.ToString(CultureInfo.InvariantCulture), 38, true,
+                selected ? Color.white : FlatInk, TextAnchor.MiddleCenter);
+
+            // 年俸（画面 x=1606 → グループ x=738、幅 176）
+            DrawFlatText(new Rect(738f, y, 176f, FlatListRowHeight), MoneyText.Format(player.AnnualSalary), 26, true,
+                selected ? FlatNavSub : FlatSub, TextAnchor.MiddleRight);
+
+            // 調子 48 角（画面 x=1794 → グループ x=926）
+            DrawTex(new Rect(926f, y + 34f, 48f, 48f), ConditionIcon(player));
         }
     }
 }
