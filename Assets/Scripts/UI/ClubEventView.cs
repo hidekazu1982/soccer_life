@@ -13,10 +13,18 @@ namespace SoccerClub.UI
     public sealed class ClubEventView
     {
         static readonly Rect Panel = new Rect(460f, 180f, 1000f, 720f);
+        static readonly Rect BoardStitch = new Rect(476f, 196f, 968f, 688f);
+        static readonly Rect BoardPlank = new Rect(700f, 158f, 520f, 76f);
+        static readonly Rect BoardActionButton = new Rect(760f, 790f, 400f, 72f);
+        static readonly Rect BudgetActionButton = new Rect(710f, 790f, 500f, 72f);
+        static readonly Rect BudgetMainBox = new Rect(520f, 344f, 880f, 250f);
+        static readonly Rect BudgetRemainBox = new Rect(520f, 616f, 428f, 148f);
+        static readonly Rect BudgetTotalBox = new Rect(972f, 616f, 428f, 148f);
+        static readonly Rect BudgetMinusButton = new Rect(556f, 464f, 84f, 72f);
+        static readonly Rect BudgetPlusButton = new Rect(1285f, 464f, 84f, 72f);
+        static readonly string[] RenewalHeadings = { "フロント・スタッフ", "スタッフの交代", "契約満了の選手" };
 
-        GUIStyle _title;
-        GUIStyle _body;
-        GUIStyle _button;
+        GUIStyle _wrapText;
         Font _font;
 
         public bool Draw(ClubStory story, GameSession session, Font font)
@@ -26,39 +34,301 @@ namespace SoccerClub.UI
             if (story.Kind == ClubStoryKind.Party)
                 return DrawPartyInvite(story, session);
 
-            GUI.color = new Color(0.04f, 0.06f, 0.05f, 0.55f);
-            GUI.DrawTexture(new Rect(0f, 0f, GameRunner.ReferenceWidth, GameRunner.ReferenceHeight), Texture2D.whiteTexture);
-            GUI.color = new Color(0.10f, 0.16f, 0.14f, 0.98f);
-            GUI.DrawTexture(Panel, Texture2D.whiteTexture);
+            DrawBoardBackdrop();
+            DrawBoardFrame(story.Title ?? "");
+
+            if (story.Budget)
+                DrawBudgetBody(story, session);
+            else if (story.Kind == ClubStoryKind.Renewal)
+                DrawRenewalBody(story);
+            else
+                DrawNoticeBody(story);
+
+            if (story.Budget)
+                return PtButton(BudgetActionButton, "この予算で進める", true, true);
+
+            string label = story.FinalStep ? "確認" : "次へ";
+            return PtButton(BoardActionButton, label, true, true);
+        }
+
+        void DrawBoardBackdrop()
+        {
+            var screen = MatchBackdrop.FullScreen();
+            var previous = GUI.color;
             GUI.color = Color.white;
+            var background = AvatarPhotos.MeetingRoomBackground();
+            if (background != null)
+                GUI.DrawTexture(screen, background, ScaleMode.ScaleAndCrop, false);
+            GUI.color = new Color(0f, 0f, 0f, 0.40f);
+            GUI.DrawTexture(screen, Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
 
-            float x = Panel.x + 64f;
-            float width = Panel.width - 128f;
-            float y = Panel.y + 40f;
-            GUI.Label(new Rect(x, y, width, 52f), story.Title ?? "", _title);
-            y += 72f;
-            float bodyHeight = story.Budget ? 280f : 460f;
-            GUI.Label(new Rect(x, y, width, bodyHeight), story.Body ?? "", _body);
+        void DrawBoardFrame(string title)
+        {
+            Nc.NcRound(new Rect(Panel.x, Panel.y + 10f, Panel.width, Panel.height), Nc.NcShade(0.3f), 36f);
+            Nc.NcBox(Panel, PtCream, PtDarkBrown, 6f, 36f);
+            Nc.NcDashedRect(BoardStitch, PtStitchColor, 3f, 24f, 14f, 10f);
+            Nc.NcRound(new Rect(BoardPlank.x, BoardPlank.y + 5f, BoardPlank.width, BoardPlank.height), Nc.NcShade(0.4f), 38f);
+            GUI.DrawTexture(BoardPlank, Nc.NcPlankTexture(), ScaleMode.StretchToFill, true, 0f, Color.white, 0f, 38f);
+            Nc.NcOutline(BoardPlank, PtDarkBrown, 5f, 38f);
+            FitText(new Rect(BoardPlank.x + 24f, BoardPlank.y, BoardPlank.width - 48f, BoardPlank.height), title, 38, true, PtCream, TextAnchor.MiddleCenter);
+        }
 
-            if (story.Budget && session != null && session.PlayerClub != null)
+        void DrawRenewalBody(ClubStory story)
+        {
+            var lines = SplitLines(story.Body);
+            if (lines.Count == 0) return;
+
+            // 1 行目：案内
+            FitText(new Rect(520f, 258f, 880f, 48f), lines[0], 26, false, PtText, TextAnchor.MiddleCenter);
+
+            int rowCount = Math.Min(RenewalHeadings.Length, Math.Max(0, lines.Count - 1));
+            const float RowX = 520f;
+            const float RowW = 880f;
+            const float HeadW = 250f;
+            const float DefaultRowH = 118f;
+            const float RowGap = 14f;
+            const float BottomLimit = 774f;
+
+            float y = 326f;
+            for (int i = 0; i < rowCount; i++)
             {
-                var club = session.PlayerClub;
-                int percent = story.BudgetPercent;
-                if (percent < 0) percent = 0;
-                if (percent > 100) percent = 100;
-                var amount = club.Coins * percent / 100;
-                float moneyY = Panel.y + 360f;
-                GUI.Label(new Rect(x, moneyY, width, 40f), "資産  " + Money(club.Coins), _body);
-                GUI.Label(new Rect(x, moneyY + 48f, width, 40f), "割合  " + percent + "%    強化費へ  " + Money(amount), _body);
-                GUI.Label(new Rect(x, moneyY + 96f, width, 40f), "いまの強化費  " + Money(club.Reinforcement), _body);
-                if (GUI.Button(new Rect(x, moneyY + 148f, 180f, 56f), "-10%", _button))
-                    story.BudgetPercent = Math.Max(0, percent - 10);
-                if (GUI.Button(new Rect(x + 200f, moneyY + 148f, 180f, 56f), "+10%", _button))
-                    story.BudgetPercent = Math.Min(100, percent + 10);
+                string raw = lines[i + 1];
+                // 4 行目以降があれば最後の行にまとめる
+                if (i == rowCount - 1 && lines.Count - 1 > rowCount)
+                {
+                    for (int extra = i + 2; extra < lines.Count; extra++)
+                        raw += "\n" + lines[extra];
+                }
+
+                string mainText;
+                string subText;
+                SplitMainAndSub(raw, out mainText, out subText);
+
+                float remainingRows = rowCount - 1 - i;
+                float maxH = Math.Max(DefaultRowH, BottomLimit - y - remainingRows * (DefaultRowH + RowGap));
+                float textW = RowW - HeadW - 48f;
+                float rowH = DefaultRowH;
+                if (NeedsTallerRow(mainText, subText, textW, rowH - 20f))
+                    rowH = Math.Min(maxH, 184f);
+
+                var rowRect = new Rect(RowX, y, RowW, rowH);
+                Nc.NcBox(rowRect, PtRowFill, PtRowLine, 2f, 16f);
+
+                var headRect = new Rect(rowRect.x + 2f, rowRect.y + 2f, HeadW - 2f, rowRect.height - 4f);
+                Nc.NcRound(headRect, PtPanel, new Vector4(14f, 0f, 0f, 14f));
+                GUI.color = PtRowLine;
+                GUI.DrawTexture(new Rect(rowRect.x + HeadW, rowRect.y + 2f, 2f, rowRect.height - 4f), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                FitText(new Rect(headRect.x + 8f, headRect.y, headRect.width - 16f, headRect.height), RenewalHeadings[i], 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+
+                var contentRect = new Rect(rowRect.x + HeadW + 24f, rowRect.y + 10f, textW, rowRect.height - 20f);
+                DrawRenewalCell(contentRect, mainText, subText);
+                y += rowH + RowGap;
+            }
+        }
+
+        void DrawRenewalCell(Rect area, string mainText, string subText)
+        {
+            if (string.IsNullOrEmpty(subText))
+            {
+                DrawWrappedFit(area, mainText, 27, 17, true, PtText, TextAnchor.MiddleLeft);
+                return;
             }
 
-            string label = story.Budget ? "この予算で進める" : (story.FinalStep ? "確認" : "次へ");
-            return GUI.Button(new Rect(x, Panel.yMax - 110f, width, 64f), label, _button);
+            int mainSize = FitWrapSize(mainText, area.width, area.height * 0.64f, 27, 17, true);
+            int subSize = FitWrapSize(subText, area.width, area.height * 0.34f, 22, 15, false);
+            float mainH = MeasureWrapHeight(mainText, area.width, mainSize, true);
+            float subH = MeasureWrapHeight(subText, area.width, subSize, false);
+            const float Gap = 6f;
+
+            // 両方の合計が枠を超えたらさらに縮小して収める
+            while (mainH + subH + Gap > area.height && (mainSize > 17 || subSize > 15))
+            {
+                if (mainSize > 17) mainSize--;
+                if (subSize > 15 && mainH + subH + Gap > area.height) subSize--;
+                mainH = MeasureWrapHeight(mainText, area.width, mainSize, true);
+                subH = MeasureWrapHeight(subText, area.width, subSize, false);
+            }
+
+            float totalH = Math.Min(area.height, mainH + subH + Gap);
+            float top = area.y + (area.height - totalH) * 0.5f;
+            DrawWrapLabel(new Rect(area.x, top, area.width, mainH + 2f), mainText, mainSize, true, PtText, TextAnchor.MiddleLeft);
+            DrawWrapLabel(new Rect(area.x, top + mainH + Gap, area.width, subH + 2f), subText, subSize, false, PtHeadBrown, TextAnchor.MiddleLeft);
+        }
+
+        void DrawNoticeBody(ClubStory story)
+        {
+            var lines = SplitLines(story.Body);
+            if (lines.Count == 0) return;
+
+            const float BoxX = 520f;
+            const float BoxW = 880f;
+            const float TopY = 264f;
+            const float BottomY = 774f;
+            float availH = BottomY - TopY;
+            float gap = lines.Count >= 6 ? 8f : 12f;
+            float boxH = Mathf.Min(108f, (availH - gap * Math.Max(0, lines.Count - 1)) / lines.Count);
+            float totalH = boxH * lines.Count + gap * Math.Max(0, lines.Count - 1);
+            float y = TopY + Mathf.Min(28f, (availH - totalH) * 0.25f);
+            int maxFont = lines.Count >= 6 ? 23 : 26;
+
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var rowRect = new Rect(BoxX, y, BoxW, boxH);
+                Nc.NcBox(rowRect, PtRowFill, PtRowLine, 2f, 14f);
+                var textRect = new Rect(rowRect.x + 24f, rowRect.y + 6f, rowRect.width - 48f, rowRect.height - 12f);
+                DrawWrappedFit(textRect, lines[i], maxFont, 15, i == 0 || lines.Count <= 4, PtText, TextAnchor.MiddleLeft);
+                y += boxH + gap;
+            }
+        }
+
+        void DrawBudgetBody(ClubStory story, GameSession session)
+        {
+            var lines = SplitLines(story.Body);
+            string guide1 = lines.Count > 0 ? lines[0] : "この期間の補強に使うお金を決めてください。";
+            string guide2 = lines.Count > 1 ? lines[1] : "移籍金と年俸は、強化費から支払います。";
+
+            FitText(new Rect(520f, 250f, 880f, 38f), guide1, 26, false, PtText, TextAnchor.MiddleCenter);
+            FitText(new Rect(520f, 292f, 880f, 34f), guide2, 22, false, PtHeadBrown, TextAnchor.MiddleCenter);
+
+            var club = session != null ? session.PlayerClub : null;
+            int percent = Mathf.Clamp(story.BudgetPercent, 0, 100);
+            story.BudgetPercent = percent;
+            BigInteger coins = club != null ? club.Coins : BigInteger.Zero;
+            BigInteger currentReinforcement = club != null ? club.Reinforcement : BigInteger.Zero;
+            BigInteger amount = coins * percent / 100;
+
+            // 大きい箱：資産から強化費へ
+            Nc.NcBox(BudgetMainBox, PtPanel, PtPanelLine, 2f, 18f);
+            Text(new Rect(520f, 358f, 880f, 32f), "資産から強化費へ", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(544f, 392f, 832f, 68f), Money(amount), 54, true, PtDarkBrown, TextAnchor.MiddleCenter);
+
+            // 左右の「−」「＋」ボタン（84×72）
+            if (DrawBudgetStepButton(BudgetMinusButton, "−", percent > 0))
+                story.BudgetPercent = Math.Max(0, percent - 10);
+            if (DrawBudgetStepButton(BudgetPlusButton, "＋", percent < 100))
+                story.BudgetPercent = Math.Min(100, percent + 10);
+
+            // 10 個の目盛り（1 つ 10%。x 662 から 61 おき、52×44）。直接タップで割合変更可。
+            int filled = percent / 10;
+            for (int i = 0; i < 10; i++)
+            {
+                var tick = new Rect(662f + i * 61f, 478f, 52f, 44f);
+                bool on = i < filled;
+                Nc.NcBox(tick, on ? PtYellow : PtCard, on ? PtDarkBrown : PtPanelLine, 2f, 10f);
+                if (GUI.Button(tick, GUIContent.none, GUIStyle.none))
+                    story.BudgetPercent = (i + 1) * 10;
+            }
+
+            Text(new Rect(520f, 548f, 880f, 34f), "資産の " + story.BudgetPercent.ToString(CultureInfo.InvariantCulture) + "%", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+
+            // 更新された割合で下の 2 箱を再計算して同フレーム反映
+            amount = coins * story.BudgetPercent / 100;
+            BigInteger remain = coins - amount;
+            BigInteger total = currentReinforcement + amount;
+
+            Nc.NcBox(BudgetRemainBox, PtRowFill, PtRowLine, 2f, 16f);
+            Text(new Rect(BudgetRemainBox.x, BudgetRemainBox.y + 22f, BudgetRemainBox.width, 32f), "残る資産", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(BudgetRemainBox.x + 20f, BudgetRemainBox.y + 64f, BudgetRemainBox.width - 40f, 62f), Money(remain), 36, true, PtDarkBrown, TextAnchor.MiddleCenter);
+
+            Nc.NcBox(BudgetTotalBox, PtRowFill, PtRowLine, 2f, 16f);
+            Text(new Rect(BudgetTotalBox.x, BudgetTotalBox.y + 22f, BudgetTotalBox.width, 32f), "強化費の合計", 22, true, PtHeadBrown, TextAnchor.MiddleCenter);
+            FitText(new Rect(BudgetTotalBox.x + 20f, BudgetTotalBox.y + 64f, BudgetTotalBox.width - 40f, 62f), Money(total), 36, true, PtDarkBrown, TextAnchor.MiddleCenter);
+        }
+
+        bool DrawBudgetStepButton(Rect rect, string symbol, bool enabled)
+        {
+            var previous = GUI.color;
+            if (!enabled) GUI.color = new Color(1f, 1f, 1f, 0.45f);
+            float radius = rect.height * 0.5f;
+            Nc.NcRound(new Rect(rect.x, rect.y + 3f, rect.width, rect.height), Nc.NcShade(0.3f), radius);
+            Nc.NcBox(rect, PtTabOff, PtPanelLine, 2f, radius);
+            Text(rect, symbol, 36, true, PtDarkBrown, TextAnchor.MiddleCenter);
+            GUI.color = previous;
+            bool was = GUI.enabled;
+            GUI.enabled = enabled;
+            bool clicked = GUI.Button(rect, GUIContent.none, GUIStyle.none);
+            GUI.enabled = was;
+            return clicked && enabled;
+        }
+
+        static List<string> SplitLines(string body)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrEmpty(body)) return list;
+            var raw = body.Split('\n');
+            for (int i = 0; i < raw.Length; i++)
+            {
+                string line = raw[i].Trim();
+                if (line.Length > 0) list.Add(line);
+            }
+            return list;
+        }
+
+        static void SplitMainAndSub(string line, out string mainText, out string subText)
+        {
+            mainText = line ?? "";
+            subText = "";
+            if (string.IsNullOrEmpty(line)) return;
+            int nl = line.IndexOf('\n');
+            if (nl >= 0)
+            {
+                mainText = line.Substring(0, nl).Trim();
+                subText = line.Substring(nl + 1).Trim();
+                return;
+            }
+
+            int dot = line.IndexOf('。');
+            if (dot >= 0 && dot + 1 < line.Length)
+            {
+                string rest = line.Substring(dot + 1).Trim();
+                if (rest.Length > 0)
+                {
+                    mainText = line.Substring(0, dot + 1);
+                    subText = rest;
+                }
+            }
+        }
+
+        bool NeedsTallerRow(string mainText, string subText, float width, float maxHeight)
+        {
+            float mainH = MeasureWrapHeight(mainText, width, 24, true);
+            float subH = string.IsNullOrEmpty(subText) ? 0f : MeasureWrapHeight(subText, width, 20, false) + 6f;
+            return mainH + subH > maxHeight;
+        }
+
+        int FitWrapSize(string text, float width, float maxHeight, int maxSize, int minSize, bool bold)
+        {
+            for (int size = maxSize; size >= minSize; size--)
+            {
+                if (MeasureWrapHeight(text, width, size, bold) <= maxHeight)
+                    return size;
+            }
+            return minSize;
+        }
+
+        float MeasureWrapHeight(string text, float width, int size, bool bold)
+        {
+            _wrapText.fontSize = size;
+            _wrapText.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            return _wrapText.CalcHeight(new GUIContent(text ?? ""), Math.Max(16f, width));
+        }
+
+        void DrawWrappedFit(Rect rect, string text, int maxSize, int minSize, bool bold, Color color, TextAnchor anchor)
+        {
+            int size = FitWrapSize(text, rect.width, rect.height, maxSize, minSize, bold);
+            DrawWrapLabel(rect, text, size, bold, color, anchor);
+        }
+
+        void DrawWrapLabel(Rect rect, string text, int size, bool bold, Color color, TextAnchor anchor)
+        {
+            _wrapText.fontSize = size;
+            _wrapText.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            _wrapText.alignment = anchor;
+            _wrapText.normal.textColor = color;
+            GUI.Label(rect, text ?? "", _wrapText);
         }
 
         // ---- パーティの招待（Figma の party_invite。版 1.47）
@@ -104,9 +374,6 @@ namespace SoccerClub.UI
         static readonly Color PtMuted = Nc.Hex(0xB9A07A);
         static readonly Color PtDanger = Nc.Hex(0x9A3F2A);
 
-        GUIStyle _row;
-        GUIStyle _rowOn;
-        GUIStyle _small;
         GUIStyle _ptText;
 
         readonly AvatarLibrary _ptAvatars = new AvatarLibrary();
@@ -649,46 +916,24 @@ namespace SoccerClub.UI
 
         void EnsureStyles(Font font)
         {
-            if (_title != null && _font == font) return;
+            if (_ptText != null && _font == font) return;
             _font = font;
-            _title = new GUIStyle(GUI.skin.label)
-            {
-                font = font,
-                fontSize = 36,
-                fontStyle = FontStyle.Bold,
-                normal = { textColor = Color.white }
-            };
-            _body = new GUIStyle(GUI.skin.label)
-            {
-                font = font,
-                fontSize = 26,
-                wordWrap = true,
-                normal = { textColor = Color.white }
-            };
-            _button = new GUIStyle(GUI.skin.button)
-            {
-                font = font,
-                fontSize = 28,
-                fontStyle = FontStyle.Bold
-            };
-            _small = new GUIStyle(_body) { fontSize = 22 };
-            _row = new GUIStyle(GUI.skin.button)
-            {
-                font = font,
-                fontSize = 20,
-                alignment = TextAnchor.MiddleLeft,
-                padding = new RectOffset(14, 8, 4, 4)
-            };
-            _rowOn = new GUIStyle(_row);
-            _rowOn.normal.textColor = new Color(1f, 0.85f, 0.35f);
-            _rowOn.hover.textColor = new Color(1f, 0.85f, 0.35f);
-            _rowOn.fontStyle = FontStyle.Bold;
             _ptText = new GUIStyle(GUI.skin.label)
             {
                 font = font,
                 alignment = TextAnchor.MiddleLeft,
                 clipping = TextClipping.Overflow,
                 wordWrap = false,
+                richText = false,
+                padding = new RectOffset(0, 0, 0, 0),
+                margin = new RectOffset(0, 0, 0, 0)
+            };
+            _wrapText = new GUIStyle(GUI.skin.label)
+            {
+                font = font,
+                alignment = TextAnchor.MiddleLeft,
+                clipping = TextClipping.Clip,
+                wordWrap = true,
                 richText = false,
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0)

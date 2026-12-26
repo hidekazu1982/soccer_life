@@ -14,6 +14,38 @@
 
 ---
 
+## 2026-12-26 T-078 契約更新・強化費の予算・スタッフ交代の仮の画面を、木の看板の枠の画面にする（作業役）
+- 変えたファイル：`Assets/Scripts/UI/ClubEventView.cs`、`CHANGES_NEXT.md`、`ai/assets/T-078/unity_renewal.png`、`ai/assets/T-078/unity_budget.png`、`ai/assets/T-078/unity_staff.png`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **実装（`ClubEventView.cs`）**：
+    - 非パーティ画面（契約更新・強化費の予算・スタッフ交代・スタッフ採用・その他お知らせ）を、パーティ招待と同じ木の看板の枠の UI に置き換え（パーティ招待 `DrawPartyInvite` は未変更）。
+    - 背景：`MatchBackdrop.FullScreen()` の範囲に `AvatarPhotos.MeetingRoomBackground()` を `ScaleAndCrop` で描き、黒 40% を重ねる形に変更（左右の水色帯なし）。
+    - 枠：`(460, 180, 1000, 720)` クリーム・線 6・角丸 36、ステッチ `(476, 196, 968, 688)`、看板 `(700, 158, 520, 76)`（題字 38）、黄色 `PtButton`（「確認」「次へ」`(760, 790, 400, 72)`・「この予算で進める」`(710, 790, 500, 72)`）。
+    - 契約更新（`ClubStoryKind.Renewal`）：1 行目を案内として `(520, 258, 880, 48)` に 26 で中央表示。その下に見出し（幅 250：「フロント・スタッフ」「スタッフの交代」「契約満了の選手」）＋中身の行を高さ 118・132 おき（y 326 から）で配置。`RenewalBody` の文は減らさず、2 文ある行は主文（27 太字）＋補足（22）の 2 段、長い行は高さ自動拡張（ボタン `y=790` にかからない上限 `y=774`）＋折り返し・文字縮小で収める。
+    - 強化費の予算（`story.Budget`）：案内 2 行（26・22）、大きい箱 `(520, 344, 880, 250)` に「資産から強化費へ」・金額（54）・10 個の目盛り（`x=662` から `61` おき、`52×44`、直接タップで 10%〜100% 切替）・左右「−」「＋」（`84×72`、0%・100% で停止）・「資産の N%」、下に「残る資産」「強化費の合計」の 2 箱。金額計算と AUTO 進行は未変更。
+    - スタッフ交代・採用・その他お知らせ：本文の各行を箱に分けて均等配置し、折り返し＋文字縮小でボタンにかからないように描画。
+  - **完了条件 1〜4 の確認結果（Unity 6000.3.26f1 PlayMode 実画面撮影・目視照合・操作検証）**：
+    1. **各画面のレイアウト・はみ出し・ボタン重なり確認**：OK
+       - 契約更新（満了なし：`ai/assets/T-078/unity_renewal.png`／満了 4 人＋ほか 2 人：確認撮影）：案内・3 見出し・主文＋補足とも枠内に収まり、ボタンとの重なりなし。
+       - 強化費の予算（50%：`ai/assets/T-078/unity_budget.png`／0%・100%：確認撮影）：見本どおりの配置。0% で「−」、100% で「＋」が薄く表示され、文字はみ出し・重なりなし。
+       - スタッフ交代（7 行：`ai/assets/T-078/unity_staff.png`）・スタッフ採用（4 行：確認撮影）：各行が箱に分かれて収まり、ボタンとの重なりなし。
+    2. **横長画面（2424×1080）の背景確認**：OK
+       - 2424×1080 で撮影・目視確認し、会議室背景＋黒 40% が左右端まで全面表示され、左右の水色帯なし（左端・右端の水色ピクセル数 `cyanL=0`, `cyanR=0`）。確認後 1920×1080 へ復元。
+    3. **「＋」「−」・目盛りタップ・強化費反映・AUTO 動作**：OK
+       - `ClubEventView.Draw` への実 IMGUI クリック検証で `50% → ＋(60%) → −(50%) → 目盛り3(30%) → 目盛り10(100%) → ＋@100%(100%で停止) → −@0%(0%で停止) → 目盛り7(70%)` の全操作を確認。
+       - PlayMode で資産 10 億・強化費 0 円・40% 設定で AUTO を有効にし、止まらず自動で進行して `coins=600,000,000`・`reinforcement=400,000,000`・`story=null`・`phase=Advancing` へ移ることを確認。
+    4. **残っている標準ボタン・暗い四角の画面の調査（デバッグメニュー除く）**：
+       - `Assets/Scripts/UI/*.cs` を全検索した結果、通常プレイで表示される暗い四角＋標準灰色ボタン（`GUI.skin.button`）の仮画面は **`ClubDialogView.cs` の `Kind.Menu`（MENU ダイアログ：クラブ情報・施設ボタン・表示の設定 `DrawDisplaySettings`・データリセット確認 `DrawResetConfirm`）** のみ（`ClubDialogView.cs` 内に旧クラブハウス用のフォールバックコードもあるが、`UsesNewClubhouse` が有効な通常動作では使われない）。範囲外のため変更せず記録のみ。
+  - **後処理**：`CHANGES_NEXT.md` に指定の 1 行を追記。PlayMode を終了し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・プロジェクト由来の新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 契約更新・強化費の予算・スタッフ交代の画面を、ほかの画面と同じ見た目に変更`
+- コミット：（途中コミット `8d7bd6d` へ検証結果・撮影 3 枚・`CHANGES_NEXT.md`・`ai/STATUS.md` を統合して T-078 の 1 コミットにまとめた）
+- 気になったこと：
+  - 強化費の予算画面の金額表示は仕様どおり従来の式（`coins * percent / 100`、残る資産 `coins - amount`、強化費の合計 `reinforcement + amount`）を維持していますが、確定時の `GameSession.AllocateReinforcement` は以前から `(coins + reinforcement) * percent / 100` に再配分する計算になっているため、すでに強化費に使い残りがある状態では画面の予測値と確定後の移動額に差が出ます（既存仕様のまま未変更）。
+
+---
+
 ## 2026-12-26 T-077 劇と会話のキャラにまばたきをさせ、イベントの親密度・コンディションを数字でなく「上がった／下がった」にする（作業役）
 - 変えたファイル：`Assets/SoccerLife/Resources/Adv/AdvExpressions.csv`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`、`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/AvatarLibrary.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameSession.Seasonal.cs`、`Assets/Scripts/Core/GameSession.Negotiation.cs`、`Assets/Resources/Master/MeetingNotice.csv`、`Assets/Scripts/UI/MeetingRoomView.cs`、`CHANGES_NEXT.md`、`ai/assets/T-077/unity_blink_theater.png`、`ai/assets/T-077/unity_blink_talk.png`、`ai/assets/T-077/unity_result.png`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：
