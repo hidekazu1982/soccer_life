@@ -14,6 +14,53 @@
 
 ---
 
+## 2026-12-26 T-077 劇と会話のキャラにまばたきをさせ、イベントの親密度・コンディションを数字でなく「上がった／下がった」にする（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Adv/AdvExpressions.csv`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`、`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`、`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/AvatarLibrary.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameSession.Seasonal.cs`、`Assets/Scripts/Core/GameSession.Negotiation.cs`、`Assets/Resources/Master/MeetingNotice.csv`、`Assets/Scripts/UI/MeetingRoomView.cs`、`CHANGES_NEXT.md`、`ai/assets/T-077/unity_blink_theater.png`、`ai/assets/T-077/unity_blink_talk.png`、`ai/assets/T-077/unity_result.png`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **しくみ 1（3D の劇のまばたき）**：
+    - `AdvExpressions.csv`：`surprise`（驚き）・`tear`（涙）・`shout`（気合い）の `can_blink` を `1` に変更。
+    - `AdvCharacter.cs`：間隔 2.0〜4.0 秒・閉じ時間 0.13 秒・約 20%（5 回に 1 回）で 2 回連続まばたき（間隔 0.12 秒）を実装。`SetExpressionIndex` で同表情指定時は数え直さず、表情変更時はまばたき途中だけ終わらせて残り時間を引き継ぎ、閉眼表情から開眼表情へ変わったとき残り時間が 1.5 秒超なら 0.6〜1.5 秒へ短縮。`CurrentExpression` の `_expIndex == -1` 境界チェックも修正。
+    - `PoseForPhoto(bool mouthOpen, bool eyesClosed = false)` で「ふつう」の目だけを `eyes_closed` にした閉眼写真に対応。また PlayMode 検証中に、`SetExpression("normal")` が同表情スキップするようになった結果、2 人目以降の通常立ち絵（`mouthOpen=false, eyesClosed=false`）で直前の閉眼／口開きが残る不具合を発見し、`PoseForPhoto` で毎回 `RefreshFace()` を呼ぶように修正（`AdvFaceComposer` 側のキャッシュにより同一状態なら再描画ゼロ）。
+  - **しくみ 2（会話の画面の写真のまばたき）**：
+    - `IPortraitStudio`（`AvatarPhotos.cs`）と `AdvPortraitStudio.cs` の `Stand`・`StaffStand` に `bool eyesClosed = false` を追加。
+    - `AvatarPhotos.Stand`（選手・スタッフとも `talkFace == true` 時）で 3 枚目として閉眼写真を撮り、`AvatarLibrary.RegisterBlinkFace` に登録（元の立ち絵が Destroy されたら `PruneTalkFaces` で一緒に破棄）。
+    - `AvatarLibrary.Face(stand, talking)` で時刻 `Time.unscaledTime` と絵ごとのシードのみから決定論的に 2.0〜4.0 秒間隔・0.13 秒閉眼を返すように実装（話していても黙っていても返す、1 コマ内で同じ答え、2 人同時にならない、2D 絵・未登録時はそのまま返す）。
+  - **しくみ 3（イベント結果の数字を「上がった／下がった」に変更）**：
+    - `GameRunner.Theater.cs`：日常＝「親密度が上がった！　コンディションが上がった！」、季節＝「親密度が上がった！」。
+    - `GameSession.Seasonal.cs`：`SeasonalResult` の末尾「（親密度 +N）」を削除。
+    - 約束の不満：`MeetingNotice.csv`・`MeetingRoomView.cs` の `promise.2` と `GameSession.Negotiation.cs` を「コンディションが下がってしまいました。」に変更（`{down}` 差し込み辞書は維持）。ほかにイベント・劇・会議で親密度・コンディション・体力を数字で出している文が無いことも全検索で確認済み。
+  - **完了条件 1〜4 の確認結果（Unity 6000.3.26f1 PlayMode 実機検証・撮影・目視照合）**：
+    1. **日常の劇 1 本のまばたき回数・間隔（`daily_talk_03`・`21.65s` 完走）＋撮影**：OK
+       - 新規 `can_blink=1` の 3 表情（`surprise`・`tear`・`shout`）すべてでまばたき発生を確認。
+       - 役者 A（くり）：**6 回**、発生時刻 `[1.70, 3.90, 6.65, 6.95, 10.60, 14.15]s`、間隔 **`[2.20, 2.75, 0.30（2連続）, 3.65, 3.55]s`**。
+       - 役者 B（えびふらい）：開眼区間中に **3 回**、発生時刻 `[0.35, 2.90, 3.20]s`、間隔 **`[2.55, 0.30（2連続）]s`**（後半は笑顔＝閉眼表情）。
+       - `ai/assets/T-077/unity_blink_theater.png`（1920×1080）：ベンチに座った 2 人のうち「えびふらい」が「ふつう」表情でまばたきして目を閉じている瞬間を撮影・目視確認。
+    2. **会話画面 4 種（2 人の会話・会議室・ロッカールーム・試合後のインタビュー）でのまばたき・位置ズレ 0**：OK
+       - 4 画面すべてが `AvatarPhotos.Stand(..., talkFace: true)`＋`AvatarLibrary.Face(tex, talking)` 経由で描画されることを確認。
+       - 実時間 `6.36s`（901 コマ）の 2 人会話で、聞いている人 A（`talking=false`）が **2 回**、話している人 B（`talking=true`）が **3 回** まばたきし、**同時閉眼フレーム `0`**・同一フレーム内の返り値一致・2D 絵フォールバック（`Fallback2D=True`）を確認。
+       - 開眼 vs 閉眼のピクセル比較（4 パターンすべてサイズ・非透明バウンズが 1 ピクセルまで完全一致、差分は目の領域のみ・体や髪のズレ 0 px）：
+         - 通常選手（くり）：`811×999`、bounds `(133,4,571,922)` 完全一致、差分 `24,215 px`（目の箱 `x=225..594, y=479..616` のみ）
+         - ウサ耳選手（みのり）：`811×1232`、bounds `(150,4,554,1206)` 完全一致、差分 `22,638 px`（目の箱 `x=233..590, y=475..611` のみ）
+         - スーツスタッフ（こーら）：`811×999`、bounds `(142,2,585,952)` 完全一致、差分 `24,785 px`（目の箱 `x=214..610, y=479..616` のみ）
+         - ジャージスタッフ（こーら）：`811×999`、bounds `(142,2,585,952)` 完全一致、差分 `24,785 px`（目の箱 `x=214..610, y=479..616` のみ）
+       - `ai/assets/T-077/unity_blink_talk.png`（1920×1080）：左の「くり」がまばたきで目を閉じ、右のウサ耳「みのり」が話している瞬間を撮影・目視確認（ズレなし）。
+    3. **会話画面が開くときの立ち絵生成 1 コマ最大時間（キャッシュ温め後の 5 ペア比較・エディタ計測）**：OK
+       - 変更前相当（2 人×2 枚）：平均 **`86.88 ms`**、最大 **`191.37 ms`**
+       - 変更後（2 人×3 枚）：平均 **`132.94 ms`**、最大 **`242.54 ms`**（差：平均 `+46.06 ms`、最大 `+51.17 ms`。1 人あたり約 +23 ms。エディタ計測のため実機の重さは端末で確認）
+    4. **七夕の劇・日常の劇・約束の不満の結果文言（数字なし）＋撮影**：OK
+       - 七夕の 3D 劇（`season_tanabata_01`）：`くりとえびふらいは天の川に願いごとをした。 / 親密度が上がった！`（数字なし）
+       - 日常の 3D 劇（`daily_talk_03`・`ai/assets/T-077/unity_result.png`）：`くりとえびふらいは苦手なことも笑い合えた。 / 親密度が上がった！　コンディションが上がった！`（数字なし・目視確認済み）
+       - 約束の不満：`PromiseBroken` 朝イベント実発火で `ニコが、出場機会の約束が守られていないと不満を漏らしています。 / コンディションが下がってしまいました。`（数字なし）、`MeetingNotice.csv` `promise.2` も `気持ちが落ちて、コンディションが下がってしまいました。`（数字・`{down}` なし）。
+  - **後処理**：`CHANGES_NEXT.md` に指定の 2 行を追記。PlayMode を終了し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（PlayMode 終了・シーン開き直し後の最終 `Unity_ReadConsole` でエラー 0 件・新しい警告 0 件を確認）
+- CHANGES_NEXT.md：
+  - `- 3Dの劇と会話の画面で、キャラがまばたきするように修正`
+  - `- イベントの結果を、数字ではなく「上がった」「下がった」の表示に変更`
+- コミット：（直前の途中コミット `8478a87` へ `AdvCharacter.cs` の `PoseForPhoto` 修正・撮影 3 枚・`CHANGES_NEXT.md`・`ai/STATUS.md` を統合して T-077 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-076 3D のメイン画面で、フロントはスーツ、監督・コーチなどはジャージで歩くようにする（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Resources/Load3D/char2_body.png`、`Assets/SoccerLife/Resources/Load3D/char2_body_suit.fbx`、`Assets/SoccerLife/Resources/Load3D/char2_body_suit.fbx.meta`、`Assets/SoccerLife/Resources/Load3D/char2_body_track.fbx`、`Assets/SoccerLife/Resources/Load3D/char2_body_track.fbx.meta`、`CHANGES_NEXT.md`、`ai/assets/T-076/unity_main.png`、`ai/assets/T-076/unity_suit.png`、`ai/assets/T-076/unity_track.png`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

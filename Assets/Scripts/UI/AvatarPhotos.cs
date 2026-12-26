@@ -13,13 +13,13 @@ namespace SoccerClub.UI
     {
         /// <summary>立ち絵。枠は 2D の立ち絵（AvatarLibrary.SheetWidth×SheetHeight）と同じ比率で、足元は下、頭は上に入る。使い終わったら Destroy する。
         /// keepSize＝背の高い髪や耳があってもキャラの大きさを変えず、絵を上へ伸ばす（描くときは AvatarPhotos.StandArea を使う）。false なら全体を小さくして枠に入れる。</summary>
-        Texture2D Stand(string name, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize);
+        Texture2D Stand(string name, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize, bool eyesClosed = false);
 
         /// <summary>頭から肩までの正方形の絵。swapColors＝シャツとパンツの色を入れ替える。使い終わったら Destroy する。</summary>
         Texture2D Bust(string name, bool male, int emblemIndex, bool swapColors, int size);
 
         /// <summary>スタッフの立ち絵。枠は選手と同じ。使い終わったら Destroy する。</summary>
-        Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize);
+        Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize, bool eyesClosed = false);
 
         /// <summary>スタッフの頭から肩までの正方形の絵。使い終わったら Destroy する。</summary>
         Texture2D StaffBust(StaffLook look, int size);
@@ -80,8 +80,12 @@ namespace SoccerClub.UI
         {
             if (Studio == null || string.IsNullOrEmpty(name)) return null;
             bool male = gender == Gender.Male;
-            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false, talkFace);
-            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, true, true));
+            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false, talkFace, false);
+            if (stand != null && talkFace)
+            {
+                AvatarLibrary.RegisterTalkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, true, true, false));
+                AvatarLibrary.RegisterBlinkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, false, true, true));
+            }
             return stand;
         }
 
@@ -142,8 +146,12 @@ namespace SoccerClub.UI
         {
             if (Studio == null || staff == null) return null;
             var look = LookOf(staff, emblemIndex, outfit);
-            var stand = Studio.StaffStand(look, pixelHeight, false, talkFace);
-            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.StaffStand(look, pixelHeight, true, true));
+            var stand = Studio.StaffStand(look, pixelHeight, false, talkFace, false);
+            if (stand != null && talkFace)
+            {
+                AvatarLibrary.RegisterTalkFace(stand, Studio.StaffStand(look, pixelHeight, true, true, false));
+                AvatarLibrary.RegisterBlinkFace(stand, Studio.StaffStand(look, pixelHeight, false, true, true));
+            }
             return stand;
         }
 

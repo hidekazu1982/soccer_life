@@ -100,7 +100,6 @@ namespace SoccerClub.Core
                 text = a + "と" + b + "が、打ち解けてきたようだ。";
             else
                 text = a + "と" + b + "の仲が深まった。";
-            text += "（親密度 +" + season.Affinity.ToString(CultureInfo.InvariantCulture) + "）";
             if (ready) text += "\n二人の関係が、動き出しそう……！";
             return text;
         }

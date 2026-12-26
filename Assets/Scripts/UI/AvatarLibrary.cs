@@ -383,14 +383,42 @@ namespace SoccerClub.UI
         // ---- 口パク。閉じた口（いつもの絵）と開いた口を 0.15 秒ごとに入れ替える。
 
         const float MouthFlapSeconds = 0.15f;
+        const float BlinkSlotSeconds = 3.0f;
+        const float BlinkDurationSeconds = 0.13f;
+
+        struct BlinkEntry
+        {
+            public Texture2D Texture;
+            public uint Seed;
+        }
+
         static readonly Dictionary<Texture2D, Texture2D> TalkFaces = new Dictionary<Texture2D, Texture2D>();
+        static readonly Dictionary<Texture2D, BlinkEntry> BlinkFaces = new Dictionary<Texture2D, BlinkEntry>();
         static readonly List<Texture2D> DeadFaces = new List<Texture2D>();
         static int _faceCalls;
+        static uint _blinkSeq;
 
         /// <summary>いま口を開いているか。話している人はみんな同じ間合いで口パクする。</summary>
         public static bool MouthOpen => ((int)(UnityEngine.Time.unscaledTime / MouthFlapSeconds) & 1) == 1;
 
-        /// <summary>話しているあいだは、口を開いたコマと交互に返す。登録が無ければそのまま返す。</summary>
+        static bool IsBlinkingAt(uint seed, float unscaledTime)
+        {
+            float shifted = unscaledTime + (seed % 1000u) * 0.0031f;
+            int cycle = Mathf.FloorToInt(shifted / BlinkSlotSeconds);
+            float local = shifted - cycle * BlinkSlotSeconds;
+            uint h = seed ^ (uint)(cycle * 747796405);
+            unchecked
+            {
+                h ^= h >> 16;
+                h *= 2246822519u;
+                h ^= h >> 13;
+            }
+            // 各 3 秒スロット内の [0.5, 1.5] で開始 → 連続するまばたきの間隔は必ず 2.0〜4.0 秒
+            float trigger = 0.5f + (h % 1000u) * 0.001f;
+            return local >= trigger && local < trigger + BlinkDurationSeconds;
+        }
+
+        /// <summary>話しているあいだは口を開いたコマと交互に返し、まばたきの間は目を閉じたコマを返す。登録が無ければそのまま返す。</summary>
         public static Texture2D Face(Texture2D stand, bool talking)
         {
             if (++_faceCalls >= 600)
@@ -399,7 +427,12 @@ namespace SoccerClub.UI
                 PruneTalkFaces();
             }
 
-            if (!talking || stand == null || !MouthOpen) return stand;
+            if (stand == null) return null;
+            BlinkEntry blink;
+            if (BlinkFaces.TryGetValue(stand, out blink) && blink.Texture != null && IsBlinkingAt(blink.Seed, UnityEngine.Time.unscaledTime))
+                return blink.Texture;
+
+            if (!talking || !MouthOpen) return stand;
             Texture2D open;
             return TalkFaces.TryGetValue(stand, out open) && open != null ? open : stand;
         }
@@ -412,7 +445,16 @@ namespace SoccerClub.UI
             TalkFaces[stand] = open;
         }
 
-        /// <summary>元の立ち絵が Destroy されたものを探して、口を開いたコマも捨てる。</summary>
+        /// <summary>立ち絵に、目を閉じたコマを組にして覚える（3D の写真用）。元の絵が消えたら一緒に捨てる。</summary>
+        internal static void RegisterBlinkFace(Texture2D stand, Texture2D blink)
+        {
+            PruneTalkFaces();
+            if (stand == null || blink == null) return;
+            uint seed = unchecked(++_blinkSeq * 2654435761u);
+            BlinkFaces[stand] = new BlinkEntry { Texture = blink, Seed = seed };
+        }
+
+        /// <summary>元の立ち絵が Destroy されたものを探して、口を開いたコマ・目を閉じたコマも捨てる。</summary>
         static void PruneTalkFaces()
         {
             DeadFaces.Clear();
@@ -427,6 +469,20 @@ namespace SoccerClub.UI
                 if (TalkFaces.TryGetValue(DeadFaces[i], out open) && open != null)
                     UnityEngine.Object.Destroy(open);
                 TalkFaces.Remove(DeadFaces[i]);
+            }
+
+            DeadFaces.Clear();
+            foreach (var pair in BlinkFaces)
+            {
+                if (pair.Key == null) DeadFaces.Add(pair.Key);
+            }
+
+            for (int i = 0; i < DeadFaces.Count; i++)
+            {
+                BlinkEntry blink;
+                if (BlinkFaces.TryGetValue(DeadFaces[i], out blink) && blink.Texture != null)
+                    UnityEngine.Object.Destroy(blink.Texture);
+                BlinkFaces.Remove(DeadFaces[i]);
             }
         }
 

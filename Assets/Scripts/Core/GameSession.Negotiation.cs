@@ -316,8 +316,7 @@ namespace SoccerClub.Core
                     PlayerId = player.Id
                 };
                 story.Titles[0] = "不満";
-                story.Pages[0] = (player.Name ?? "選手") + "が、出場機会の約束が守られていないと不満を漏らしています。\nコンディションが "
-                    + PromiseConditionPenalty.ToString(CultureInfo.InvariantCulture) + " 下がりました。";
+                story.Pages[0] = (player.Name ?? "選手") + "が、出場機会の約束が守られていないと不満を漏らしています。\nコンディションが下がってしまいました。";
                 ShowStoryStep(story);
                 _story = story;
                 return true;

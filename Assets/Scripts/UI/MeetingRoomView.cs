@@ -374,7 +374,7 @@ namespace SoccerClub.UI
                 { "ticket.1", "オーナー、今シーズンのチケット代を決めました。" },
                 { "ticket.2", "{price}にしました。" },
                 { "promise.1", "オーナー、{player}が「出場機会の約束が守られていない」と不満を漏らしています。" },
-                { "promise.2", "気持ちが落ちて、コンディションが{down}下がってしまいました。" }
+                { "promise.2", "気持ちが落ちて、コンディションが下がってしまいました。" }
             });
 
         StaffMember _noticeSpeaker;

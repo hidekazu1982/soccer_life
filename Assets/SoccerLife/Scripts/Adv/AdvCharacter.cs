@@ -44,9 +44,13 @@ namespace SoccerLife.Adv
         public static readonly string[] MaleHairStyles = { "m03", "m05", "m04", "m06", "u04" };
         const string ExpressionsCsvPath = "Adv/AdvExpressions";
 
-        const float BlinkMinInterval = 2.5f;
-        const float BlinkMaxInterval = 5.0f;
-        const float BlinkDuration = 0.12f;
+        const float BlinkMinInterval = 2.0f;
+        const float BlinkMaxInterval = 4.0f;
+        const float BlinkDuration = 0.13f;
+        const float DoubleBlinkGap = 0.12f;
+        const float DoubleBlinkChance = 0.20f;
+        const float AfterClosedBlinkMin = 0.6f;
+        const float AfterClosedBlinkMax = 1.5f;
         const float CharRevealInterval = 0.06f;
         const float MouthStepInterval = 0.08f;
         const float PostureBlendDuration = 0.25f;
@@ -130,7 +134,7 @@ namespace SoccerLife.Adv
         static readonly Dictionary<string, Mesh> SmoothHairMeshes = new Dictionary<string, Mesh>();
         static readonly Dictionary<string, Texture2D> HairTextures = new Dictionary<string, Texture2D>();
 
-        int _expIndex;
+        int _expIndex = -1;
         Color _hairColor = HairPresetColors[0];
         Color _bodyHairTint = Color.white;
         Color _faceTint = Color.white;
@@ -138,6 +142,8 @@ namespace SoccerLife.Adv
         float _blinkWait;
         float _blinkLeft;
         bool _blinking;
+        bool _doubleBlinkPending;
+        bool _inSecondBlink;
 
         // 劇（Theater）用の姿勢・歩行・ジェスチャー
         PostureMode _posture = PostureMode.Stand;
@@ -166,7 +172,8 @@ namespace SoccerLife.Adv
         public GameObject Root => _root;
         public int ExpressionCount => _expressions.Count;
         public int ExpressionIndex => _expIndex;
-        public ExpressionDef CurrentExpression => _expressions.Count > 0 ? _expressions[_expIndex] : null;
+        public ExpressionDef CurrentExpression => _expIndex >= 0 && _expIndex < _expressions.Count ? _expressions[_expIndex] : null;
+        public bool IsBlinking => _blinking;
         public bool IsTalking => _saying;
         public string VisibleSpeech => string.IsNullOrEmpty(_sayText) ? "" : _sayText.Substring(0, Mathf.Clamp(_sayShownChars, 0, _sayText.Length));
         public bool HasSpeech => !string.IsNullOrEmpty(_sayText);
@@ -489,8 +496,8 @@ namespace SoccerLife.Adv
             return true;
         }
 
-        /// <summary>写真用の決まった姿：立って正面を向き、ふつうの顔。mouthOpen なら話している口にする。まばたきはしない。</summary>
-        public void PoseForPhoto(bool mouthOpen)
+        /// <summary>写真用の決まった姿：立って正面を向き、ふつうの顔。mouthOpen なら話している口、eyesClosed なら目を閉じた顔にする。</summary>
+        public void PoseForPhoto(bool mouthOpen, bool eyesClosed = false)
         {
             _posture = PostureMode.Stand;
             _walkBlend = 0f;
@@ -500,13 +507,12 @@ namespace SoccerLife.Adv
             _talkBounceAmp = 0f;
             _sayText = "";
             SetExpression("normal");
-            if (mouthOpen)
-            {
-                _saying = true;
-                _sayMouthStep = 3;
-                RefreshFace();
-                _saying = false;
-            }
+            _blinking = eyesClosed;
+            _saying = mouthOpen;
+            if (mouthOpen) _sayMouthStep = 3;
+            RefreshFace();
+            _saying = false;
+            _blinking = false;
             ApplyPose(0f);
         }
 
@@ -1071,10 +1077,23 @@ namespace SoccerLife.Adv
         public void SetExpressionIndex(int index)
         {
             if (_expressions.Count == 0) return;
-            _expIndex = ((index % _expressions.Count) + _expressions.Count) % _expressions.Count;
+            int nextIndex = ((index % _expressions.Count) + _expressions.Count) % _expressions.Count;
+            if (nextIndex == _expIndex) return;
+
+            var prev = CurrentExpression;
+            bool wasClosed = prev != null && !prev.CanBlink;
+            _expIndex = nextIndex;
             _blinking = false;
             _blinkLeft = 0f;
-            _blinkWait = UnityEngine.Random.Range(BlinkMinInterval, BlinkMaxInterval);
+            _doubleBlinkPending = false;
+            _inSecondBlink = false;
+
+            var next = CurrentExpression;
+            if (wasClosed && next != null && next.CanBlink && (_blinkWait > AfterClosedBlinkMax || _blinkWait <= 0f))
+                _blinkWait = UnityEngine.Random.Range(AfterClosedBlinkMin, AfterClosedBlinkMax);
+            else if (_blinkWait <= 0f)
+                _blinkWait = UnityEngine.Random.Range(BlinkMinInterval, BlinkMaxInterval);
+
             RefreshFace();
         }
 
@@ -1162,7 +1181,17 @@ namespace SoccerLife.Adv
                     if (_blinkLeft <= 0f)
                     {
                         _blinking = false;
-                        _blinkWait = UnityEngine.Random.Range(BlinkMinInterval, BlinkMaxInterval);
+                        if (_doubleBlinkPending)
+                        {
+                            _doubleBlinkPending = false;
+                            _inSecondBlink = true;
+                            _blinkWait = DoubleBlinkGap;
+                        }
+                        else
+                        {
+                            _inSecondBlink = false;
+                            _blinkWait = UnityEngine.Random.Range(BlinkMinInterval, BlinkMaxInterval);
+                        }
                         faceDirty = true;
                     }
                 }
@@ -1173,6 +1202,8 @@ namespace SoccerLife.Adv
                     {
                         _blinking = true;
                         _blinkLeft = BlinkDuration;
+                        _doubleBlinkPending = !_inSecondBlink && UnityEngine.Random.value < DoubleBlinkChance;
+                        _inSecondBlink = false;
                         faceDirty = true;
                     }
                 }
@@ -1180,6 +1211,8 @@ namespace SoccerLife.Adv
             else if (_blinking)
             {
                 _blinking = false;
+                _doubleBlinkPending = false;
+                _inSecondBlink = false;
                 faceDirty = true;
             }
 

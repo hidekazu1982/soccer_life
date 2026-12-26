@@ -51,9 +51,9 @@ namespace SoccerLife.Adv
             if (_root != null && Time.unscaledTime - _lastUse > IdleCloseSeconds) Close();
         }
 
-        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize)
+        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize, bool eyesClosed = false)
         {
-            if (!Dress(displayName, male, emblemIndex, false, mouthOpen, 0f)) return null;
+            if (!Dress(displayName, male, emblemIndex, false, mouthOpen, 0f, eyesClosed)) return null;
             return ShootStand(pixelHeight, keepSize);
         }
 
@@ -74,9 +74,9 @@ namespace SoccerLife.Adv
             return Shoot(BustBottom, top - BustBottom, size, size);
         }
 
-        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize)
+        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize, bool eyesClosed = false)
         {
-            if (!DressStaff(look, mouthOpen, 0f)) return null;
+            if (!DressStaff(look, mouthOpen, 0f, eyesClosed)) return null;
             return ShootStand(pixelHeight, keepSize);
         }
 
@@ -88,9 +88,9 @@ namespace SoccerLife.Adv
         }
 
         /// <summary>スタッフの姿にする。選手の姿にしてから、髪の色と服を替え、装飾はメガネだけ残す。</summary>
-        bool DressStaff(StaffLook look, bool mouthOpen, float yaw)
+        bool DressStaff(StaffLook look, bool mouthOpen, float yaw, bool eyesClosed = false)
         {
-            if (!Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw)) return false;
+            if (!Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw, eyesClosed)) return false;
             _character.SetHairColor(look.Hair);
             if (!_character.AccessoryId.StartsWith("glasses")) _character.SetAccessory("");
             if (!look.Suit)
@@ -105,7 +105,7 @@ namespace SoccerLife.Adv
             return true;
         }
 
-        bool Dress(string displayName, bool male, int emblemIndex, bool swapColors, bool mouthOpen, float yaw)
+        bool Dress(string displayName, bool male, int emblemIndex, bool swapColors, bool mouthOpen, float yaw, bool eyesClosed = false)
         {
             _lastUse = Time.unscaledTime;
             string style = AdvLook.HairStyleFor(displayName, male);
@@ -117,7 +117,7 @@ namespace SoccerLife.Adv
             _character.SetOutfit(AdvOutfit.Uniform);
             _character.ApplyClubColor(emblemIndex, swapColors);
             _character.SetYaw(yaw);
-            _character.PoseForPhoto(mouthOpen);
+            _character.PoseForPhoto(mouthOpen, eyesClosed);
             return true;
         }
 

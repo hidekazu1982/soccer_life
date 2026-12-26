@@ -183,7 +183,7 @@ namespace SoccerClub.Core
             }
 
             return StartTheater(TheaterKind.Daily, trigger, info.PlayerIdA, info.PlayerIdB,
-                "親密度 +" + info.Affinity + "　コンディション +" + GameSession.DailyTalkCondition);
+                "親密度が上がった！　コンディションが上がった！");
         }
 
         /// <summary>「友達になる」だけ。段階は、劇が最後まで終わったときに進める。</summary>
@@ -204,7 +204,7 @@ namespace SoccerClub.Core
             if (parts.Length < 3) return;
             var season = SeasonalCatalog.Find(parts[0]);
             if (season == null) return;
-            _theaterSeason = StartTheater(TheaterKind.Season, season.Title, story.PlayerId, parts[2], "親密度 +" + season.Affinity);
+            _theaterSeason = StartTheater(TheaterKind.Season, season.Title, story.PlayerId, parts[2], "親密度が上がった！");
         }
     }
 }
