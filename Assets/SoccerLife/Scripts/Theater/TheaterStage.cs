@@ -107,6 +107,13 @@ namespace SoccerLife.Theater
             return true;
         }
 
+        public bool HasScript(string scriptId)
+        {
+            if (string.IsNullOrEmpty(scriptId)) return false;
+            if (_scripts == null) _scripts = TheaterDirector.LoadScripts();
+            return FindScriptById(_scripts, scriptId) != null;
+        }
+
         static TheaterScriptDef FindScriptById(IList<TheaterScriptDef> scripts, string scriptId)
         {
             if (scripts == null || string.IsNullOrEmpty(scriptId)) return null;

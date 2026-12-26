@@ -14,6 +14,42 @@
 
 ---
 
+## 2026-12-26 T-084 居残り練習を 5 回の続きものの劇で見せる（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`、`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`CHANGES_NEXT.md`、`ai/assets/T-084/unity_practice_story_01.png`、`ai/assets/T-084/unity_practice_story_05.png`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **実装完了・コンパイル OK**：
+    - `Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`：既存の先頭 69 本（65,497 文字）が `ai/assets/T-084/TheaterScripts.csv`（84 本・80,879 文字）の先頭と完全一致することを確認して置き換え（SHA256 一致：`DBFAC724257C1283E533AEF3AA4943AB9FF20853C5031049AAECC5120B5C29BE`）。
+    - `ITheaterStage.cs`・`TheaterStage.cs`：`HasScript(string scriptId)` を追加（既存の `TryStart` の `scriptId` 直接再生と `Pick` の `!string.IsNullOrEmpty(s.Story)` 除外はそのまま活用）。
+    - `GameRunner.Theater.cs`：`ExtraPracticeSeriesScriptId(int stat, int step)` を追加し、`StartExtraPracticeTheater` で `info.IsSeries` のときに `story_practice_{offense|defense|stamina}_{01..05}` を `ScriptId` 指定で再生するように変更。台本が見つからないときは `[Theater]` の警告を 1 回出して単体の台本へフォールバック（日は止めない）。2D 設定や再生不可時は警告を出さずに従来通り `false`。
+    - `CHANGES_NEXT.md` に指定の 1 行を追記済み。
+  - **完了条件 1〜6 の検証結果（すべて OK）**：
+    - 台本合計 **84 本**、`GameSession.StoryEpisodeCount("story_practice_offense"/"defense"/"stamina") == 0`（注目の組と分離）、`HasScript("story_practice_offense_01") == True`・`HasScript("story_practice_offense_99") == False`。
+    1. **15 本すべて通し再生・重なり・座り確認**：OK
+       - `story_practice_offense_01`〜`05`：全 5 本完走（最小距離 `1.70m`〜`2.70m`、座り 3 本すべて `maxHeadY=365`、1 回目 recap 空・2〜5 回目 recap に名前展開確認）。
+       - `story_practice_defense_01`〜`05`：全 5 本完走（最小距離 `1.70m`〜`2.70m`、座り 2 本すべて `maxHeadY=365`、1 回目 recap 空・2〜5 回目 recap に名前展開確認）。
+       - `story_practice_stamina_01`〜`05`：全 5 本完走（最小距離 `1.70m`〜`2.70m`、座り 2 本すべて `maxHeadY=365`、1 回目 recap 空・2〜5 回目 recap に名前展開確認）。
+    2. **攻撃・守備・スタミナの 1〜5 回目順＋単体はさみ＋5 回目習得 2 人分**：OK
+       - 攻撃（`seed=1002`）：`S1 → T → S2 → S3 → T → S4 → S5`（全回同一 A・B・`HasScript=True`、5 回目締めで `PendingLearnedSkill` 2 人分確認）。
+       - 守備（`seed=1001`）：`T → S1 → S2 → T → S3 → S4 → T → S5`（同上）。
+       - スタミナ（`seed=1005`）：`S1 → T → S2 → T → S3 → S4 → T → S5`（同上）。
+    3. **「前回：」の 1 行**：1 回目は空、2〜5 回目は `前回：...` が出て `{A}`・`{B}` が選手名に展開されることを確認。
+    4. **5 回目締めの「スキルを覚えた！」2 人分**：上記 2 で 3 種とも 2 人分キューを確認（実画面表示は T-083 と共通経路）。
+    5. **セーブ＆ロードと片方移籍**：OK
+       - 2 回目終了後に `CaptureSave` → JSON 往復 → `RestoreSave` し、次の続きものが同一ペアで `step=3`（`story_practice_offense_03`）になることを確認。
+       - 元のセッションで A をスカッド離脱させて日送りすると、次の続きもの組は `step=1`（`story_practice_offense_01`）から開始することを確認。
+    6. **1 年（365 日）進行での非混入**：OK（`seed=2026` で続きもの 11 回・単体 7 回・日常 52 回、単体と日常の `TheaterStage.Pick` に `story_practice_*` 混入 **0 回**）。
+  - **実画面撮影・目視確認（1920×1080・タイトル画面なし・倍速 ×1）**：
+    - `ai/assets/T-084/unity_practice_story_01.png`：`story_practice_offense_01`（ベンチに座るこーひー＋右で笑顔のくじゃく「こーひー、少しだけ残って攻めの練習しない？」、顔くっきり・重なりなし）。
+    - `ai/assets/T-084/unity_practice_story_05.png`：`story_practice_offense_05`（同じ 2 人で 5 回目「続けようって決めた日から、やっとだね」、顔くっきり・重なりなし）。
+  - **後処理**：PlayMode を停止し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認済み。
+- Unity Console のエラー：0 件（`[Theater]` 警告 0 件、プロジェクト由来の新しい警告 0 件）
+- CHANGES_NEXT.md：
+  - `- 居残り練習を5回続ける2人の、続きものの3Dの劇を追加`
+- コミット：（途中コミット `cbb198d` へ撮影 2 枚と最終記録を統合して T-084 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-083 同じ 2 人が居残り練習を 5 回続けると、2 人ともポジションに合ったスキルを 1 つ覚える（作業役）
 - 変えたファイル：`Assets/Scripts/Data/SkillCatalog.cs`、`Assets/Scripts/Core/GameSession.ExtraPractice.cs`、`Assets/Scripts/Core/GameSession.cs`、`Assets/Scripts/Core/GameSaveData.cs`、`Assets/Scripts/Core/HeadlessSimulator.cs`、`Assets/Scripts/UI/SkillTrainingView.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/Core/GameRunner.cs`、`CHANGES_NEXT.md`、`ai/assets/T-083/unity_skill_learned.png`、`ai/assets/T-083/unity_detail_practice.png`、`ai/STATUS.md`、`ai/TASKS.md`
   - （範囲の補足：`GameSession.cs` は月初めの相手クラブ習得呼び出しと日送りの組チェックの 2 行、`GameSaveData.cs` はセーブ項目追加、`HeadlessSimulator.cs` はシミュレーターで「スキルを覚えた！」を出さないための `DismissLearnedSkill` 1 行のみ。いずれも指示の仕様を実現するための最小限の変更）

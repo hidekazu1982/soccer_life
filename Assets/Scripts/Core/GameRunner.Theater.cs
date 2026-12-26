@@ -201,6 +201,7 @@ namespace SoccerClub.Core
         }
 
         static HashSet<string> _practiceTriggers;
+        static readonly HashSet<string> _warnedMissingPracticeScripts = new HashSet<string>();
 
         static string ExtraPracticeTrigger(int stat)
         {
@@ -220,6 +221,14 @@ namespace SoccerClub.Core
                 case 1: return "守備";
                 default: return "スタミナ";
             }
+        }
+
+        /// <summary>続きものの居残り練習の台本 id（例：story_practice_offense_01）。</summary>
+        public static string ExtraPracticeSeriesScriptId(int stat, int step)
+        {
+            if (step < 1) return null;
+            string kind = stat == 0 ? "offense" : (stat == 1 ? "defense" : "stamina");
+            return "story_practice_" + kind + "_" + step.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>居残り練習の単体台本が CSV に 1 本以上あるか調べる（台本を足すだけで劇に切り替わる）。</summary>
@@ -288,12 +297,31 @@ namespace SoccerClub.Core
             return list.ToArray();
         }
 
-        /// <summary>居残り練習を 3D の劇で始める。能力と親密度は今までどおり日の締め（ApplyExtraPractice）で反映する。</summary>
+        /// <summary>
+        /// 居残り練習を 3D の劇で始める。能力と親密度・回数は今までどおり日の締め（ApplyExtraPractice）で反映する。
+        /// 続きものの日は種類と回数から決まった台本 id を再生し、見つからないときだけ 1 回警告を出して単体へ戻す。
+        /// </summary>
         bool StartExtraPracticeTheater(GameSession.ExtraPracticeInfo info)
         {
             if (info == null) return false;
+            if (Main3DHook.Theater == null || TheaterPlaying || !AvatarPhotos.WantsMain3D() || AdvPreviewOpen) return false;
             string trigger = ExtraPracticeTrigger(info.Stat);
             string note = ExtraPracticeStatName(info.Stat) + "が上がった！　親密度が上がった！";
+            if (info.IsSeries)
+            {
+                string scriptId = ExtraPracticeSeriesScriptId(info.Stat, info.SeriesStep);
+                if (!string.IsNullOrEmpty(scriptId) && Main3DHook.Theater.HasScript(scriptId))
+                {
+                    if (StartTheater(TheaterKind.Daily, trigger, info.PlayerIdA, info.PlayerIdB, note, scriptId))
+                        return true;
+                }
+                else if (!string.IsNullOrEmpty(scriptId))
+                {
+                    if (_warnedMissingPracticeScripts.Add(scriptId))
+                        UnityEngine.Debug.LogWarning("[Theater] 居残り練習の続きもの台本が見つからないため単体で再生します: " + scriptId);
+                }
+            }
+
             return StartTheater(TheaterKind.Daily, trigger, info.PlayerIdA, info.PlayerIdB, note);
         }
 

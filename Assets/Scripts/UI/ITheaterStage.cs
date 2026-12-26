@@ -51,6 +51,9 @@ namespace SoccerClub.UI
         /// <summary>合う台本があれば始めて true。無ければ何もせず false（呼んだ側は今までの会話を出す）。</summary>
         bool TryStart(TheaterRequest request);
 
+        /// <summary>指定した script_id の台本が読み込めるか。</summary>
+        bool HasScript(string scriptId);
+
         /// <summary>優勝の場面を始める。始められなければ false。</summary>
         bool TryStartAward(AwardRequest request);
 
