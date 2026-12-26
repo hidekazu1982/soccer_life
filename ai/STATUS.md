@@ -14,6 +14,39 @@
 
 ---
 
+## 2026-12-26 T-082 3D の劇の台本を 20 本足す（作業役）
+- 変えたファイル：`Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`、`CHANGES_NEXT.md`、`ai/assets/T-082/unity_practice.png`、`ai/assets/T-082/unity_story_friend_01.png`、`ai/assets/T-082/unity_story_friend_04.png`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **CSV 置き換え・読み込み確認**：
+    - 既存の `Assets/SoccerLife/Resources/Theater/TheaterScripts.csv`（49 本・47,426 文字）が `ai/assets/T-082/TheaterScripts.csv`（69 本・65,497 文字）の先頭と完全一致することを確認したうえで置き換え（SHA256 一致：`95F922864B75B438893830CBA89BEC4CA25A86F24D99DAA078ABE92165B1CEB8`）。コードは未変更。
+    - `AssetDatabase.Refresh()` 後、`TheaterDirector.LoadScripts()` で合計 **69 本**（追加 20 本すべて読み込み）、`[Theater]` 警告 0 件、`GameSession.HasStory(BestFriend)=True`・`StoryEpisodeCount("story_friend_a")=4`・`GameRunner.HasExtraPracticeTheater(0/1/2)=True` を確認。
+    - `CHANGES_NEXT.md` に指定の 2 行を追記。
+  - **完了条件 1〜4 の確認結果（Unity 6000.3.26f1 実機検証・撮影・目視確認）**：
+    1. **追加 20 本の通し再生・重なり・座り確認**：OK
+       - 居残り練習 6 本（`daily_practice_offense_01/02`・`defense_01/02`・`stamina_01/02`）、親友になるまで 4 話（`story_friend_a_01`〜`04`）、日常 10 本（`daily_talk_05`〜`08`・`daily_assist_03/04`・`daily_rating_03/04`・`daily_loss_03/04`）の全 20 本を `TheaterDirector` で完走（すべて `IsFinished=True`）。
+       - 2 人の最小水平距離は全 20 本で **`0.78m`〜`2.70m`**（重なりなし）。座る台本 12 本すべてで頭部の画面 Y 座標は `433`〜`599`（セリフ窓の上で顔が隠れない）。
+    2. **居残り練習の 3D 劇開始（攻撃・守備・スタミナ）**：OK
+       - PlayMode で 3 種とも `HasExtraPracticeTheater=True`、`TheaterStage.TryStart` で `daily_practice_offense_01`・`daily_practice_defense_02`・`daily_practice_stamina_02` が開始し、結果追記行（`攻撃／守備／スタミナが上がった！　親密度が上がった！`）が付くことを確認。
+    3. **同性友達の注目の組 → `story_friend_a_01`〜`04` → 親友昇格＆昔の会話抑止**：OK
+       - 同性ペア（こじか・ことね）を友達にすると注目の組（`Target=BestFriend`, `StoryId=story_friend_a`, `NextEpisode=1`）が選出され、66 日（3+21+21+21 日）で 1〜4 話が順に再生。
+       - 1 話目は `recap=''`、2 話目 `前回：落ち込んだら声をかけ合おうと約束した。`、3 話目 `前回：落ち込むことねの隣を、こじかが黙って歩いた。`、4 話目 `前回：気まずさを、正直に話し合えた。` が出て、4 話後に `Friend → BestFriend` に昇格。別の同性友達ペア（親密度 70）では `HasStory(BestFriend)=True` により `PendingRelation=null` で昔の会話が出ないことを確認。
+    4. **3D 設定で 1 年（365 日）進行**：OK
+       - 3D 劇の再生：日常 **52 回**、居残り練習 **19 回**（攻撃 3・守備 10・スタミナ 6）、友達になる **33 回**、続きもの **21 回**（親友 13・恋人 5・夫婦 3）。
+       - 昔の会話（`MiniEventDirector.Spotlight`）：**0 回**（居残り練習 0・日常 0・続きもの 0・関係イベント 0）。
+  - **実画面撮影・目視確認（1920×1080・タイトル画面なし）**：
+    - `ai/assets/T-082/unity_practice.png`：`daily_practice_offense_01`（ベンチに座ったえびふらい＋立って話すくり、顔くっきり・重なりなし）。
+    - `ai/assets/T-082/unity_story_friend_01.png`：`story_friend_a_01`（ロッカールームで同性のくり・けい、顔くっきり・重なりなし）。
+    - `ai/assets/T-082/unity_story_friend_04.png`：`story_friend_a_04`（ベンチにくり・けいが並んで座って笑顔で会話、顔が隠れず重なりなし）。
+  - **後処理**：PlayMode を止め、開いているシーンを保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・`[Theater]` 警告 0 件・新しい警告 0 件）
+- CHANGES_NEXT.md：
+  - `- 親友になるまでの続きものの3Dの劇を4話追加`
+  - `- 居残り練習と日常の3Dの劇を16本追加`
+- コミット：（途中コミット `1ce680f` へ撮影 3 枚と記録を統合して T-082 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-081 昔の会話の画面をなくし、居残り練習・友達・日常も全部 3D の劇で見せる（作業役）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：
