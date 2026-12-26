@@ -47,6 +47,7 @@ namespace SoccerClub.UI
 
             /// <summary>関係イベント。最後の吹き出しが出たら A と B の段階を Next に進める。</summary>
             public bool Relation;
+            public bool Story;
             public RelationStage Next;
 
             /// <summary>居残り練習（版 2.11。見せている間はメイン画面の UI を隠す）。</summary>
@@ -65,6 +66,7 @@ namespace SoccerClub.UI
                 B = null;
                 BeatCount = 0;
                 Relation = false;
+                Story = false;
                 Next = RelationStage.None;
                 Practice = false;
                 Background = null;
@@ -100,6 +102,7 @@ namespace SoccerClub.UI
         bool _operating;
         float _friendCheck;
         bool _talkFriend;
+        bool _talkStory;
         RelationStage _talkNext;
         string _talkBackground;
         bool _friendDone;
@@ -243,6 +246,7 @@ namespace SoccerClub.UI
             {
                 if (ExtraPracticeWaiting(session)) PlayExtraPractice(session, crowd);
                 else if (DailyTalkWaiting(session)) PlayDailyTalk(session, crowd);
+                else if (!DeferStoryToday && session.ReadyStory() != null) PlayReadyStory(session, crowd);
                 else if (session.PendingRelation != null) PlayPendingRelation(session, crowd);
             }
 
@@ -293,7 +297,9 @@ namespace SoccerClub.UI
                 if (_talkFriend && !_friendDone && _beat == _beatCount - 1)
                 {
                     _friendDone = true;
-                    if (_talkNext != RelationStage.None)
+                    if (_talkStory)
+                        session.ViewStoryEpisode(_friendA, _friendB);
+                    else if (_talkNext != RelationStage.None)
                         session.CompleteRelationEvent(_friendA, _friendB, _talkNext);
                 }
 
@@ -364,6 +370,7 @@ namespace SoccerClub.UI
             ReleaseExcept(crowd, _play, _next);
             _play.Clear();
             _talkFriend = false;
+            _talkStory = false;
             _talkBackground = null;
             _speakerId = null;
             _speakerName = null;
@@ -431,6 +438,7 @@ namespace SoccerClub.UI
             to.B = from.B;
             to.BeatCount = from.BeatCount;
             to.Relation = from.Relation;
+            to.Story = from.Story;
             to.Next = from.Next;
             for (int i = 0; i < Cue.MaxBeats; i++)
             {
@@ -468,6 +476,7 @@ namespace SoccerClub.UI
             _meetPause = -1f;
             _beatCount = _play.BeatCount;
             _talkFriend = _play.Relation;
+            _talkStory = _play.Story;
             _talkNext = _play.Next;
             _talkBackground = _play.Background;
             _friendDone = false;
@@ -672,6 +681,8 @@ namespace SoccerClub.UI
                 for (int i = 0; i < candidates.Count; i++)
                 {
                     var next = candidates[i].Next;
+                    // 続きものの物語がそろっている目標は、注目の組の劇だけで進める（昔の会話は出さない）。
+                    if (GameSession.HasStory(next)) continue;
                     if (GameSession.RelationEventPriority(next) != priority) continue;
                     var rel = candidates[i].Rel;
                     if (!visible.Contains(rel.PlayerIdA) || !visible.Contains(rel.PlayerIdB)) continue;
@@ -717,6 +728,67 @@ namespace SoccerClub.UI
 
         /// <summary>「友達になる」を 3D の劇で始める（GameRunner が渡す）。</summary>
         public Func<string, string, bool> TheaterFriend { get; set; }
+
+        /// <summary>注目の組の続きものの劇を始める（GameRunner が渡す）。2D 設定や開始できないときは false。</summary>
+        public Func<GameSession.FeaturedStory, bool> TheaterStory { get; set; }
+
+        /// <summary>試合の日・日常の劇・季節の劇・今日すでに劇を見た日は、続きものの劇を次の日へ回す。</summary>
+        public bool DeferStoryToday { get; set; }
+
+        /// <summary>
+        /// 注目の組の吹き出しがタップされた（またはフルオート）。
+        /// 3D の劇が始められれば再生し、始められない（2D 設定など）ときは途中の話は見たことにして進め、
+        /// 最後の話だけ今までの会話で見せて段階を進める。
+        /// </summary>
+        public bool PlayReadyStory(GameSession session, IMainCrowd crowd)
+        {
+            if (SuppressNewEvents || DeferStoryToday || session == null || crowd == null) return false;
+            var slot = session.ReadyStory();
+            if (slot == null) return false;
+            if (Active && _talkFriend) return false;
+            ReleaseCues(crowd);
+            End();
+
+            if (TheaterStory != null && TheaterStory(slot)) return true;
+
+            string unusedScript;
+            bool isFinal;
+            if (!session.TryGetNextStoryScript(slot, out unusedScript, out isFinal)) return false;
+            if (!isFinal)
+                return session.ViewStoryEpisode(slot);
+
+            _crowd = crowd;
+            crowd.CopyVisibleIds(_visible);
+            if (!_visible.Contains(slot.PlayerIdA) || !_visible.Contains(slot.PlayerIdB)) return false;
+            Player a;
+            Player b;
+            StaffMember unused;
+            if (!session.TryClubPerson(slot.PlayerIdA, out a, out unused) || a == null) return false;
+            if (!session.TryClubPerson(slot.PlayerIdB, out b, out unused) || b == null) return false;
+            string lineA;
+            string lineB;
+            string result;
+            if (!RelationEventCatalog.TryPick(slot.Target, a, b, n => UnityEngine.Random.Range(0, n), out lineA, out lineB, out result))
+                return false;
+            _fill = _play;
+            _play.Clear();
+            bool begun = BeginRelation(crowd, a.Id, NameOf(a, null), lineA, b.Id, NameOf(b, null), lineB, result, slot.Target);
+            if (begun && _fill != null) _fill.Story = true;
+            _fill = null;
+            if (!begun || !_play.Armed)
+            {
+                _play.Clear();
+                return false;
+            }
+
+            _gathering = true;
+            _gatherTime = 0f;
+            _meetPause = -1f;
+            _nextAttempted = false;
+            _idle = 0f;
+            _retry = 0f;
+            return true;
+        }
 
         /// <summary>関係イベントのアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
         public bool PlayPendingRelation(GameSession session, IMainCrowd crowd)
@@ -1245,6 +1317,7 @@ namespace SoccerClub.UI
             _beat = 0;
             _beatCount = 0;
             _talkFriend = false;
+            _talkStory = false;
             _talkBackground = null;
             _friendDone = false;
             _friendA = null;

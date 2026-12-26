@@ -69,8 +69,19 @@ namespace SoccerLife.Theater
             if (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen()) return false;
             if (_scripts == null) _scripts = TheaterDirector.LoadScripts();
 
-            var recent = LoadRecent();
-            var script = Pick(_scripts, request, recent, n => Random.Range(0, n));
+            bool fixedScript = !string.IsNullOrEmpty(request.ScriptId);
+            List<string> recent = null;
+            TheaterScriptDef script;
+            if (fixedScript)
+            {
+                script = FindScriptById(_scripts, request.ScriptId);
+            }
+            else
+            {
+                recent = LoadRecent();
+                script = Pick(_scripts, request, recent, n => Random.Range(0, n));
+            }
+
             if (script == null) return false;
 
             var actors = new[] { Actor("A", request.A), Actor("B", request.B) };
@@ -91,8 +102,20 @@ namespace SoccerLife.Theater
             _pressed = false;
             _autoTime = 0f;
             _autoStep = -1;
-            if (request.Kind != TheaterKind.Season) SaveRecent(recent, script.ScriptId);
+            if (!fixedScript && request.Kind != TheaterKind.Season && recent != null)
+                SaveRecent(recent, script.ScriptId);
             return true;
+        }
+
+        static TheaterScriptDef FindScriptById(IList<TheaterScriptDef> scripts, string scriptId)
+        {
+            if (scripts == null || string.IsNullOrEmpty(scriptId)) return null;
+            for (int i = 0; i < scripts.Count; i++)
+            {
+                if (scripts[i] != null && scripts[i].ScriptId == scriptId) return scripts[i];
+            }
+
+            return null;
         }
 
         public bool TryStartAward(AwardRequest request)

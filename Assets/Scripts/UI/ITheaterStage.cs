@@ -29,6 +29,9 @@ namespace SoccerClub.UI
 
         /// <summary>結果の文の下に足す 1 行（親密度やコンディションの変化）。空なら足さない。</summary>
         public string Note;
+
+        /// <summary>決まった台本をそのまま始めるときの script_id（続きものなど）。空なら Pick で選ぶ。</summary>
+        public string ScriptId;
     }
 
     /// <summary>優勝の場面。並ぶ人は、キャプテン（まん中でカップを持つ人）・GK・そのほかの順。</summary>

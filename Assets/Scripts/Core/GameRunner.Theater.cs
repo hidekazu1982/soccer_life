@@ -17,6 +17,9 @@ namespace SoccerClub.Core
         bool _theaterAward;
         string _theaterFriendA;
         string _theaterFriendB;
+        string _theaterStoryA;
+        string _theaterStoryB;
+        System.DateTime _theaterPlayedDate;
 
         static bool TheaterPlaying
         {
@@ -28,6 +31,7 @@ namespace SoccerClub.Core
         {
             _miniEvents.TheaterDaily = StartDailyTheater;
             _miniEvents.TheaterFriend = StartFriendTheater;
+            _miniEvents.TheaterStory = StartStoryTheater;
             if (TheaterPlaying)
             {
                 _theaterShown = true;
@@ -45,9 +49,13 @@ namespace SoccerClub.Core
         {
             string a = _theaterFriendA;
             string b = _theaterFriendB;
+            string storyA = _theaterStoryA;
+            string storyB = _theaterStoryB;
             bool season = _theaterSeason;
             _theaterFriendA = null;
             _theaterFriendB = null;
+            _theaterStoryA = null;
+            _theaterStoryB = null;
             _theaterSeason = false;
             bool award = _theaterAward;
             _theaterAward = false;
@@ -61,6 +69,8 @@ namespace SoccerClub.Core
 
             if (OpenChampions(false)) return; // デバッグメニューから見たとき
 
+            if (!string.IsNullOrEmpty(storyA) && !string.IsNullOrEmpty(storyB))
+                Session.ViewStoryEpisode(storyA, storyB);
             if (!string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b))
                 Session.CompleteRelationEvent(a, b, RelationStage.Friend);
             if (season && _phase == DayPhase.Story && IsSeasonalMeeting())
@@ -70,7 +80,7 @@ namespace SoccerClub.Core
             }
         }
 
-        bool StartTheater(TheaterKind kind, string trigger, string idA, string idB, string note)
+        bool StartTheater(TheaterKind kind, string trigger, string idA, string idB, string note, string scriptId = null)
         {
             if (Main3DHook.Theater == null || TheaterPlaying || !AvatarPhotos.WantsMain3D() || AdvPreviewOpen) return false;
             if (Session == null || Session.PlayerClub == null) return false;
@@ -87,11 +97,13 @@ namespace SoccerClub.Core
                 A = a,
                 B = b,
                 EmblemIndex = Session.PlayerClub.EmblemIndex,
-                Note = note
+                Note = note,
+                ScriptId = scriptId
             });
             if (started)
             {
                 _theaterShown = true;
+                _theaterPlayedDate = Session.Time.CurrentDate.Date;
                 Main3DHook.Theater.Auto = _autoPlay || _fullAuto;
             }
 
@@ -193,6 +205,48 @@ namespace SoccerClub.Core
             _theaterFriendA = idA;
             _theaterFriendB = idB;
             return true;
+        }
+
+        /// <summary>注目の組の続きものの劇。決まった台本 id を再生し、最後まで終わったら ViewStoryEpisode を呼ぶ。</summary>
+        bool StartStoryTheater(GameSession.FeaturedStory slot)
+        {
+            if (Session == null || slot == null) return false;
+            string scriptId;
+            bool isFinal;
+            if (!Session.TryGetNextStoryScript(slot, out scriptId, out isFinal)) return false;
+            string note = isFinal ? null : "親密度が上がった！";
+            if (!StartTheater(TheaterKind.Relation, null, slot.PlayerIdA, slot.PlayerIdB, note, scriptId))
+                return false;
+            _theaterStoryA = slot.PlayerIdA;
+            _theaterStoryB = slot.PlayerIdB;
+            return true;
+        }
+
+        /// <summary>今日は続きものの劇を次の日へ回すべきか（試合の日・日常の劇・季節の劇・今日すでに劇を見た日）。</summary>
+        bool StoryDeferredToday()
+        {
+            if (Session == null) return true;
+            var today = Session.Time.CurrentDate.Date;
+            if (PlayerFixtureToday() != null) return true;
+            if (Session.TodayDailyTalk != null) return true;
+            if (_theaterPlayedDate == today) return true;
+            return false;
+        }
+
+        /// <summary>3D の劇を始められない設定（2D など）のとき、途中の話は自動で見たことにして進める。</summary>
+        void AdvanceFallbackStoryEpisodes()
+        {
+            if (Session == null || (AvatarPhotos.WantsMain3D() && Main3DHook.Theater != null)) return;
+            if (StoryDeferredToday()) return;
+            for (int guard = 0; guard < GameSession.MaxLoveStories + GameSession.MaxFriendshipStories + 2; guard++)
+            {
+                var ready = Session.ReadyStory();
+                if (ready == null) break;
+                string unused;
+                bool isFinal;
+                if (!Session.TryGetNextStoryScript(ready, out unused, out isFinal) || isFinal) break;
+                if (!Session.ViewStoryEpisode(ready)) break;
+            }
         }
 
         /// <summary>季節のイベントの朝。台本のある季節だけ劇で見せる（親密度は OpenSeasonal で反映ずみ）。</summary>

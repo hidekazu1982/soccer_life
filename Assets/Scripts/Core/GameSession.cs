@@ -145,6 +145,11 @@ namespace SoccerClub.Core
             get
             {
                 if (_relationBubble == null) return null;
+                if (HasStory(_relationBubble.Next))
+                {
+                    _relationBubble = null;
+                    return null;
+                }
                 var today = Time.CurrentDate.Date;
                 if ((today - _relationBubble.Since.Date).TotalDays >= RelationBubbleDays)
                 {

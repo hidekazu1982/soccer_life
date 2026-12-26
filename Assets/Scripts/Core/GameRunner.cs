@@ -347,6 +347,9 @@ namespace SoccerClub.Core
             Session.StateChanged += OnSessionChanged;
             _playerFixtureCached = false;
             _matchDayWait = -1f;
+            _theaterPlayedDate = default;
+            _theaterStoryA = null;
+            _theaterStoryB = null;
             Main3DHook.SquadExitToStadium = false;
             _squadDepartureDate = DateTime.MinValue;
             _crowd = CreateMainCrowd();
@@ -3345,8 +3348,21 @@ namespace SoccerClub.Core
             }
 
             bool isMatchDay = PlayerFixtureToday() != null;
+            // 注目の組（続きものの劇）。見るまで消えない。試合の日・日常の劇・季節の劇と重なったら次の日へ回す。
+            var readyStory = !isMatchDay && !StoryDeferredToday() ? Session.ReadyStory() : null;
+            if (!opened && castShown && readyStory != null)
+            {
+                if (DrawHeadBubble(readyStory.PlayerIdA, RelationBubbleKind(readyStory.Target), now, index++))
+                {
+                    _crowd.ClearSelection();
+                    if (!_miniEvents.PlayReadyStory(Session, _crowd))
+                        _status = "2人がそろっていません。少し待ってから、もう一度タップしてください。";
+                    opened = true;
+                }
+            }
+
             var relation = Session.PendingRelation;
-            if (!opened && castShown && !isMatchDay && relation != null)
+            if (!opened && castShown && !isMatchDay && relation != null && !_bubbleHolders.Contains(relation.A))
             {
                 // 版 1.62 から、相手（B）が画面にいなくても話しかけるほうの頭上にアイコンを出し続ける（期限まで消さない）。
                 if (DrawHeadBubble(relation.A, RelationBubbleKind(relation.Next), now, index++))
@@ -3695,8 +3711,10 @@ namespace SoccerClub.Core
                 && !Session.IsClosedPeriod(Session.Time.CurrentDate);
             // 友達イベントは、メイン画面が見えているときだけ（操作中でも）割り込ませる。
             bool canShow = !CoveringScreen && !_dialogs.IsOpen;
+            if (canShow && castPresent) AdvanceFallbackStoryEpisodes();
             _miniEvents.AutoPlayPending = _fullAuto;
             _miniEvents.SuppressNewEvents = PlayerFixtureToday() != null;
+            _miniEvents.DeferStoryToday = StoryDeferredToday();
             _miniEvents.Reserved = _bubbleHolders;
             _miniEvents.Tick(Session, _crowd, castPresent, deltaTime, canShow);
             TickPickups(deltaTime, castPresent && canShow);

@@ -14,6 +14,39 @@
 
 ---
 
+## 2026-12-26 T-080 続きものの劇で親友・恋人・夫婦になるようにし、昔の会話で進むのを止める（作業役）
+- 変えたファイル：`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`Assets/Scripts/Core/GameSession.cs`、`CHANGES_NEXT.md`、`ai/assets/T-080/unity_story_bubble.png`、`ai/assets/T-080/unity_story_last.png`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **実装完了・コンパイル OK（エラー 0 件・新しい警告 0 件）**：
+    - `ITheaterStage.cs`・`TheaterStage.cs`：`TheaterRequest.ScriptId` を追加し、台本 id 指定時は `Pick` の抽選と「最近見た 8 本」を通さずに該当台本を直接再生するように変更。
+    - `GameRunner.Theater.cs`：`StartStoryTheater`（途中話は結果に「親密度が上がった！」、最終話は台本の文のみ、完了時の `FinishTheater` で `ViewStoryEpisode` を呼ぶ）、同日競合回避 `StoryDeferredToday`（試合の日・日常の劇・季節の劇・同日劇再生済みは翌日回し）、2D 設定など 3D 劇を始められないときの途中話自動進行 `AdvanceFallbackStoryEpisodes` を実装。
+    - `GameRunner.cs`：メイン画面で `Session.ReadyStory()` の 1 人目の頭上に関係イベントと同じ吹き出しを表示（見るまで消えない、タップで `PlayReadyStory`）、`AttachSession` で同日劇記録を初期化。
+    - `MiniEventDirector.cs`：`TryRelation` から `HasStory(next)` の目標を除外、`TheaterStory`・`DeferStoryToday`・`PlayReadyStory`（フルオート自動開始、2D フォールバック時の途中話自動進行＋最終話の `RelationEventCatalog` 会話＆完了時 `ViewStoryEpisode` 呼び出し）を実装。
+    - `GameSession.cs`：古いセーブで `HasStory` 対象の `PendingRelation` が残っていた場合にクリアする処理を追加。
+    - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **完了条件 1〜4 の確認結果（Unity 6000.3.26f1 PlayMode 実機検証・撮影・目視照合）**：
+    1. 恋章・夫婦章の全 10 話進行：OK
+       - 恋章：`story_love_a_01`〜`05` が同じ A・B で順に再生（1 話目 recap 空、2 話目 `前回：鼻歌を聞かれて、少し仲良くなった。`、1 話目 note `親密度が上がった！`、5 話目 note 空）→ 5 話後に `Lover` になり、同じ A・B のまま夫婦章（`story_love_b` 1 話目）へ継続。
+       - 夫婦章：`story_love_b_01`〜`05` が同じ A・B で順に再生（1 話目 `前回：告白が実り、恋人になった。`、1 話目 note `親密度が上がった！`、5 話目 note 空）→ 5 話後に `Married` を確認。
+    2. 昔の会話の抑止：OK
+       - `MiniEventDirector` で異性ペア（親密度 70）は `Lover` の昔の会話に出ず（`loverOfferedOld=False`）、同性ペア（親密度 70・台本なし）は `BestFriend` の昔の会話に出る（`bfOfferedOld=True`）ことを確認。
+    3. 吹き出し残存・フルオート実フレーム完走・途中セーブ＆ロード：OK
+       - 5 日経過しても `ReadyStory` が消えずに残ること、3 話目途中でセーブ→JSON 往復→復元して同じ組・同じ話から続くことを確認。
+       - フルオート実フレーム（PlayMode）で `story_love_a_05` がタップなしに自動開始し、スキップせず最後まで流れて `ViewStoryEpisode` により `Friend → Lover` に昇格し、同じ 2 人（くり・えびふらい）のまま夫婦章 `story_love_b#1`（Target=`Married`）へ継続することを確認。
+    4. 2D 設定フォールバック：OK
+       - `main_view_3d = 0` で 1〜4 話が自動で進み、5 話目は `PlayReadyStory` で昔の会話が始まり、最終 beat で `Lover` に昇格して夫婦章へ進むことを確認。
+  - **実画面撮影・目視確認（1920×1080・タイトル画面なし）**：
+    - `ai/assets/T-080/unity_story_bubble.png`：平日の 3D メイン画面で、注目の組の 1 人目（くり）の頭上に恋の関係イベントと同じハートの吹き出しが表示されていることを目視確認。
+    - `ai/assets/T-080/unity_story_last.png`：`story_love_a_05` の最終結果画面（「くりとえびふらいは恋人になった。」・追記行なし、タイトル画面なし、倍速 ×1）を目視確認。
+  - **後処理**：PlayMode を停止し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・プロジェクト由来の新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：
+  - `- 親友・恋人・夫婦になるまでを、続きものの3Dの劇で見せる機能を追加`
+- コミット：（途中コミット `7fe091b` へ撮影 2 枚と最終記録を統合して T-080 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-079 続きものの劇の「注目の組」のしくみとセーブ（作業役）
 - 変えたファイル：`Assets/Scripts/Core/GameSession.Story.cs`、`Assets/Scripts/Core/GameSession.Story.cs.meta`、`Assets/Scripts/Core/GameSession.cs`、`Assets/Scripts/Core/GameSession.Save.cs`、`Assets/Scripts/Core/GameSaveData.cs`、`Assets/Scripts/Personnel/RelationshipService.cs`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：
