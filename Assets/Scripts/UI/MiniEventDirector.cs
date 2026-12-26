@@ -732,13 +732,19 @@ namespace SoccerClub.UI
         /// <summary>注目の組の続きものの劇を始める（GameRunner が渡す）。2D 設定や開始できないときは false。</summary>
         public Func<GameSession.FeaturedStory, bool> TheaterStory { get; set; }
 
+        /// <summary>居残り練習を 3D の劇で始める（GameRunner が渡す）。台本が無い間や 2D 設定は false。</summary>
+        public Func<GameSession.ExtraPracticeInfo, bool> TheaterExtraPractice { get; set; }
+
+        /// <summary>居残り練習のきっかけに対応する台本が CSV にあるか（無い間だけ昔の会話を残す）。</summary>
+        public Func<int, bool> HasExtraPracticeTheater { get; set; }
+
         /// <summary>試合の日・日常の劇・季節の劇・今日すでに劇を見た日は、続きものの劇を次の日へ回す。</summary>
         public bool DeferStoryToday { get; set; }
 
         /// <summary>
         /// 注目の組の吹き出しがタップされた（またはフルオート）。
-        /// 3D の劇が始められれば再生し、始められない（2D 設定など）ときは途中の話は見たことにして進め、
-        /// 最後の話だけ今までの会話で見せて段階を進める。
+        /// 3D の劇が始められれば再生し、始められないときは 2D 設定なら途中の話は見たことにして進めて
+        /// 最後の話だけ今までの会話で見せる。3D 設定で劇が始められないときは昔の会話を出さずに進める。
         /// </summary>
         public bool PlayReadyStory(GameSession session, IMainCrowd crowd)
         {
@@ -750,6 +756,9 @@ namespace SoccerClub.UI
             End();
 
             if (TheaterStory != null && TheaterStory(slot)) return true;
+
+            if (AvatarPhotos.WantsMain3D())
+                return session.ViewStoryEpisode(slot);
 
             string unusedScript;
             bool isFinal;
@@ -799,7 +808,23 @@ namespace SoccerClub.UI
             if (Active && _talkFriend) return false;
             ReleaseCues(crowd);
             End();
-            if (pending.Next == RelationStage.Friend && TheaterFriend != null && TheaterFriend(pending.A, pending.B)) return true;
+            if (pending.Next == RelationStage.Friend)
+            {
+                if (TheaterFriend != null && TheaterFriend(pending.A, pending.B)) return true;
+                if (AvatarPhotos.WantsMain3D())
+                {
+                    // 3D 設定で劇が始められないときは、昔の会話を出さずに段階を進めて日を止めない。
+                    session.CompleteRelationEvent(pending.A, pending.B, pending.Next);
+                    return true;
+                }
+            }
+            else if (AvatarPhotos.WantsMain3D() && GameSession.HasStory(pending.Next))
+            {
+                // 台本がそろっている目標は昔の会話を出さない（台本待ちの親友だけ例外）。
+                session.CompleteRelationEvent(pending.A, pending.B, pending.Next);
+                return true;
+            }
+
             _crowd = crowd;
             crowd.CopyVisibleIds(_visible);
             if (!_visible.Contains(pending.A) || !_visible.Contains(pending.B)) return false;
@@ -842,13 +867,27 @@ namespace SoccerClub.UI
             return !SuppressNewEvents && session != null && ExtraPracticeWaiting(session);
         }
 
-        /// <summary>居残り練習のアイコンがタップされた。2人が画面にいれば、立ち絵の画面で始める。</summary>
+        /// <summary>居残り練習のアイコンがタップされた。台本があれば 3D の劇で始め、無ければ今までの会話で見せる。</summary>
         public bool PlayExtraPractice(GameSession session, IMainCrowd crowd)
         {
             if (SuppressNewEvents || session == null || crowd == null || !ExtraPracticeWaiting(session)) return false;
             if (Active && _talkFriend) return false;
             ReleaseCues(crowd);
             End();
+            var info = session.TodayExtraPractice;
+            if (TheaterExtraPractice != null && TheaterExtraPractice(info))
+            {
+                _seen.Add(ExtraPracticeKey(info));
+                return true;
+            }
+
+            if (AvatarPhotos.WantsMain3D() && HasExtraPracticeTheater != null && HasExtraPracticeTheater(info.Stat))
+            {
+                // 台本があるのに 3D 劇を始められないときは、昔の会話を出さずに進める（能力と親密度は日の締めで反映）。
+                _seen.Add(ExtraPracticeKey(info));
+                return true;
+            }
+
             _crowd = crowd;
             crowd.CopyVisibleIds(_visible);
             _fill = _play;
@@ -936,6 +975,13 @@ namespace SoccerClub.UI
             End();
             if (TheaterDaily != null && TheaterDaily(session.TodayDailyTalk))
             {
+                _seen.Add(DailyTalkKey(session.TodayDailyTalk));
+                return true;
+            }
+
+            if (AvatarPhotos.WantsMain3D())
+            {
+                // 3D 設定で劇が始められないときは、昔の会話を出さずに進める（親密度とコンディションは日の締めで反映）。
                 _seen.Add(DailyTalkKey(session.TodayDailyTalk));
                 return true;
             }

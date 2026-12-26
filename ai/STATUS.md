@@ -14,6 +14,37 @@
 
 ---
 
+## 2026-12-26 T-081 昔の会話の画面をなくし、居残り練習・友達・日常も全部 3D の劇で見せる（作業役）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **実装（コンパイル OK・エラー 0 件・新しい警告 0 件）**：
+    - `TheaterStage.cs`：`Pick` で合う台本を未視聴（`exactFresh`→`anyoneFresh`）と視聴済み（`exactStale`→`anyoneStale`）に分け、どちらかに未視聴があればそちらを優先し、合う台本がすべて「最近見た」に入っているときは null を返さず、`exactStale`→`anyoneStale` の優先順で `recent` の中でいちばん前に見たものを返すように変更（季節と続きものは未変更）。
+    - `GameRunner.Theater.cs`：居残り練習を 3D 劇で始める `StartExtraPracticeTheater`（種類 `Daily`、きっかけ `Stat` 0＝「居残り攻撃」・1＝「居残り守備」・2＝「居残りスタミナ」、結果追記 `攻撃／守備／スタミナが上がった！　親密度が上がった！`）と、CSV に単体台本が 1 本以上あるか調べる `HasExtraPracticeTheater` を追加し、`UpdateTheater` で `MiniEventDirector` へ接続。
+    - `MiniEventDirector.cs`：`PlayExtraPractice` で `TheaterExtraPractice` を先に試すように変更。3D 設定（`AvatarPhotos.WantsMain3D()`）で劇が始められないときは、台本待ちの例外（居残り練習の該当きっかけ台本が CSV にまだ無い間、および `HasStory` が false の目標＝親友）を除き、昔の会話（`MiniEventSpotlight`）へ落とさずに**何も出さずに進める**方式にした（日常・居残り練習は `_seen` に記録して日の締めで反映、友達になる・続きものは進行を反映して日が止まらないようにした）。2D 設定（`!AvatarPhotos.WantsMain3D()`）では従来の昔の会話をすべて維持。
+    - `CHANGES_NEXT.md` に指定の 1 行を追記。
+  - **完了条件 1〜4 の確認結果（Unity 6000.3.26f1 実機検証）**：
+    1. `TheaterStage.Pick` の最古フォールバック（EditMode）：OK
+       - 友達になる 6 本（すべて `recent` 済み）：先頭（最古）`relation_friend_03 → 01 → 05 → 02 → 06 → 04 → 03 → 01` の順で返り、2 回連続なし（`FriendOldestFirst=True, FriendConsec=False`）。
+       - 日常（きっかけ「なし」5 本・すべて `recent` 済み）：最古から順に返り 2 回連続なし（`DailyOldestMatch=True, DailyConsec=False`）。
+       - 段階一致（`exact`）が既読でも「誰でも」（`anyone`）に未読があれば未読が先（`FreshAnyoneFirst=True`）、両方既読なら段階一致が先（`BothStaleExactFirst=True`）。
+    2. 居残り練習の劇・試し台本検証（PlayMode）：OK
+       - 台本なし（現 CSV、`HasCsv=False`）：`PlayExtraPractice` で従来の昔の会話が開始（`EP3DNoScriptLegacy=True`）。
+       - 試しの台本（`daily_practice_test_01`・`居残り攻撃`・メモリ上のみ、未コミット）を 1 本追加：`PlayExtraPractice` で 3D 劇が開始（`TheaterWithScript=True`）、結果追記 `'攻撃が上がった！　親密度が上がった！'`。劇の再生中・終了直後は未反映（`Applied=False`・親密度 `45→45`）、次の `AdvanceDay()` の日の締めで 1 回だけ反映（`Applied=True`・親密度 `45→50` (+5)・攻撃 `+2.00`・日付進行 `True`）。
+       - 3D 設定で劇が開始できない場合（`Main3DHook.Theater = null` 模擬）：昔の会話を出さずに進行（`Daily3DFailNoLegacy=True`）。
+    3. 3D 設定で 1 年（365 日）進行したときの昔の会話の回数と理由（PlayMode）：OK
+       - 3D 劇の再生：日常 **52 回**、友達になる **49 回**、続きもの **7 回**、居残り練習 **0 回**（CSV に台本未投入のため）。
+       - 昔の会話が出た回数：**居残り練習 1 回**（台本待ちの例外）・**親友になる 14 回**（台本待ちの例外）。**日常 0 回・友達になる 0 回・続きもの 0 回・その他 0 回**（台本待ちの例外以外は 0 回）。
+    4. 2D 設定（`main_view_3d = 0`）での昔の会話（PlayMode）：OK
+       - 居残り練習・日常・友達になる・続きもの最終話のすべてで従来の昔の会話が開始することを確認（`EP=True, Daily=True, Friend=True, StoryLast=True`）。確認後 `main_view_3d = 1` へ復元。
+  - **後処理**：PlayMode を停止し、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・新しい警告 0 件）
+- CHANGES_NEXT.md：
+  - `- 友達や日常のできごとで、昔の会話画面が出ないように変更`
+- コミット：（途中コミット `5c280e6` へ最終記録を統合して T-081 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-080 続きものの劇で親友・恋人・夫婦になるようにし、昔の会話で進むのを止める（作業役）
 - 変えたファイル：`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/MiniEventDirector.cs`、`Assets/Scripts/Core/GameSession.cs`、`CHANGES_NEXT.md`、`ai/assets/T-080/unity_story_bubble.png`、`ai/assets/T-080/unity_story_last.png`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

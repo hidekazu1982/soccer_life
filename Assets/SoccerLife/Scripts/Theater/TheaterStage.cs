@@ -140,28 +140,68 @@ namespace SoccerLife.Theater
 
         /// <summary>
         /// 種類・きっかけ・関係・条件に合う台本から 1 本選ぶ。続きものの話は選ばない。
-        /// その関係だけの台本があれば「誰でも」より先に使う。最近見た物しか無ければ null（今までの会話に任せる）。
+        /// その関係だけの台本があれば「誰でも」より先に使う。
+        /// どちらかにまだ見ていない台本があればそれを先に使い、合う台本が全部「最近見た」に入っていれば
+        /// その中でいちばん前に見たものを返す（季節の劇は「最近見た」を見ない）。
         /// </summary>
         public static TheaterScriptDef Pick(IList<TheaterScriptDef> scripts, TheaterRequest request, ICollection<string> recent, System.Func<int, int> random)
         {
-            if (scripts == null) return null;
+            if (scripts == null || request == null) return null;
             string kind = request.Kind == TheaterKind.Season ? "season" : request.Kind == TheaterKind.Relation ? "relation" : "daily";
             string stage = StageLabel(request.Stage);
-            var exact = new List<TheaterScriptDef>();
-            var anyone = new List<TheaterScriptDef>();
+            Dictionary<string, int> recentRank = null;
+            if (request.Kind != TheaterKind.Season && recent != null && recent.Count > 0)
+            {
+                recentRank = new Dictionary<string, int>();
+                int order = 0;
+                foreach (var id in recent)
+                {
+                    if (!string.IsNullOrEmpty(id)) recentRank[id] = order++;
+                }
+            }
+
+            var exactFresh = new List<TheaterScriptDef>();
+            var anyoneFresh = new List<TheaterScriptDef>();
+            var exactStale = new List<TheaterScriptDef>();
+            var anyoneStale = new List<TheaterScriptDef>();
             for (int i = 0; i < scripts.Count; i++)
             {
                 var s = scripts[i];
                 if (s == null || s.Kind != kind || s.Trigger != request.Trigger || !string.IsNullOrEmpty(s.Story)) continue;
                 if (request.Kind == TheaterKind.Daily && NotForDaily.Contains(s.ScriptId)) continue;
-                if (request.Kind != TheaterKind.Season && recent != null && recent.Contains(s.ScriptId)) continue;
                 if (!FitsPair(s, request.A, request.B)) continue;
-                if (s.Stage == stage) exact.Add(s);
-                else if (string.IsNullOrEmpty(s.Stage) || s.Stage == "誰でも") anyone.Add(s);
+                bool seen = recentRank != null && recentRank.ContainsKey(s.ScriptId);
+                if (s.Stage == stage)
+                {
+                    if (seen) exactStale.Add(s);
+                    else exactFresh.Add(s);
+                }
+                else if (string.IsNullOrEmpty(s.Stage) || s.Stage == "誰でも")
+                {
+                    if (seen) anyoneStale.Add(s);
+                    else anyoneFresh.Add(s);
+                }
             }
 
-            var pool = exact.Count > 0 ? exact : anyone;
-            return pool.Count > 0 ? pool[Mathf.Clamp(random(pool.Count), 0, pool.Count - 1)] : null;
+            var freshPool = exactFresh.Count > 0 ? exactFresh : anyoneFresh;
+            if (freshPool.Count > 0)
+                return freshPool[Mathf.Clamp(random(freshPool.Count), 0, freshPool.Count - 1)];
+
+            var stalePool = exactStale.Count > 0 ? exactStale : anyoneStale;
+            if (stalePool.Count == 0) return null;
+
+            TheaterScriptDef oldest = stalePool[0];
+            int oldestRank = recentRank[oldest.ScriptId];
+            for (int i = 1; i < stalePool.Count; i++)
+            {
+                int rank = recentRank[stalePool[i].ScriptId];
+                if (rank < oldestRank)
+                {
+                    oldest = stalePool[i];
+                    oldestRank = rank;
+                }
+            }
+            return oldest;
         }
 
         static bool FitsPair(TheaterScriptDef s, Player a, Player b)

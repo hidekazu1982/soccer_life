@@ -30,6 +30,8 @@ namespace SoccerClub.Core
         bool UpdateTheater()
         {
             _miniEvents.TheaterDaily = StartDailyTheater;
+            _miniEvents.TheaterExtraPractice = StartExtraPracticeTheater;
+            _miniEvents.HasExtraPracticeTheater = HasExtraPracticeTheater;
             _miniEvents.TheaterFriend = StartFriendTheater;
             _miniEvents.TheaterStory = StartStoryTheater;
             if (TheaterPlaying)
@@ -196,6 +198,103 @@ namespace SoccerClub.Core
 
             return StartTheater(TheaterKind.Daily, trigger, info.PlayerIdA, info.PlayerIdB,
                 "親密度が上がった！　コンディションが上がった！");
+        }
+
+        static HashSet<string> _practiceTriggers;
+
+        static string ExtraPracticeTrigger(int stat)
+        {
+            switch (stat)
+            {
+                case 0: return "居残り攻撃";
+                case 1: return "居残り守備";
+                default: return "居残りスタミナ";
+            }
+        }
+
+        static string ExtraPracticeStatName(int stat)
+        {
+            switch (stat)
+            {
+                case 0: return "攻撃";
+                case 1: return "守備";
+                default: return "スタミナ";
+            }
+        }
+
+        /// <summary>居残り練習の単体台本が CSV に 1 本以上あるか調べる（台本を足すだけで劇に切り替わる）。</summary>
+        public static bool HasExtraPracticeTheater(int stat)
+        {
+            if (_practiceTriggers == null) LoadPracticeTriggers();
+            return _practiceTriggers.Contains(ExtraPracticeTrigger(stat));
+        }
+
+        public static void ReloadPracticeTriggers()
+        {
+            _practiceTriggers = null;
+        }
+
+        static void LoadPracticeTriggers()
+        {
+            _practiceTriggers = new HashSet<string>();
+            var asset = UnityEngine.Resources.Load<UnityEngine.TextAsset>("Theater/TheaterScripts");
+            if (asset == null || string.IsNullOrEmpty(asset.text)) return;
+            var lines = asset.text.Split('\n');
+            if (lines.Length <= 1) return;
+            var header = SplitCsvRow(lines[0]);
+            int kindCol = System.Array.IndexOf(header, "kind");
+            int triggerCol = System.Array.IndexOf(header, "trigger");
+            int storyCol = System.Array.IndexOf(header, "story");
+            if (kindCol < 0 || triggerCol < 0) return;
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string line = lines[i].TrimEnd('\r');
+                if (line.Length == 0) continue;
+                var cols = SplitCsvRow(line);
+                if (cols.Length <= kindCol || cols.Length <= triggerCol) continue;
+                if (cols[kindCol].Trim() != "daily") continue;
+                if (storyCol >= 0 && cols.Length > storyCol && cols[storyCol].Trim().Length > 0) continue;
+                string trig = cols[triggerCol].Trim();
+                if (trig == "居残り攻撃" || trig == "居残り守備" || trig == "居残りスタミナ")
+                    _practiceTriggers.Add(trig);
+            }
+        }
+
+        static string[] SplitCsvRow(string line)
+        {
+            var list = new List<string>();
+            var sb = new System.Text.StringBuilder();
+            bool inQuote = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (inQuote)
+                {
+                    if (c == '"')
+                    {
+                        if (i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                        else inQuote = false;
+                    }
+                    else sb.Append(c);
+                }
+                else
+                {
+                    if (c == '"') inQuote = true;
+                    else if (c == ',') { list.Add(sb.ToString()); sb.Length = 0; }
+                    else sb.Append(c);
+                }
+            }
+            list.Add(sb.ToString());
+            return list.ToArray();
+        }
+
+        /// <summary>居残り練習を 3D の劇で始める。能力と親密度は今までどおり日の締め（ApplyExtraPractice）で反映する。</summary>
+        bool StartExtraPracticeTheater(GameSession.ExtraPracticeInfo info)
+        {
+            if (info == null) return false;
+            string trigger = ExtraPracticeTrigger(info.Stat);
+            string note = ExtraPracticeStatName(info.Stat) + "が上がった！　親密度が上がった！";
+            return StartTheater(TheaterKind.Daily, trigger, info.PlayerIdA, info.PlayerIdB, note);
         }
 
         /// <summary>「友達になる」だけ。段階は、劇が最後まで終わったときに進める。</summary>
