@@ -3,6 +3,8 @@
 # unity なら Unity でこのプロジェクトを開く。unity-restart なら、固まっているときだけ Unity を閉じて開き直す。
 # notify なら、スマホへ試しの通知を送るだけ。始まりと終わりにも notify.ps1 で通知を送る。
 # Antigravity を動かす間は unity-guard.ps1 が見張り、固まったら開き直す（Builds\unity-guard.txt に off と書くと見張らない）。
+# review なら、確認役（Claude Code）だけを動かす。review-check なら、Claude Code が使えるかを確かめるだけ（review-run.ps1）。
+# Antigravity が終わったあとは、「確認待ち」のタスクを Claude Code が続けて確認する（Builds\auto-review.txt に off と書くとしない）。
 # register ならタスクの設定を登録し直す。それ以外は中身に関係なく、決まった bat だけを動かす。
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -78,6 +80,29 @@ if ($text -eq "register") {
     exit 0
 }
 
+# 確認役（Claude Code）を動かし、結果を記録と通知に出す。確認するものが無いときは黙って終わる
+function Invoke-Review {
+    try { $r = "$(& (Join-Path $PSScriptRoot "review-run.ps1"))" }
+    catch { $r = "FAILED $($_.Exception.Message)" }
+    if ($r -eq "OFF") { return }
+    Write-Status "REVIEW $r"
+    if ($r -like "NONE*") { return }
+    if ($r -like "DONE*") { Send-Notice "確認が終わりました" ($r -replace '^DONE\s*', '') "mag" 4 }
+    else { Send-Notice "確認が終わりませんでした" "Claude に状況を聞いてください。" "warning" 4 }
+}
+
+if ($text -eq "review-check") {
+    try { Write-Status ("REVIEW " + (& (Join-Path $PSScriptRoot "review-run.ps1") -Check)) }
+    catch { Write-Status "REVIEW FAILED $($_.Exception.Message)" }
+    exit 0
+}
+
+if ($text -eq "review") {
+    Write-Status "REVIEW START"
+    Invoke-Review
+    exit 0
+}
+
 # 始める前に、固まった Unity が残っていれば開き直す。使えるようになるまで待つ
 $switchFile = Join-Path (Join-Path $root "Builds") "unity-guard.txt"
 $guardOff = (Test-Path -LiteralPath $switchFile) -and "$(Get-Content -LiteralPath $switchFile -TotalCount 1)".Trim() -eq "off"
@@ -118,10 +143,14 @@ $after = Get-TaskStates
 $done = @($after.Keys | Where-Object { $after[$_] -like "確認待ち*" -and $before[$_] -ne $after[$_] } | Sort-Object)
 $left = @($after.Keys | Where-Object { $after[$_] -like "*続きから*" -or $after[$_] -like "作業中*" } | Sort-Object)
 $lines = @()
-if ($done) { $lines += ($done -join "、") + " が確認待ちになりました。Claude Code に確認を頼んでください。" }
+if ($done) { $lines += ($done -join "、") + " が確認待ちになりました。このあと Claude Code が確認します。" }
 if ($left) { $lines += ($left -join "、") + " は途中です。続きがあります。" }
 if ($rc -eq 9) { Send-Notice "起動しませんでした" "Antigravity はもう動いています。" "information_source" }
 elseif ($rc -ne 0) { Send-Notice "作業が途中で止まりました" (($lines + "番号 $rc（3 は30分の時間切れの見込み）。") -join "`n") "warning" 4 }
 elseif ($done) { Send-Notice "作業が終わりました" ($lines -join "`n") "white_check_mark" 4 }
 elseif ($left) { Send-Notice "途中まで終わりました" ($lines -join "`n") "pause_button" 4 }
 else { Send-Notice "作業が終わりました" "進んだタスクはありませんでした。Claude に状況を聞いてください。" "grey_question" 4 }
+
+# 続けて確認役を動かす（Antigravity がもう動いていて起動しなかったときは、しない）。Unity は使わないので見張りは止める
+if ($guard -and -not $guard.HasExited) { Stop-Process -Id $guard.Id -Force -ErrorAction SilentlyContinue }
+if ($rc -ne 9) { Invoke-Review }

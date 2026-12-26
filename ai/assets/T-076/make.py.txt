@@ -1,0 +1,114 @@
+# メイン画面の小さいキャラ用：大きいキャラの服（adv_suit・adv_track）を軽くし、頭と手は char2 の体から取る
+import bpy,bmesh,numpy as np,sys
+from collections import Counter
+from mathutils import Vector
+from PIL import Image,ImageDraw
+B='/mnt/user-data/uploads/soccer_life/';L=B+'Assets/SoccerLife/Resources/Load3D/'
+SW=['FF0000','BC0000','00FF00','00A000','0000FF','FF00FF','FAF9F7','CDD0DE','1C1A1E','FEE2D1','A50000','C4C6CE']
+# 絵：char2_body.png の使っていない黒い所に色見本を足す（ふつうのユニフォームの絵としても使える）
+X0,Y0,S=318,254,24
+def swuv(h):
+    i=SW.index(h);return ((X0+(i%3+.5)*S)/1024,1-(Y0+(i//3+.5)*S)/1024)
+def tex():
+    im=Image.open(L+'char2_body.png').convert('RGB');a=np.array(im);r=a[Y0:Y0+4*S,X0:X0+3*S]
+    print('SWATCH AREA max',r.max());d=ImageDraw.Draw(im)
+    for i,h in enumerate(SW):
+        x,y=X0+i%3*S,Y0+i//3*S;d.rectangle((x,y,x+S-1,y+S-1),fill='#'+h)
+    im.save('char2_body.png')
+NEAR={'6E0000':'BC0000','262226':'1C1A1E','F4F3F0':'FAF9F7','E8E9F0':'CDD0DE'}
+def near(c):
+    h='%02X%02X%02X'%tuple(int(round(v*255)) for v in c);h=NEAR.get(h,h)
+    if h in SW:return h
+    return min(SW,key=lambda s:sum((int(s[i:i+2],16)/255-c[i//2])**2 for i in(0,2,4)))
+def make(n):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=L+'char2_u04.fbx')
+    rig=bpy.data.objects['char2_rig'];base=bpy.data.objects['base2_body']
+    for o in list(bpy.data.objects):
+        if o.type=='MESH' and o is not base:bpy.data.objects.remove(o)
+    # 頭と手だけ残す（連なった部品ごとに、骨と色で選ぶ）
+    a=np.array(Image.open(L+'char2_body.png').convert('RGB'))/255.
+    me=base.data;g={v.name:v.index for v in base.vertex_groups}
+    W=lambda v,k:next((x.weight for x in me.vertices[v].groups if x.group==g[k]),0)
+    bm=bmesh.new();bm.from_mesh(me);bm.faces.ensure_lookup_table();ul=bm.loops.layers.uv[0];kill=[];ct=Counter()
+    for f in bm.faces:
+        c=f.calc_center_median();u=sum((l[ul].uv for l in f.loops),Vector((0,0)))/len(f.loops);p=a[int((1-u.y)*1024)%1024,int(u.x*1024)%1024]
+        skin=p[0]>.7 and p[1]>.55 and p[2]>.5
+        hd=all(W(v.index,'head')>.5 for v in f.verts) and c.z>.40
+        hand=abs(c.x)>.16 and c.z<.30 and (W(f.verts[0].index,'forearm.L')+W(f.verts[0].index,'forearm.R'))>.5 and skin
+        ct['head' if hd else 'hand' if hand else 'x']+=len(f.verts)-2
+        if not(hd or hand):kill.append(f)
+    print(n,'char2 から',dict(ct));bmesh.ops.delete(bm,geom=kill,context='FACES');bm.to_mesh(me);bm.free()
+    old=set(bpy.data.objects);bpy.ops.import_scene.fbx(filepath=B+f'ai/assets/wear/adv_{n}.fbx')
+    new=[o for o in bpy.data.objects if o not in old];ob=[o for o in new if o.type=='MESH'][0]
+    im=Image.open(B+f'ai/assets/wear/adv_body_{n}.png').convert('RGB');px=np.array(im)/255.;H=px.shape[0]
+    me=ob.data;me.materials.clear()
+    for h in SW:me.materials.append(bpy.data.materials.get(h) or bpy.data.materials.new(h))
+    bm=bmesh.new();bm.from_mesh(me);bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-6);ul=bm.loops.layers.uv[0]
+    for f in bm.faces:
+        u=sum((l[ul].uv for l in f.loops),Vector((0,0)))/len(f.loops);f.material_index=SW.index(near(px[int((1-u.y)*H)%H,int(u.x*H)%H]));f.smooth=True
+    if n=='track':
+        dl=bm.verts.layers.deform.active
+        kill=[f for f in bm.faces if SW[f.material_index]=='FF0000' and all(v.co.z>.372 for v in f.verts)]
+        bmesh.ops.delete(bm,geom=kill,context='FACES')
+    # 部品に分ける
+    seen=set();parts=[]
+    for f in list(bm.faces):
+        if f in seen:continue
+        st=[f];seen.add(f);q=[]
+        while st:
+            x=st.pop();q.append(x)
+            for e in x.edges:
+                for b in e.link_faces:
+                    if b not in seen:seen.add(b);st.append(b)
+        parts.append(q)
+    bm.faces.index_update();ids=[[f.index for f in q] for q in parts];bm.to_mesh(me);bm.free()
+    objs=[]
+    for q in ids:
+        k=len(q);c=Counter(SW[me.polygons[i].material_index] for i in q).most_common(1)[0][0]
+        zs=[me.vertices[v].co for i in q for v in me.polygons[i].vertices];zmax=max(z.z for z in zs);zmin=min(z.z for z in zs);w=max(z.x for z in zs)-min(z.x for z in zs)
+        skin=c=='FEE2D1'
+        if skin and not(k==224):continue      # 頭と手は char2 を使う（首だけ残す）
+        if k<20 or (c=='BC0000' and (k in(56,48,46))):continue
+        if c=='1C1A1E' and k==100:r=.16       # ボタン
+        elif c in('0000FF','C4C6CE','FAF9F7','CDD0DE') and k<140:r=.30
+        elif c=='1C1A1E' or (c=='FAF9F7' and k==208):r=.16
+        elif c=='FF00FF':r=.26
+        elif skin:r=.12
+        elif k>1000:r=.17
+        elif k>600:r=.17
+        else:r=.22
+        m2=me.copy();o=bpy.data.objects.new('p',m2);bpy.context.scene.collection.objects.link(o)
+        for v in ob.vertex_groups:o.vertex_groups.new(name=v.name)
+        b=bmesh.new();b.from_mesh(m2);b.faces.ensure_lookup_table();s=set(q);bmesh.ops.delete(b,geom=[f for f in b.faces if f.index not in s],context='FACES');b.to_mesh(m2);b.free()
+        md=o.modifiers.new('d','DECIMATE');md.ratio=r;md.use_collapse_triangulate=True
+        md.use_symmetry=(abs(min(z.x for z in zs)+max(z.x for z in zs))<.004 and w>.05)
+        bpy.context.view_layer.objects.active=o;bpy.ops.object.select_all(action='DESELECT');o.select_set(True);bpy.ops.object.modifier_apply(modifier='d')
+        # 重ね着の上側は、軽くすると下の服が突き出るので、少し外へふくらませる
+        puff=.006 if (c=='0000FF' and k>300) else .004 if (c in('A50000',) or (c=='BC0000' and k==200)) else .005 if (c=='FAF9F7' and k==264) else 0
+        if puff:
+            m2.update();no=[v.normal.copy() for v in m2.vertices]
+            for v,nn in zip(m2.vertices,no):v.co+=nn*puff
+        ul=m2.uv_layers[0].data
+        for p in m2.polygons:
+            for l in p.loop_indices:ul[l].uv=swuv(SW[p.material_index])
+        objs.append(o)
+    for o in new:bpy.data.objects.remove(o)
+    base.data.uv_layers[0].name='UVMap'
+    for o in objs:o.data.uv_layers[0].name='UVMap'
+    for o in objs:
+        for p in o.data.polygons:p.material_index=0
+        o.data.materials.clear();o.data.materials.append(base.data.materials[0])
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs+[base]:o.select_set(True)
+    bpy.context.view_layer.objects.active=base;bpy.ops.object.join()
+    for p in base.data.polygons:p.use_smooth=True
+    # 重みは 4 本まで・合計 1
+    bpy.ops.object.vertex_group_limit_total(limit=4);bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+    base.data.calc_loop_triangles();none=sum(1 for v in base.data.vertices if not v.groups)
+    print(n,'三角形',len(base.data.loop_triangles),'点',len(base.data.vertices),'重みなし',none)
+    bpy.ops.object.select_all(action='DESELECT');base.select_set(True);rig.select_set(True)
+    bpy.ops.export_scene.fbx(filepath=f'char2_body_{n}.fbx',use_selection=True,add_leaf_bones=False,bake_anim=False,object_types={'ARMATURE','MESH'},mesh_smooth_type='OFF')
+if __name__=='__main__':
+    tex()
+    for n in('suit','track'):make(n)

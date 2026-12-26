@@ -1,0 +1,273 @@
+diff --git a/Assets/Scripts/UI/AvatarPhotos.cs b/Assets/Scripts/UI/AvatarPhotos.cs
+index 9a3d49b..f7de2a3 100644
+--- a/Assets/Scripts/UI/AvatarPhotos.cs
++++ b/Assets/Scripts/UI/AvatarPhotos.cs
+@@ -11,14 +11,15 @@ namespace SoccerClub.UI
+     /// </summary>
+     public interface IPortraitStudio
+     {
+-        /// <summary>立ち絵。枠は 2D の立ち絵（AvatarLibrary.SheetWidth×SheetHeight）と同じ比率で、足元は下、頭は上に入る。使い終わったら Destroy する。</summary>
+-        Texture2D Stand(string name, bool male, int emblemIndex, int pixelHeight, bool mouthOpen);
++        /// <summary>立ち絵。枠は 2D の立ち絵（AvatarLibrary.SheetWidth×SheetHeight）と同じ比率で、足元は下、頭は上に入る。使い終わったら Destroy する。
++        /// keepSize＝背の高い髪や耳があってもキャラの大きさを変えず、絵を上へ伸ばす（描くときは AvatarPhotos.StandArea を使う）。false なら全体を小さくして枠に入れる。</summary>
++        Texture2D Stand(string name, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize);
+ 
+         /// <summary>頭から肩までの正方形の絵。swapColors＝シャツとパンツの色を入れ替える。使い終わったら Destroy する。</summary>
+         Texture2D Bust(string name, bool male, int emblemIndex, bool swapColors, int size);
+ 
+         /// <summary>スタッフの立ち絵。枠は選手と同じ。使い終わったら Destroy する。</summary>
+-        Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen);
++        Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize);
+ 
+         /// <summary>スタッフの頭から肩までの正方形の絵。使い終わったら Destroy する。</summary>
+         Texture2D StaffBust(StaffLook look, int size);
+@@ -71,16 +72,36 @@ namespace SoccerClub.UI
+         /// <summary>試合の中継・テロップ・試合後の画面で写真を使うか（試合画面の設定に合わせる）。</summary>
+         public static bool EnabledInMatch { get { return Studio != null && MatchScreenView.Wants3D(); } }
+ 
+-        /// <summary>立ち絵。talkFace なら口を開いた絵も撮り、AvatarLibrary.Face で交互に出せるようにする。撮れなければ null。</summary>
++        /// <summary>
++        /// 立ち絵。撮れなければ null。talkFace（会話の画面）なら口を開いた絵も撮り、AvatarLibrary.Face で交互に出せるようにする。
++        /// 会話の画面では、ウサ耳や帽子があっても全員を同じ大きさで撮る。絵が枠より上に長くなるので、StandArea で広げた枠に描く。
++        /// </summary>
+         public static Texture2D Stand(string name, Gender gender, int emblemIndex, int pixelHeight, bool talkFace)
+         {
+             if (Studio == null || string.IsNullOrEmpty(name)) return null;
+             bool male = gender == Gender.Male;
+-            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false);
+-            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, true));
++            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false, talkFace);
++            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, true, true));
+             return stand;
+         }
+ 
++        /// <summary>立ち絵を描く枠。絵が上に長いとき（ウサ耳など）は、足元と幅はそのままで、上へ広げる。ふつうの絵なら area のまま。</summary>
++        public static Rect StandArea(Rect area, Texture2D stand)
++        {
++            float tall = StandTall(stand);
++            if (tall <= 1f) return area;
++            float height = area.height * tall;
++            return new Rect(area.x, area.yMax - height, area.width, height);
++        }
++
++        /// <summary>立ち絵の縦の長さが、いつもの枠（SheetWidth×SheetHeight）の何倍か。1 以上。</summary>
++        public static float StandTall(Texture2D stand)
++        {
++            if (stand == null || stand.width <= 0) return 1f;
++            float tall = stand.height * (float)AvatarLibrary.SheetWidth / (stand.width * (float)AvatarLibrary.SheetHeight);
++            return tall > 1.01f ? tall : 1f; // 端数の丸めは無視する
++        }
++
+         /// <summary>会議室の背景。3D の写真を使うときは 3D の部屋、使わないときは今までの絵。</summary>
+         public static Texture2D MeetingRoomBackground()
+         {
+@@ -111,8 +132,8 @@ namespace SoccerClub.UI
+         {
+             if (Studio == null || staff == null) return null;
+             var look = LookOf(staff, emblemIndex, outfit);
+-            var stand = Studio.StaffStand(look, pixelHeight, false);
+-            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.StaffStand(look, pixelHeight, true));
++            var stand = Studio.StaffStand(look, pixelHeight, false, talkFace);
++            if (stand != null && talkFace) AvatarLibrary.RegisterTalkFace(stand, Studio.StaffStand(look, pixelHeight, true, true));
+             return stand;
+         }
+ 
+diff --git a/Assets/Scripts/UI/MatchScreenView.Locker.cs b/Assets/Scripts/UI/MatchScreenView.Locker.cs
+index 661c4ac..a28c8e5 100644
+--- a/Assets/Scripts/UI/MatchScreenView.Locker.cs
++++ b/Assets/Scripts/UI/MatchScreenView.Locker.cs
+@@ -125,7 +125,7 @@ namespace SoccerClub.UI
+             if (manager != null)
+             {
+                 GUI.color = managerSpeaks ? Color.white : new Color(0.7f, 0.7f, 0.7f, 1f);
+-                GUI.DrawTexture(TalkMotion.Apply(LkManagerFigure, managerSpeaks && typing), AvatarLibrary.Face(manager, managerSpeaks && typing), ScaleMode.StretchToFill, true);
++                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(LkManagerFigure, manager), managerSpeaks && typing), AvatarLibrary.Face(manager, managerSpeaks && typing), ScaleMode.StretchToFill, true);
+                 GUI.color = Color.white;
+             }
+ 
+@@ -139,7 +139,7 @@ namespace SoccerClub.UI
+                     var rect = LkCaptainFigure;
+                     rect.x += (GameRunner.ReferenceWidth + GameRunner.HorizontalEdgeInset - rect.x) * (1f - enter);
+                     bool talking = step == LockerCaptain && typing;
+-                    GUI.DrawTexture(TalkMotion.Apply(rect, talking), AvatarLibrary.Face(captain, talking), ScaleMode.StretchToFill, true);
++                    GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(rect, captain), talking), AvatarLibrary.Face(captain, talking), ScaleMode.StretchToFill, true);
+                 }
+             }
+ 
+diff --git a/Assets/Scripts/UI/MatchScreenView.PostShow.cs b/Assets/Scripts/UI/MatchScreenView.PostShow.cs
+index cd0a60e..3d1b581 100644
+--- a/Assets/Scripts/UI/MatchScreenView.PostShow.cs
++++ b/Assets/Scripts/UI/MatchScreenView.PostShow.cs
+@@ -345,9 +345,13 @@ namespace SoccerClub.UI
+             if (texture != null)
+             {
+                 // 絵の上から 75% ほど（頭から胸まで。キャラクターは頭が大きいので多めに）が枠の高さに入るように伸ばし、下を切る。
++                // ウサ耳などで絵が上に長い人は、大きさを変えず、枠を上へ広げて描く。
++                float tall = AvatarPhotos.StandTall(texture);
+                 float h = bust.height / 0.75f;
++                float over = h * (tall - 1f);
++                h *= tall;
+                 float w = h * (texture.width / (float)texture.height);
+-                GUI.BeginGroup(bust);
++                GUI.BeginGroup(new Rect(bust.x, bust.y - over, bust.width, bust.height + over));
+                 GUI.color = white;
+                 GUI.DrawTexture(new Rect((bust.width - w) * 0.5f, 0f, w, h), texture, ScaleMode.StretchToFill, true);
+                 GUI.EndGroup();
+diff --git a/Assets/Scripts/UI/MeetingRoomView.cs b/Assets/Scripts/UI/MeetingRoomView.cs
+index da0cd17..6245fcf 100644
+--- a/Assets/Scripts/UI/MeetingRoomView.cs
++++ b/Assets/Scripts/UI/MeetingRoomView.cs
+@@ -827,7 +827,7 @@ namespace SoccerClub.UI
+             // 実際の画面（背景を広げた範囲）の外にあるときは描かない。
+             var visible = FullScreenRect();
+             if (rect.xMin >= visible.xMax || rect.xMax <= visible.xMin) return;
+-            GUI.DrawTexture(TalkMotion.Apply(rect, talking), AvatarLibrary.Face(portrait, talking), ScaleMode.StretchToFill, true);
++            GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(rect, portrait), talking), AvatarLibrary.Face(portrait, talking), ScaleMode.StretchToFill, true);
+         }
+ 
+         void DrawLines(ClubStory story, float time, Marks marks, bool success)
+diff --git a/Assets/Scripts/UI/MiniEventSpotlight.cs b/Assets/Scripts/UI/MiniEventSpotlight.cs
+index 7cfc2c0..a918b48 100644
+--- a/Assets/Scripts/UI/MiniEventSpotlight.cs
++++ b/Assets/Scripts/UI/MiniEventSpotlight.cs
+@@ -18,6 +18,12 @@ namespace SoccerClub.UI
+         static readonly Rect LeftCharacter = Sheet(-178f, 42f);
+         static readonly Rect RightCharacter = Sheet(879f, 42f);
+ 
++        // 版 2.67：3D の写真（2 頭身）は、上の位置だと体がちょうどメッセージ枠の高さに来て隠れる。小さくして上げ、枠の上に胸元まで見せる。
++        const float PhotoHeight = 764f;
++        const float PhotoBottom = 936f;
++        static readonly Rect LeftPhoto = Photo(LeftCharacter);
++        static readonly Rect RightPhoto = Photo(RightCharacter);
++
+         // message_facility（200:2 / 200:10）。枠 800×200、名前 400×60、所属 200×60、本文 720×120。
+         const float LeftBoxX = 31f;
+         const float RightBoxX = 1088f;
+@@ -87,10 +93,12 @@ namespace SoccerClub.UI
+                 // 版 2.11：16:9 の枠ではなく実際の画面全体に広げる（横長の端末で左右が切れていた）。比率を保って覆い、はみ出しは上下を切る。
+                 GUI.DrawTexture(MatchBackdrop.FullScreen(), background, ScaleMode.ScaleAndCrop, false);
+             bool result = cue.Beat >= 2;
++            var leftArea = AvatarPhotos.StandArea(photo ? LeftPhoto : LeftCharacter, _left);
++            var rightArea = AvatarPhotos.StandArea(photo ? RightPhoto : RightCharacter, _right);
+             if (_left != null)
+-                GUI.DrawTexture(TalkMotion.Apply(LeftCharacter, cue.Beat == 0 || result), AvatarLibrary.Face(_left, cue.Beat == 0 || result), ScaleMode.StretchToFill, true);
++                GUI.DrawTexture(TalkMotion.Apply(leftArea, cue.Beat == 0 || result), AvatarLibrary.Face(_left, cue.Beat == 0 || result), ScaleMode.StretchToFill, true);
+             if (_right != null)
+-                GUI.DrawTexture(TalkMotion.Apply(RightCharacter, cue.Beat == 1 || result), AvatarLibrary.Face(_right, cue.Beat == 1 || result), ScaleMode.StretchToFill, true);
++                GUI.DrawTexture(TalkMotion.Apply(rightArea, cue.Beat == 1 || result), AvatarLibrary.Face(_right, cue.Beat == 1 || result), ScaleMode.StretchToFill, true);
+ 
+             if (result)
+             {
+@@ -191,6 +199,13 @@ namespace SoccerClub.UI
+             return new Rect(frameX + 212f * Scale, frameY + 46f * Scale, 1622f * Scale, 1998f * Scale);
+         }
+ 
++        /// <summary>3D の写真の枠。中心の横の位置は 2D の枠と同じ。</summary>
++        static Rect Photo(Rect sheet)
++        {
++            float width = PhotoHeight * AvatarLibrary.SheetWidth / AvatarLibrary.SheetHeight;
++            return new Rect(sheet.center.x - width * 0.5f, PhotoBottom - PhotoHeight, width, PhotoHeight);
++        }
++
+         static void Fill(Rect rect, Color color, float radius)
+         {
+             GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, color, 0f, radius);
+diff --git a/Assets/Scripts/UI/SkillTrainingView.cs b/Assets/Scripts/UI/SkillTrainingView.cs
+index 7afb1cf..ddeebad 100644
+--- a/Assets/Scripts/UI/SkillTrainingView.cs
++++ b/Assets/Scripts/UI/SkillTrainingView.cs
+@@ -106,7 +106,7 @@ namespace SoccerClub.UI
+             DrawBackground(0.5f);
+             EnsureStand(coach.Id, club, coach, null);
+             if (_stand != null)
+-                GUI.DrawTexture(TalkMotion.Apply(CharacterRect, true), AvatarLibrary.Face(_stand, true), ScaleMode.StretchToFill, true);
++                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(CharacterRect, _stand), true), AvatarLibrary.Face(_stand, true), ScaleMode.StretchToFill, true);
+ 
+             var group = SkillCatalog.TrainingGroup(coach);
+             string groupLabel = GroupLabel(group);
+@@ -228,7 +228,7 @@ namespace SoccerClub.UI
+ 
+             EnsureStand(player.Id, club, null, player);
+             if (_stand != null)
+-                GUI.DrawTexture(TalkMotion.Apply(CharacterRect, true), AvatarLibrary.Face(_stand, true), ScaleMode.StretchToFill, true);
++                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(CharacterRect, _stand), true), AvatarLibrary.Face(_stand, true), ScaleMode.StretchToFill, true);
+ 
+             var group = PositionUtility.GroupOf(player.BestPosition());
+             DrawMessage(GroupLabel(group), player.Name, AwakeLine(player));
+diff --git a/Assets/Scripts/UI/SponsorOfferView.cs b/Assets/Scripts/UI/SponsorOfferView.cs
+index 974516c..127f056 100644
+--- a/Assets/Scripts/UI/SponsorOfferView.cs
++++ b/Assets/Scripts/UI/SponsorOfferView.cs
+@@ -105,7 +105,7 @@ namespace SoccerClub.UI
+             // 立ち絵は元の解像度（999px）で作り、CharacterRect（1188px）へ引き伸ばす。
+             // この画面では担当者がずっと話しているので、常にふわふわさせる。
+             if (_portrait != null)
+-                GUI.DrawTexture(TalkMotion.Apply(CharacterRect, true), AvatarLibrary.Face(_portrait, true), ScaleMode.StretchToFill, true);
++                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(CharacterRect, _portrait), true), AvatarLibrary.Face(_portrait, true), ScaleMode.StretchToFill, true);
+ 
+             string speakerName = speaker != null && !string.IsNullOrEmpty(speaker.Name)
+                 ? speaker.Name
+diff --git a/Assets/Scripts/UI/SupportEventView.cs b/Assets/Scripts/UI/SupportEventView.cs
+index d8a8dc9..be0bb57 100644
+--- a/Assets/Scripts/UI/SupportEventView.cs
++++ b/Assets/Scripts/UI/SupportEventView.cs
+@@ -120,7 +120,7 @@ namespace SoccerClub.UI
+ 
+             GUI.color = Color.white;
+             if (_callout != null)
+-                GUI.DrawTexture(TalkMotion.Apply(Offset(CalloutCharacter, origin), true), AvatarLibrary.Face(_callout, true), ScaleMode.StretchToFill, true);
++                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(Offset(CalloutCharacter, origin), _callout), true), AvatarLibrary.Face(_callout, true), ScaleMode.StretchToFill, true);
+ 
+             var bubble = Offset(CalloutBubble, origin);
+             DrawShadow(bubble, 4f, 0f, 4f, bubble.height * 0.5f);
+@@ -149,7 +149,7 @@ namespace SoccerClub.UI
+             else
+                 Fill(screen, new Color(0.12f, 0.14f, 0.16f, 1f), 0f);
+             if (_portrait != null)
+-                GUI.DrawTexture(TalkMotion.Apply(CharacterRect, true), AvatarLibrary.Face(_portrait, true), ScaleMode.StretchToFill, true);
++                GUI.DrawTexture(TalkMotion.Apply(AvatarPhotos.StandArea(CharacterRect, _portrait), true), AvatarLibrary.Face(_portrait, true), ScaleMode.StretchToFill, true);
+ 
+             DrawMessage(suggestion, speaker);
+             return suggestion.Kind == SupportKind.Facility
+diff --git a/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs b/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
+index bbce12b..f90d00b 100644
+--- a/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
+@@ -51,13 +51,19 @@ namespace SoccerLife.Adv
+             if (_root != null && Time.unscaledTime - _lastUse > IdleCloseSeconds) Close();
+         }
+ 
+-        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen)
++        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize)
+         {
+             if (!Dress(displayName, male, emblemIndex, false, mouthOpen, 0f)) return null;
++            return ShootStand(pixelHeight, keepSize);
++        }
++
++        /// <summary>とがった髪やウサ耳で枠から出る人は、keepSize なら大きさを変えずに絵を上へ伸ばし、そうでなければ全体を小さくして枠に入れる。</summary>
++        Texture2D ShootStand(int pixelHeight, bool keepSize)
++        {
+             int height = pixelHeight > 0 ? pixelHeight : AvatarLibrary.SheetHeight;
+             int width = Mathf.RoundToInt(height * AvatarLibrary.SheetWidth / (float)AvatarLibrary.SheetHeight);
+-            // とがった髪やウサ耳で枠から出る人は、全体を小さくして入れる
+             float tall = Mathf.Max(StandHeight, Top() + TopMargin + FootMargin);
++            if (keepSize) height = Mathf.RoundToInt(height * tall / StandHeight);
+             return Shoot(-FootMargin, tall, width, height);
+         }
+ 
+@@ -68,13 +74,10 @@ namespace SoccerLife.Adv
+             return Shoot(BustBottom, top - BustBottom, size, size);
+         }
+ 
+-        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen)
++        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize)
+         {
+             if (!DressStaff(look, mouthOpen, 0f)) return null;
+-            int height = pixelHeight > 0 ? pixelHeight : AvatarLibrary.SheetHeight;
+-            int width = Mathf.RoundToInt(height * AvatarLibrary.SheetWidth / (float)AvatarLibrary.SheetHeight);
+-            float tall = Mathf.Max(StandHeight, Top() + TopMargin + FootMargin);
+-            return Shoot(-FootMargin, tall, width, height);
++            return ShootStand(pixelHeight, keepSize);
+         }
+ 
+         public Texture2D StaffBust(StaffLook look, int size)
