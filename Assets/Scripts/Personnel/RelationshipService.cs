@@ -382,6 +382,18 @@ namespace SoccerClub.Personnel
             }
         }
 
+        /// <summary>同じクラブで1か月過ごしたときの親密度の増減の期待値（月ごとのぶれの平均）。</summary>
+        public static double ExpectedMonthlyGain(Player a, Player b)
+        {
+            if (a == null || b == null) return 0d;
+            double compat = PlayerTraits.Compatibility(a.Id, b.Id);
+            double baseGain = compat * compat * compat * CompatibilityGain - GainOffset;
+            int ageDiff = Math.Abs(a.Age - b.Age);
+            int ageBonus = ageDiff <= 3 ? 2 : (ageDiff <= 6 ? 1 : (ageDiff > 12 ? -1 : 0));
+            int positionBonus = PositionUtility.GroupOf(a.PreferredPosition) == PositionUtility.GroupOf(b.PreferredPosition) ? 1 : 0;
+            return Math.Round(baseGain, MidpointRounding.AwayFromZero) + ageBonus + positionBonus + (NoiseRange - 1) * 0.5d;
+        }
+
         /// <summary>同じクラブで1か月過ごしたときの親密度の増減。</summary>
         public static int MonthlyGain(Player a, Player b, int monthIndex)
         {

@@ -195,6 +195,8 @@ namespace SoccerClub.Core
             if (_relationBubble != null && _relationBubble.Is(a, b)) _relationBubble = null;
             _lastRelationEvent = Time.CurrentDate.Date;
             if (next == RelationStage.Married && PlayerClub != null) _relations.SyncMarried(PlayerClub.Squad);
+            if (next == RelationStage.Friend) RefreshStories();
+            else ValidateStories(true);
             return true;
         }
 
@@ -211,16 +213,19 @@ namespace SoccerClub.Core
         }
 
         /// <summary>
-        /// 画面を通さないシミュレーター用。関係イベントが起きたものとして、優先順の高い段階、親密度の高い組から1つ進める。
+        /// 画面を通さないシミュレーター用。注目の組は見られる日に話を見たことにし、
+        /// それ以外は優先順の高い段階、親密度の高い組から1つ進める（台本のある目標は注目の組だけが進む）。
         /// 乱数は使わない。
         /// </summary>
         public bool SimulateRelationEvent()
         {
-            if (!RelationEventReady) return false;
+            bool viewedStory = SimulateStoryEpisodes();
+            if (!RelationEventReady) return viewedStory;
             var list = RelationEventCandidates();
             int best = -1;
             for (int i = 0; i < list.Count; i++)
             {
+                if (HasStory(list[i].Next)) continue;
                 if (best < 0) { best = i; continue; }
                 var x = list[i];
                 var y = list[best];
@@ -231,9 +236,9 @@ namespace SoccerClub.Core
                 if (string.CompareOrdinal(x.Rel.PlayerIdA + x.Rel.PlayerIdB, y.Rel.PlayerIdA + y.Rel.PlayerIdB) < 0) best = i;
             }
 
-            if (best < 0) return false;
+            if (best < 0) return viewedStory;
             var pick = list[best];
-            return CompleteRelationEvent(pick.Rel.PlayerIdA, pick.Rel.PlayerIdB, pick.Next);
+            return CompleteRelationEvent(pick.Rel.PlayerIdA, pick.Rel.PlayerIdB, pick.Next) || viewedStory;
         }
 
         /// <summary>版 1.86：id の選手（所属・アカデミー・無所属）。いなければ null。顔の絵を作るときに使う。</summary>
@@ -733,6 +738,7 @@ namespace SoccerClub.Core
 
                 RefillFrontMarket();
                 _relations.MonthlyUpdate(Clubs, _freeAgents, Time.CurrentDate);
+                RefreshStories();
                 MonthlySkillTraining();
             }
 
@@ -754,6 +760,7 @@ namespace SoccerClub.Core
 
             Time.AdvanceDay();
             ClosePersonnelWindowIfLeft(closing, Time.CurrentDate.Date);
+            ValidateStories(true);
 
             TickInjuries();
             if (PlayerClub.Coins < 0) GameOver = true;
@@ -1902,6 +1909,7 @@ namespace SoccerClub.Core
             var fresh = WorldFactory.CreatePlayer(_random, player.Id, 18, GrowthPhase.Youth, 1d, player.PreferredPosition);
             // 同じ id の別人になるので、前の人の関係は引き継がない。
             _relations.Forget(player.Id);
+            ForgetStory(player.Id);
             player.Age = 18;
             player.Phase = GrowthPhase.Youth;
             player.Offense = fresh.Offense;

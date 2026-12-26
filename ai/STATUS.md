@@ -14,6 +14,42 @@
 
 ---
 
+## 2026-12-26 T-079 続きものの劇の「注目の組」のしくみとセーブ（作業役）
+- 変えたファイル：`Assets/Scripts/Core/GameSession.Story.cs`、`Assets/Scripts/Core/GameSession.Story.cs.meta`、`Assets/Scripts/Core/GameSession.cs`、`Assets/Scripts/Core/GameSession.Save.cs`、`Assets/Scripts/Core/GameSaveData.cs`、`Assets/Scripts/Personnel/RelationshipService.cs`、`ai/STATUS.md`、`ai/TASKS.md`
+- したこと：
+  - **実装**：
+    - `Assets/Scripts/Core/GameSession.Story.cs` を新設。
+      - 定数を 1 か所に集約（`MaxLoveStories = 1`・`MaxFriendshipStories = 1`・`StoryFirstEpisodeDays = 3`・`StoryIntervalDays = 21`・`StoryMarriedIntervalDays = 60`・`StoryEpisodeAffinityGain = 6`）。
+      - `Resources/Theater/TheaterScripts.csv` の `kind == "relation"` かつ `story`・`episode` が入っている行から物語カタログを読み込み、`HasStory(RelationStage)`・`TryGetNextStoryScript`・`StoryEpisodeCount` を実装（現 CSV では `Lover=True`, `Married=True`, `BestFriend=False`）。
+      - 注目の組（`FeaturedStory`：選手 A・B の id、目標、物語 id、次の話、最後に見た日、見た話の思い出）を管理。空きがあれば毎月 1 日（`AdvanceDay` の `MonthlyUpdate` 後）と友達が新しくできた日（`CompleteRelationEvent`）、および途中終了による補充時に、親密度と相性（`RelationshipService.ExpectedMonthlyGain`）が高い組を決定論的に選出（乱数未使用、1 人が 2 組に入らない、2 人の役 A・B は id から一意に決めて固定）。
+      - `CanViewStoryEpisode`・`ReadyStory`・`ViewStoryEpisode` を実装：1 話目は選ばれた 3 日後から、以降は恋・親友 21 日／夫婦 60 日後、最終話は `EventCandidates` にその 2 人と目標があるとき視聴可能。途中の話は親密度 +6 と思い出追加、最終話は `PromoteByEvent` で段階を進め、恋人成立時は同じ A・B のまま夫婦章（`story_love_b`）へ継続、親友・夫婦成立時は物語を終えて組を空ける。
+      - クラブ離脱・段階後退・別れ・別の相手成立時は静かに終了して次を選出。`ResetFreeAgentCareer` の `Forget` 呼び出しでも `ForgetStory` で消去。
+      - 画面を通さないシミュレーター（`SimulateRelationEvent`）では、注目の組は見られるようになった日に話を見たことにし、台本のある目標（`HasStory` が true）は注目の組だけで進むように変更。本編の吹き出し・劇・昔の会話は未変更。
+    - `RelationshipService.cs`：読むだけの関数 `ExpectedMonthlyGain(Player a, Player b)` を追加。
+    - `GameSaveData.cs`・`GameSession.Save.cs`：`RelationshipSave` と同じ所に `StorySlotSave` と `GameSaveFile.FeaturedStories` を追加し、セーブ／ロードを実装（古いセーブは組なしで開始）。
+  - **完了条件 1〜3 の確認結果（Unity 6000.3.26f1 実機検証）**：
+    1. **シミュレーター 5 年進行の比較（自クラブ所属同士の成立回数）**：OK
+       - `seed=1001`（5 年・1824 日）：
+         - 変更前：友達 59、親友 19、恋人 9、夫婦 6（最終時点 F=11, BF=6, L=1, M=2）
+         - 変更後：友達 63、親友 17、恋人 6、夫婦 2（最終時点 F=11, BF=7, L=1, M=0）
+       - `seed=2002`（5 年・1824 日）：
+         - 変更前：友達 64、親友 24、恋人 12、夫婦 6（最終時点 F=7, BF=9, L=1, M=2）
+         - 変更後：友達 65、親友 21、恋人 5、夫婦 3（最終時点 F=6, BF=9, L=1, M=2）
+       - 台本のある目標（恋人・夫婦）は注目の組だけが進むため減少し、台本のまだ無い親友は従来どおり進行することを確認。
+    2. **不変条件（重複なし・話数飛びなし・移籍後の残存なし）と進行詳細**：OK
+       - 上記 2 シード計 10 年（3,648 日）の毎日検証で、1 人の重複 `0`、話数飛び `0`、クラブ外選手の残存 `0`。
+       - 個別検証で、1 話目（3 日後）→ 2〜4 話（20 日目は不可、21 日目で可、各話で親密度 +6 と思い出追加）→ 5 話目（親密度 55 は不可、65 で可、恋人成立後に同じ A・B のまま `story_love_b` 1 話目へ継続）→ A のスカッド離脱後の日送りで組が即座に消えることを確認。
+    3. **セーブ・ロードおよび古いセーブ互換**：OK
+       - 2 話視聴済み（`NextEpisode=3`、`LastViewedDate=2026-08-27`、`Memories` 2 件）の状態で `CaptureSave` → JSON 往復 → `RestoreSave` し、A・B・Target・StoryId・NextEpisode・LastViewedDate・Memories の完全一致を確認。
+       - `FeaturedStories = null` にした古いセーブを `RestoreSave` し、エラーなく組なし（`FeaturedStories.Count == 0`）で読み込めることを確認。
+  - **後処理**：PlayMode 停止・`Assets/Scenes/SampleScene.unity` の `isDirty=False`, `isPlaying=False` を確認。
+- Unity Console のエラー：0 件（最終 `Unity_ReadConsole` でエラー 0 件・プロジェクト由来の新しい警告 0 件。環境由来の Account API 警告 1 件のみ）
+- CHANGES_NEXT.md：記載なし（見た目も動きも変わらないため、仕様どおり未記載）
+- コミット：（直前の途中コミット `8f4b28b` へ `ai/STATUS.md` を統合して T-079 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-078 契約更新・強化費の予算・スタッフ交代の仮の画面を、木の看板の枠の画面にする（作業役）
 - 変えたファイル：`Assets/Scripts/UI/ClubEventView.cs`、`CHANGES_NEXT.md`、`ai/assets/T-078/unity_renewal.png`、`ai/assets/T-078/unity_budget.png`、`ai/assets/T-078/unity_staff.png`、`ai/STATUS.md`、`ai/TASKS.md`
 - したこと：

@@ -66,6 +66,7 @@ namespace SoccerClub.Core
             WriteSupport(file);
             WriteTraining(file);
             file.Relationships = _relations.Write();
+            file.FeaturedStories = WriteStories();
             file.LastFriendEventTicks = _lastRelationEvent == default ? 0 : _lastRelationEvent.Ticks;
             if (_relationBubble != null)
             {
@@ -173,6 +174,7 @@ namespace SoccerClub.Core
             // 古いセーブで同性の恋人・夫婦になっている組は親友に直してから、夫婦の印を揃える。
             session._relations.ApplyGenderRules(session.AllPlayers());
             session._relations.SyncMarried(session.AllPlayers());
+            session.ReadStories(file.FeaturedStories);
             // 古いセーブで空いている部署を埋める（各部署に最低 1 人）。
             session.EnsureAllFrontStaffed();
             return session;

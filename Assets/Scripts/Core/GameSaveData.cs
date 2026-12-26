@@ -73,6 +73,9 @@ namespace SoccerClub.Core
         public string[] AwakenedPlayerIds;
         // 選手同士の関係（友達・恋人・夫婦）。古いセーブでは null。
         public RelationshipSave[] Relationships;
+
+        /// <summary>続きものの劇の「注目の組」。古いセーブでは null（組なしで始まる）。</summary>
+        public StorySlotSave[] FeaturedStories;
         /// <summary>最後に関係イベント（友達・恋人・夫婦・親友）が起きた日。0 は未発生。名前は互換のため据え置き。</summary>
         public long LastFriendEventTicks;
 
@@ -105,6 +108,18 @@ namespace SoccerClub.Core
         public int Stage;
         public int Affinity;
         public long SinceTicks;
+    }
+
+    [Serializable]
+    public sealed class StorySlotSave
+    {
+        public string PlayerIdA;
+        public string PlayerIdB;
+        public int Target;
+        public string StoryId;
+        public int NextEpisode;
+        public long LastViewedTicks;
+        public string[] Memories;
     }
 
     [Serializable]
