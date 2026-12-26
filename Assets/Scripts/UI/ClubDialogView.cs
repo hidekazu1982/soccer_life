@@ -988,15 +988,15 @@ namespace SoccerClub.UI
             return _roster[0];
         }
 
-        Texture2D PortraitOf(Player player, Club club)
+        Texture2D PortraitOf(Player player, Club club, bool keepSize = false)
         {
             if (player == null || club == null) return null;
             int group = (int)PositionUtility.GroupOf(player.BestPosition());
-            int cacheGroup = group + (AvatarPhotos.Enabled ? 100 : 0);
+            int cacheGroup = group + (AvatarPhotos.Enabled ? (keepSize ? 200 : 100) : 0);
             if (_portrait != null && _portraitId == player.Id && _portraitEmblem == club.EmblemIndex && _portraitGroup == cacheGroup)
                 return _portrait;
             ReleasePortrait();
-            var stand = AvatarPhotos.Enabled ? AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, PortraitPixels, false) : null;
+            var stand = AvatarPhotos.Enabled ? AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, PortraitPixels, false, keepSize) : null;
             if (stand == null)
             {
                 if (!_avatars.Ready) _avatars.Load();

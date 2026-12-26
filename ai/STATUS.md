@@ -14,6 +14,37 @@
 
 ---
 
+## 2026-12-26 T-093 クラブハウスの全身の姿を、ウサ耳や帽子の人も同じ大きさにする（作業役）
+- 変えたファイル：`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/UI/ClubDialogView.NewFront.cs`、`ai/assets/T-093/unity_player_rabbit.png`、`ai/assets/T-093/unity_player_normal.png`、`ai/assets/T-093/unity_player_hat.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
+- したこと：
+  - **実装（コンパイル OK）**：
+    - `AvatarPhotos.cs`：選手・スタッフ両方の `Stand` に `bool keepSize = false` 引数を追加し、`uniformSize = talkFace || keepSize` で `AdvPortraitStudio.Stand`／`StaffStand` を呼ぶように変更。`talkFace == false` のときは口開き・まばたきの追加撮影を行わない。既存の 5 引数呼び出し（会話の画面など）の結果は未変更。
+    - `ClubDialogView.cs`：`PortraitOf` に `bool keepSize = false` を追加し、キャッシュキーに `keepSize` の区別を含めた（2D フォールバックは従来のまま）。
+    - `ClubDialogView.Flat.cs`：
+      - `DrawFlatStand(Rect box, Texture2D stand, bool uniformSize)` を変更し、3D 写真（`uniformSize == true`）のときは装飾の無い人（`AvatarLibrary.SheetWidth × SheetHeight`）が枠 `(56, 268, 310×420)` に収まる倍率を全員に使い、`AvatarPhotos.StandArea` で足元（下端と中心）をそろえて背の高い絵を上へはみ出させるようにした。2D 設定の立ち絵は従来のまま。
+      - `DrawFlatPlayerLeft` と `DrawFlatStaffHeaderBlock` で、姿を名前・ポジション／役職の札・性別の丸・メタ文字・ひとことより先に描く順番に変更（上の紺の帯はもともと最後）。
+      - `FlatStaffStand` でも `keepSize = true` で撮るように統一し、スタッフとフロントも選手と同じ体の大きさにした。
+    - `ClubDialogView.NewFront.cs`：フロント左の「役職・誕生日」の行用に `FlatFrontRoleLabel` を追加し、営業部・強化部・広報部・事業部（GM・秘書・アカデミーはそのまま、丸い札と一覧は短い形のまま）に統一。`NcFrontEffect` 内の「Lv」4 か所を「LV」に統一（クラブハウス内から「Lv」表記を一掃）。
+  - **完了条件 1〜3 の検証結果（Unity 6000.3.26f1 PlayMode 実測・撮影・目視照合）**：
+    1. **4 人の大きさ一致（1920×1080 画面上のピクセル実測）**：OK（ちがい 3% 以内）
+       - ふつうの髪（`えびふらい`・`m06`・装飾なし）：`390×480`（`tall=1.000`）、足元〜目 `202.33px`、シャツ幅 `104.92px`、最上端 `y=325.2`
+       - とがった髪（`しおん`・`m04`・装飾なし）：`390×528`（`tall=1.099`）、足元〜目 `201.18px`（-0.57%）、シャツ幅 `104.92px`（0.00%）、最上端 `y=284.2`
+       - ウサ耳（`みのり`・`w05`・`ears_bunny`）：`390×592`（`tall=1.232`）、足元〜目 `200.05px`（-1.13%）、シャツ幅 `104.92px`（0.00%）、最上端 `y=227.0`
+       - 帽子（`あいす`・`m03`・`hat_knit`）：`390×564`（`tall=1.174`）、足元〜目 `200.32px`（-0.99%）、シャツ幅 `104.92px`（0.00%）、最上端 `y=249.2`
+       - 最大差：足元〜目 **1.13%**、シャツ幅 **0.00%**。口開き・まばたき未登録も確認（`AvatarLibrary.Face(tex, true) == tex`）。
+    2. **切れ・重なり・可読性の目視確認**：OK
+       - `ai/assets/T-093/unity_player_normal.png`・`unity_player_rabbit.png`・`unity_player_hat.png` を撮影・目視確認。ウサ耳とニット帽の先は切れず（`clipped=False`）、上の紺の帯（`y=88`）や「ひとこと」にかぶらず、ウサ耳はポジション札・性別の丸の後ろへ回り札の文字がくっきり読める。
+    3. **スタッフ・フロントの大きさ、会話・一覧の顔**：OK
+       - スタッフ（`こーら`・ジャージ）：足元〜目 `203.54px`（+0.60%）、フロント（`ジョン`・スーツ）：足元〜目 `201.91px`（-0.21%）と選手と同等。
+       - 会話の画面（`talkFace=true`）と一覧の顔（`Bust`）の撮影処理は未変更。
+  - **後処理**：PlayMode を止め、`Assets/Scenes/SampleScene.unity` を保存せず開き直して `isPlaying=False`, `isDirty=False` を確認。
+- Unity Console のエラー：0 件（新しい警告 0 件）
+- CHANGES_NEXT.md：記載なし（指示どおり。選手のタブの新しい見た目がまだ APK に入っていないため）
+- コミット：（途中コミット `352c563` へ撮影 3 枚と `ai/STATUS.md` を統合して T-093 の 1 コミットにまとめた）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-26 T-088 クラブハウスのスタッフとフロントのタブを、フラットデザインにする（作業役）
 - 変えたファイル：`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`Assets/Scripts/UI/ClubDialogView.NewFront.cs`、`Assets/Scripts/UI/ClubDialogView.NewClubhouse.cs`、`Assets/Scripts/UI/ClubDialogView.cs`、`CHANGES_NEXT.md`、`ai/assets/T-088/unity_staff.png`、`ai/assets/T-088/unity_front.png`、`ai/assets/T-088/unity_front_market.png`、`ai/STATUS.md`、`ai/TASKS.md`（`ai/TASKS.md` は指示役の未コミット変更を混ぜないよう作業ツリーのみ更新）
 - したこと：

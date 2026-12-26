@@ -410,10 +410,24 @@ namespace SoccerClub.UI
             }
         }
 
-        /// <summary>立ち絵を縦横の比を変えずに下をそろえて枠に収める（ウサ耳・帽子も含めて収まる）。</summary>
-        static void DrawFlatStand(Rect box, Texture2D stand)
+        /// <summary>
+        /// 立ち絵を描く。uniformSize が true（3D の keepSize 写真）のときは、装飾の無い人が box に収まる倍率を全員に使い、
+        /// 足元（box の下端と中心）をそろえて背の高い絵は上へはみ出させる（T-093）。2D 立ち絵は従来どおり box に収める。
+        /// </summary>
+        static void DrawFlatStand(Rect box, Texture2D stand, bool uniformSize)
         {
             if (stand == null || stand.width <= 0 || stand.height <= 0) return;
+            if (uniformSize)
+            {
+                float baseScale = Mathf.Min(box.width / AvatarLibrary.SheetWidth, box.height / AvatarLibrary.SheetHeight);
+                float baseW = AvatarLibrary.SheetWidth * baseScale;
+                float baseH = AvatarLibrary.SheetHeight * baseScale;
+                var baseRect = new Rect(box.center.x - baseW * 0.5f, box.yMax - baseH, baseW, baseH);
+                var drawRect = AvatarPhotos.StandArea(baseRect, stand);
+                GUI.DrawTexture(drawRect, stand, ScaleMode.StretchToFill, true);
+                return;
+            }
+
             float scale = Mathf.Min(box.width / stand.width, box.height / stand.height);
             float w = stand.width * scale;
             float h = stand.height * scale;
@@ -494,6 +508,9 @@ namespace SoccerClub.UI
             var group = PositionUtility.GroupOf(bestPos);
             bool keeper = group == PositionGroup.GK;
 
+            // 姿 (56, 268, 310×420) は名前・札・文字・ひとことより先に描き、耳や帽子は札の後ろへ回す（T-093）
+            DrawFlatStand(FlatStandRect, PortraitOf(player, club, true), AvatarPhotos.Enabled);
+
             // 名前 (56, 106, 520×70、56px 白)
             DrawFlatText(new Rect(56f, 106f, 520f, 70f), player.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
 
@@ -517,9 +534,6 @@ namespace SoccerClub.UI
                           + month.ToString(CultureInfo.InvariantCulture) + "/" + day.ToString(CultureInfo.InvariantCulture)
                           + "生まれ " + player.Age.ToString(CultureInfo.InvariantCulture) + "歳";
             DrawFlatText(new Rect(272f, 200f, 524f, 40f), meta, 26, true, Color.white, TextAnchor.MiddleLeft);
-
-            // 姿 (56, 268, 310×420)
-            DrawFlatStand(FlatStandRect, PortraitOf(player, club));
 
             // ひとこと (404, 276, 372×136)
             DrawFlatSpeechBubble(player.Id, NcVoiceFor(session, player));
@@ -912,7 +926,7 @@ namespace SoccerClub.UI
                 return _portrait;
             ReleasePortrait();
             var outfit = AvatarLibrary.OutfitOf(staff);
-            var stand = AvatarPhotos.Enabled ? AvatarPhotos.Stand(staff, club.EmblemIndex, PortraitPixels, outfit, false) : null;
+            var stand = AvatarPhotos.Enabled ? AvatarPhotos.Stand(staff, club.EmblemIndex, PortraitPixels, outfit, false, true) : null;
             if (stand == null)
             {
                 if (!_avatars.Ready) _avatars.Load();
@@ -939,6 +953,9 @@ namespace SoccerClub.UI
             string tenureText,
             bool interactive = true)
         {
+            // 姿 (56, 268, 310×420) は名前・札・文字・ひとことより先に描き、選手と体の大きさをそろえる（T-093）
+            DrawFlatStand(FlatStandRect, FlatStaffStand(staff, club), AvatarPhotos.Enabled);
+
             // 名前 (56, 106, 520×70、56px 白)
             DrawFlatText(new Rect(56f, 106f, 520f, 70f), staff.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
 
@@ -962,9 +979,6 @@ namespace SoccerClub.UI
                           + month.ToString(CultureInfo.InvariantCulture) + "/" + day.ToString(CultureInfo.InvariantCulture)
                           + "生まれ " + staff.Age.ToString(CultureInfo.InvariantCulture) + "歳";
             DrawFlatText(new Rect(272f, 200f, 524f, 40f), meta, 26, true, Color.white, TextAnchor.MiddleLeft);
-
-            // 姿 (56, 268, 310×420)
-            DrawFlatStand(FlatStandRect, FlatStaffStand(staff, club));
 
             // ひとこと (404, 276, 372×136)
             DrawFlatSpeechBubble(staff.Id, voice, interactive);

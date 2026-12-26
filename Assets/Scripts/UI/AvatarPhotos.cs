@@ -74,13 +74,14 @@ namespace SoccerClub.UI
 
         /// <summary>
         /// 立ち絵。撮れなければ null。talkFace（会話の画面）なら口を開いた絵も撮り、AvatarLibrary.Face で交互に出せるようにする。
-        /// 会話の画面では、ウサ耳や帽子があっても全員を同じ大きさで撮る。絵が枠より上に長くなるので、StandArea で広げた枠に描く。
+        /// talkFace または keepSize が true のときは、ウサ耳や帽子があっても全員を同じ大きさで撮る。絵が枠より上に長くなるので、StandArea で広げた枠に描く。
         /// </summary>
-        public static Texture2D Stand(string name, Gender gender, int emblemIndex, int pixelHeight, bool talkFace)
+        public static Texture2D Stand(string name, Gender gender, int emblemIndex, int pixelHeight, bool talkFace, bool keepSize = false)
         {
             if (Studio == null || string.IsNullOrEmpty(name)) return null;
             bool male = gender == Gender.Male;
-            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false, talkFace, false);
+            bool uniformSize = talkFace || keepSize;
+            var stand = Studio.Stand(name, male, emblemIndex, pixelHeight, false, uniformSize, false);
             if (stand != null && talkFace)
             {
                 AvatarLibrary.RegisterTalkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, true, true, false));
@@ -141,12 +142,13 @@ namespace SoccerClub.UI
             };
         }
 
-        /// <summary>スタッフの立ち絵。撮れなければ null（呼んだ側で 2D の絵を使う）。</summary>
-        public static Texture2D Stand(StaffMember staff, int emblemIndex, int pixelHeight, AvatarOutfit outfit, bool talkFace)
+        /// <summary>スタッフの立ち絵。撮れなければ null（呼んだ側で 2D の絵を使う）。keepSize が true なら装飾や髪が高くても体の大きさをそろえて撮る。</summary>
+        public static Texture2D Stand(StaffMember staff, int emblemIndex, int pixelHeight, AvatarOutfit outfit, bool talkFace, bool keepSize = false)
         {
             if (Studio == null || staff == null) return null;
             var look = LookOf(staff, emblemIndex, outfit);
-            var stand = Studio.StaffStand(look, pixelHeight, false, talkFace, false);
+            bool uniformSize = talkFace || keepSize;
+            var stand = Studio.StaffStand(look, pixelHeight, false, uniformSize, false);
             if (stand != null && talkFace)
             {
                 AvatarLibrary.RegisterTalkFace(stand, Studio.StaffStand(look, pixelHeight, true, true, false));

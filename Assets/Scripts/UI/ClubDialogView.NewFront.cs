@@ -116,7 +116,7 @@ namespace SoccerClub.UI
                 club,
                 staff,
                 code,
-                FrontRoleLabel(staff.FrontRole),
+                FlatFrontRoleLabel(staff.FrontRole),
                 NcStaffVoiceFor(session, staff, code, true),
                 _frontMarket ? "候補" : NcTenure(session, staff),
                 interactive);
@@ -323,6 +323,22 @@ namespace SoccerClub.UI
             }
         }
 
+        /// <summary>フロント左の「役職・誕生日」の行で使う部署名（GM・秘書・アカデミー以外は「部」を付ける。T-093）。</summary>
+        static string FlatFrontRoleLabel(FrontRole role)
+        {
+            switch (role)
+            {
+                case FrontRole.Secretary: return "秘書";
+                case FrontRole.GeneralManager: return "GM";
+                case FrontRole.Strengthening: return "強化部";
+                case FrontRole.Sales: return "営業部";
+                case FrontRole.PublicRelations: return "広報部";
+                case FrontRole.Business: return "事業部";
+                case FrontRole.Academy: return "アカデミー";
+                default: return "フロント";
+            }
+        }
+
         /// <summary>そのレベルの人が部署で持つ効果（1 人分の目安）。</summary>
         static string NcFrontEffect(FrontRole role, int level)
         {
@@ -334,15 +350,15 @@ namespace SoccerClub.UI
                 case FrontRole.GeneralManager:
                     return "移籍への関与 " + lv + "%";
                 case FrontRole.Strengthening:
-                    return "補強の狙い 施設Lv" + lv + "相当";
+                    return "補強の狙い 施設LV" + lv + "相当";
                 case FrontRole.Sales:
-                    return "スポンサーの質 Lv" + lv;
+                    return "スポンサーの質 LV" + lv;
                 case FrontRole.PublicRelations:
                     return "広告の集客 +" + ClubMath.AdvertisingFansAtLevel(level).ToString("N0", CultureInfo.InvariantCulture) + "人/試合";
                 case FrontRole.Business:
-                    return "施設の上限 Lv" + lv;
+                    return "施設の上限 LV" + lv;
                 default:
-                    return "育成 Lv" + lv;
+                    return "育成 LV" + lv;
             }
         }
 
