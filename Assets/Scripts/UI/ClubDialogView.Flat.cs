@@ -471,11 +471,7 @@ namespace SoccerClub.UI
             if (stand == null || stand.width <= 0 || stand.height <= 0) return;
             if (uniformSize)
             {
-                float baseScale = Mathf.Min(box.width / AvatarLibrary.SheetWidth, box.height / AvatarLibrary.SheetHeight);
-                float baseW = AvatarLibrary.SheetWidth * baseScale;
-                float baseH = AvatarLibrary.SheetHeight * baseScale;
-                var baseRect = new Rect(box.center.x - baseW * 0.5f, box.yMax - baseH, baseW, baseH);
-                var drawRect = AvatarPhotos.StandArea(baseRect, stand);
+                var drawRect = AvatarPhotos.StandArea(FlatStandBase(box), stand);
                 GUI.DrawTexture(drawRect, stand, ScaleMode.StretchToFill, true);
                 return;
             }
@@ -484,6 +480,52 @@ namespace SoccerClub.UI
             float w = stand.width * scale;
             float h = stand.height * scale;
             GUI.DrawTexture(new Rect(box.center.x - w * 0.5f, box.yMax - h, w, h), stand, ScaleMode.StretchToFill, true);
+        }
+
+        /// <summary>装飾の無い人の立ち絵が box に収まる枠。下端と中心は box とそろう。</summary>
+        static Rect FlatStandBase(Rect box)
+        {
+            float scale = Mathf.Min(box.width / AvatarLibrary.SheetWidth, box.height / AvatarLibrary.SheetHeight);
+            float w = AvatarLibrary.SheetWidth * scale;
+            float h = AvatarLibrary.SheetHeight * scale;
+            return new Rect(box.center.x - w * 0.5f, box.yMax - h, w, h);
+        }
+
+        /// <summary>選手の全身の姿。3D の設定なら動く姿、用意できなければ写真（2D の設定なら 2D の絵）。</summary>
+        void DrawFlatPerson(Player player, Club club)
+        {
+            if (Event.current.type == EventType.Repaint)
+            {
+                var live = club != null ? AvatarPhotos.LiveStand(player, club.EmblemIndex, PortraitPixels) : null;
+                if (live != null) DrawFlatLive(live);
+                else DrawFlatStand(FlatStandRect, PortraitOf(player, club, true), AvatarPhotos.Enabled);
+            }
+
+            TapFlatLive(true);
+        }
+
+        /// <summary>スタッフ・フロントの全身の姿。出し方は選手と同じ。</summary>
+        void DrawFlatPerson(StaffMember staff, Club club, bool interactive)
+        {
+            if (Event.current.type == EventType.Repaint)
+            {
+                var live = club != null ? AvatarPhotos.LiveStand(staff, club.EmblemIndex, PortraitPixels) : null;
+                if (live != null) DrawFlatLive(live);
+                else DrawFlatStand(FlatStandRect, FlatStaffStand(staff, club), AvatarPhotos.Enabled);
+            }
+
+            TapFlatLive(interactive);
+        }
+
+        static void DrawFlatLive(Texture live)
+        {
+            GUI.DrawTexture(AvatarPhotos.Live.Area(FlatStandBase(FlatStandRect)), live, ScaleMode.StretchToFill, true);
+        }
+
+        void TapFlatLive(bool interactive)
+        {
+            if (interactive && AvatarPhotos.LiveEnabled && GUI.Button(FlatStandRect, GUIContent.none, _hit))
+                AvatarPhotos.Live.Tap();
         }
 
         /// <summary>左の面のひとこと（吹き出し）。説明表示中はタップで元のひとことに戻る。</summary>
@@ -561,7 +603,7 @@ namespace SoccerClub.UI
             bool keeper = group == PositionGroup.GK;
 
             // 姿 (56, 268, 310×420) は名前・札・文字・ひとことより先に描き、耳や帽子は札の後ろへ回す（T-093）
-            DrawFlatStand(FlatStandRect, PortraitOf(player, club, true), AvatarPhotos.Enabled);
+            DrawFlatPerson(player, club);
 
             // 名前 (クラブハウス: x=56, w=520 / メイン詳細: x=204, w=560)
             DrawFlatText(new Rect(nameX, 106f, nameWidth, 70f), player.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);
@@ -731,6 +773,7 @@ namespace SoccerClub.UI
                     _ncTalkLabel = info.Label + (info.Tag ?? "");
                     _ncTalkValue = info.Value;
                     _ncTalkText = DetailTalkCatalog.Explain(player.Id, info.TalkKey ?? info.Label, info.TalkValue ?? info.Value, day);
+                    AvatarPhotos.TalkLive();
                 }
             }
 
@@ -776,6 +819,7 @@ namespace SoccerClub.UI
                 _ncTalkLabel = row.Label + (row.Tag ?? "");
                 _ncTalkValue = row.Value;
                 _ncTalkText = DetailTalkCatalog.Explain(id, row.TalkKey ?? row.Label, row.TalkValue ?? row.Value, day);
+                AvatarPhotos.TalkLive();
             }
 
             var prev = GUI.color;
@@ -1007,7 +1051,7 @@ namespace SoccerClub.UI
             float nameWidth = 520f)
         {
             // 姿 (56, 268, 310×420) は名前・札・文字・ひとことより先に描き、選手と体の大きさをそろえる（T-093）
-            DrawFlatStand(FlatStandRect, FlatStaffStand(staff, club), AvatarPhotos.Enabled);
+            DrawFlatPerson(staff, club, interactive);
 
             // 名前 (クラブハウス: x=56, w=520 / メイン詳細: x=204, w=560)
             DrawFlatText(new Rect(nameX, 106f, nameWidth, 70f), staff.Name ?? "", 56, true, Color.white, TextAnchor.MiddleLeft);

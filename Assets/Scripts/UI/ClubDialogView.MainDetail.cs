@@ -33,6 +33,7 @@ namespace SoccerClub.UI
             _flatProfilePress = false;
             _flatProfileMoved = false;
             ClearNcTalk();
+            AvatarPhotos.RestartLive();
         }
 
         /// <summary>横長画面では左端＋インカメラ分へ寄せ、16:9／縦長では 0 に置く基準 X。</summary>

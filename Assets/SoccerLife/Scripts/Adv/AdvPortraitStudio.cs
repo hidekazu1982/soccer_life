@@ -13,9 +13,10 @@ namespace SoccerLife.Adv
     {
         const int Layer = AdvStage.AdvLayer;
         const float IdleCloseSeconds = 20f;
-        const float Fov = 14f;
-        const float FootMargin = 0.0165f;       // 足元の下の余白（1＝背の高さ）
-        const float StandHeight = 1.175f;       // 立ち絵の枠の高さ
+        // 動く姿（AdvLiveStand）も、同じカメラ・光・枠を使う
+        internal const float Fov = 14f;
+        internal const float FootMargin = 0.0165f;       // 足元の下の余白（1＝背の高さ）
+        internal const float StandHeight = 1.175f;       // 立ち絵の枠の高さ
         const float BustBottom = 0.30f;
         const float BustTopMin = 1.10f;
         const float BustTopMax = 1.34f;         // ウサ耳の先は切れてよい
@@ -62,9 +63,15 @@ namespace SoccerLife.Adv
         {
             int height = pixelHeight > 0 ? pixelHeight : AvatarLibrary.SheetHeight;
             int width = Mathf.RoundToInt(height * AvatarLibrary.SheetWidth / (float)AvatarLibrary.SheetHeight);
-            float tall = Mathf.Max(StandHeight, Top() + TopMargin + FootMargin);
+            float tall = StandTallOf(_character, _root.transform.position.y);
             if (keepSize) height = Mathf.RoundToInt(height * tall / StandHeight);
             return Shoot(-FootMargin, tall, width, height);
+        }
+
+        /// <summary>立ち絵の枠の高さ。とがった髪やウサ耳で枠から出る人は、その分だけ高くなる。</summary>
+        internal static float StandTallOf(AdvCharacter character, float floorY)
+        {
+            return Mathf.Max(StandHeight, TopOf(character, floorY) + TopMargin + FootMargin);
         }
 
         public Texture2D Bust(string displayName, bool male, int emblemIndex, bool swapColors, int size)
@@ -90,35 +97,45 @@ namespace SoccerLife.Adv
         /// <summary>スタッフの姿にする。選手の姿にしてから、髪の色と服を替え、装飾はメガネだけ残す。</summary>
         bool DressStaff(StaffLook look, bool mouthOpen, float yaw, bool eyesClosed = false)
         {
-            if (!Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw, eyesClosed)) return false;
-            _character.SetHairColor(look.Hair);
-            if (!_character.AccessoryId.StartsWith("glasses")) _character.SetAccessory("");
+            return Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw, eyesClosed) && DressAsStaff(_character, look);
+        }
+
+        /// <summary>選手の姿（DressPlayer）になっている体を、スタッフの姿に替える。</summary>
+        internal static bool DressAsStaff(AdvCharacter character, StaffLook look)
+        {
+            character.SetHairColor(look.Hair);
+            if (!character.AccessoryId.StartsWith("glasses")) character.SetAccessory("");
             if (!look.Suit)
             {
                 // 現場のスタッフはジャージ。素材が使えなければユニフォームのまま
-                if (_character.SetOutfit(AdvOutfit.Track)) _character.SetOutfitColors(AdvLook.TrackColorsFor(look.EmblemIndex));
+                if (character.SetOutfit(AdvOutfit.Track)) character.SetOutfitColors(AdvLook.TrackColorsFor(look.EmblemIndex));
                 return true;
             }
 
-            if (!_character.SetSuit(true)) return false; // 2D の絵を使ってもらう
-            _character.SetSuitColors(look.SuitColor, AdvCharacter.ClubFirstColor(look.EmblemIndex), look.ShoeColor);
+            if (!character.SetSuit(true)) return false; // 2D の絵を使ってもらう
+            character.SetSuitColors(look.SuitColor, AdvCharacter.ClubFirstColor(look.EmblemIndex), look.ShoeColor);
             return true;
         }
 
         bool Dress(string displayName, bool male, int emblemIndex, bool swapColors, bool mouthOpen, float yaw, bool eyesClosed = false)
         {
             _lastUse = Time.unscaledTime;
-            string style = AdvLook.HairStyleFor(displayName, male);
-            if (_root == null) Open(style);
+            if (_root == null) Open(AdvLook.HairStyleFor(displayName, male));
             if (_character == null || _character.Root == null) return false;
-            _character.SetHairStyle(style);
-            _character.SetHairColor(AdvLook.HairColorFor(displayName));
-            _character.SetAccessory(AdvAccessory.PickFor(displayName, male));
-            _character.SetOutfit(AdvOutfit.Uniform);
-            _character.ApplyClubColor(emblemIndex, swapColors);
+            DressPlayer(_character, displayName, male, emblemIndex, swapColors);
             _character.SetYaw(yaw);
             _character.PoseForPhoto(mouthOpen, eyesClosed);
             return true;
+        }
+
+        /// <summary>選手の姿にする。髪型・髪の色・装飾は名前から、服の色はクラブから決まる。</summary>
+        internal static void DressPlayer(AdvCharacter character, string displayName, bool male, int emblemIndex, bool swapColors)
+        {
+            character.SetHairStyle(AdvLook.HairStyleFor(displayName, male));
+            character.SetHairColor(AdvLook.HairColorFor(displayName));
+            character.SetAccessory(AdvAccessory.PickFor(displayName, male));
+            character.SetOutfit(AdvOutfit.Uniform);
+            character.ApplyClubColor(emblemIndex, swapColors);
         }
 
         void Open(string style)
@@ -126,41 +143,55 @@ namespace SoccerLife.Adv
             _root = new GameObject("AdvPortraitStudioRoot");
             DontDestroyOnLoad(_root);
             _root.transform.position = Place;
-
-            var cgo = new GameObject("AdvPortraitCamera");
-            cgo.transform.SetParent(_root.transform, false);
-            _cam = cgo.AddComponent<Camera>();
-            _cam.enabled = false;
-            _cam.orthographic = false;
-            _cam.fieldOfView = Fov;
-            _cam.nearClipPlane = 0.5f;
-            _cam.farClipPlane = 20f;
-            _cam.clearFlags = CameraClearFlags.SolidColor;
-            _cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
-            _cam.allowHDR = false;
-            _cam.allowMSAA = true;
-            // キャラは +Z を向いて立つ。カメラは正面から見る
-            cgo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-
-            var lgo = new GameObject("AdvPortraitLight");
-            lgo.transform.SetParent(_root.transform, false);
-            _light = lgo.AddComponent<Light>();
-            _light.enabled = false;
-            _light.type = LightType.Directional;
-            _light.shadows = LightShadows.None;
-            _light.intensity = 1f;
-            _light.color = Color.white;
-            lgo.transform.rotation = Quaternion.LookRotation(SunTravelDir, Vector3.up);
-
+            _cam = CreateCamera(_root.transform, "AdvPortraitCamera");
+            _light = CreateLight(_root.transform, "AdvPortraitLight");
             _character = new AdvCharacter(Layer, _root.transform, style);
             _character.SetVisible(false);
+        }
+
+        internal static Camera CreateCamera(Transform root, string objectName)
+        {
+            var cgo = new GameObject(objectName);
+            cgo.transform.SetParent(root, false);
+            var cam = cgo.AddComponent<Camera>();
+            cam.enabled = false;
+            cam.orthographic = false;
+            cam.fieldOfView = Fov;
+            cam.nearClipPlane = 0.5f;
+            cam.farClipPlane = 20f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            cam.allowHDR = false;
+            cam.allowMSAA = true;
+            // キャラは +Z を向いて立つ。カメラは正面から見る
+            cgo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            return cam;
+        }
+
+        internal static Light CreateLight(Transform root, string objectName)
+        {
+            var lgo = new GameObject(objectName);
+            lgo.transform.SetParent(root, false);
+            var light = lgo.AddComponent<Light>();
+            light.enabled = false;
+            light.type = LightType.Directional;
+            light.shadows = LightShadows.None;
+            light.intensity = 1f;
+            light.color = Color.white;
+            lgo.transform.rotation = Quaternion.LookRotation(SunTravelDir, Vector3.up);
+            return light;
         }
 
         /// <summary>髪と装飾のいちばん高い所（足元から。1＝背の高さ）。</summary>
         float Top()
         {
+            return TopOf(_character, _root.transform.position.y);
+        }
+
+        static float TopOf(AdvCharacter character, float floorY)
+        {
             float top = 1f;
-            foreach (var filter in _character.Root.GetComponentsInChildren<MeshFilter>(true))
+            foreach (var filter in character.Root.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (filter.sharedMesh == null || !filter.gameObject.activeSelf || (!filter.name.StartsWith("adv_hair") && filter.name != "adv_accessory")) continue;
                 // 隠している間は Renderer.bounds が古いことがあるので、形の箱の 8 つの角から求める
@@ -169,7 +200,7 @@ namespace SoccerLife.Adv
                 for (int i = 0; i < 8; i++)
                 {
                     var side = new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f);
-                    top = Mathf.Max(top, toWorld.MultiplyPoint3x4(box.center + Vector3.Scale(box.extents, side)).y - _root.transform.position.y);
+                    top = Mathf.Max(top, toWorld.MultiplyPoint3x4(box.center + Vector3.Scale(box.extents, side)).y - floorY);
                 }
             }
 

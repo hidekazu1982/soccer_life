@@ -149,6 +149,7 @@ namespace SoccerClub.UI
             _playerSort = PlayerSort.Position;
             _playerSortAsc = true;
             ReleasePortrait();
+            AvatarPhotos.RestartLive();
         }
 
         public void Close()
@@ -525,6 +526,7 @@ namespace SoccerClub.UI
             _notice = "";
             _flatProfileScroll = 0f;
             ClearNcTalk();
+            AvatarPhotos.RestartLive();
             ResetFront();
             if (page == ClubPage.Facility)
                 ResetFlatFacility();

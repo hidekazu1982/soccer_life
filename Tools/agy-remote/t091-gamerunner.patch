@@ -1,0 +1,15 @@
+diff --git a/Assets/Scripts/Core/GameRunner.cs b/Assets/Scripts/Core/GameRunner.cs
+index bf6e8af..e42ca5c 100644
+--- a/Assets/Scripts/Core/GameRunner.cs
++++ b/Assets/Scripts/Core/GameRunner.cs
+@@ -1238,7 +1238,9 @@ void DrawGameGuiCore()
+ 
+             if (clubhouseDialog && !flatDialog)
+                 DrawInfoPlates(club);
+-            DrawSeasonNotice();
++            // T-091：MENU は画面いっぱいなので、お知らせがクラブ名や音量に重ならないように隠す（閉じるとまた出る）。
++            if (_dialogs.Current != ClubDialogView.Kind.Menu)
++                DrawSeasonNotice();
+             ClosePlaceOnOutsideClick(openBefore);
+ 
+             GUI.matrix = previousMatrix;

@@ -14,6 +14,35 @@
 
 ---
 
+## 2026-12-27 T-095 キャラの詳細の全身の姿を、動く 3D にする（作業役：今回だけ Claude Code。**途中：コードだけ。コミットと Unity での確認はまだ**）
+- 変えたファイル：
+  - 新しいファイル：`Assets/SoccerLife/Scripts/Adv/AdvLiveStand.cs`（動く姿）、`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvUnmix.shader`（ふちの色を戻す）。.meta は Unity が作る（まだ無い）
+  - 直したファイル：`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`、`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`ClubDialogView.MainDetail.cs`、`ClubDialogView.cs`
+  - 記録：`CHANGES_NEXT.md`、`ai/STATUS.md`。`ai/TASKS.md` は変えていない（まだ「確認待ち」にしていない）
+  - 範囲にある `ClubDialogView.NewFront.cs`・`ClubDialogView.Voice.cs` は、直す所が無かった
+- したこと：
+  1. いつも：呼吸・頭のゆれ・まばたき（`AdvCharacter.Tick` をそのまま使う。`AdvCharacter.cs` は変えていない）。
+  2. 選んだとき：手を振る（調子 40 未満・けが中は肩を落とす）＋口を約 1.5 秒。タブを開き直したとき・詳細を開き直したときも出る。
+  3. 情報の行（スキル・プロフィール）をタップして説明に変わったとき：口を約 1.5 秒。
+  4. キャラをタップ：手を振る → うなずく → 跳ねる の順。動いている間は受け付けない。人が替わると最初に戻る。
+  5. 何もしないとき：8〜12 秒に 1 回、うなずくか手を振る（調子 40 未満・けが中は無し）。
+  6. 体・カメラ・光は写真とは別に 1 組。服と色・カメラと光の作り方・枠の高さは、`AdvPortraitStudio` のコードを分けて両方で使う。写真の撮り方の順番と数字は変えていない。
+  7. カメラの位置は写真と同じにし、写す範囲だけ左右 0.25・上 0.16・下 0.04（背の高さを 1 として）広げた。下にも足したのは、肩を落とすと体が 0.018 下がり、写真の足元の余白 0.0165 をこえるため。
+  8. 毎秒 30 回まで、`LateUpdate` で 1 コマ 1 回描く。人を替えたコマだけは、その場でもう 1 回描く（前の人の姿が 1 コマ残らないように）。0.5 秒で止め、20 秒で片づける。光を探すのは 1 秒に 1 回。
+  9. 動く姿が出るときは、写真は撮らない（切り替えの時間を足さないため）。用意できないときだけ写真を出す。2D の設定では今までどおり 2D の絵。
+- 確かめたこと（Unity の外）：
+  - `Assets/Scripts` と `Assets/SoccerLife/Scripts` の全 .cs を、別の環境の .NET（Unity 2021.3 の参照）でコンパイルした。`TitleScreenView.cs` 149 行目（Unity 6 だけの機能。今回は触っていない）を除いてエラー 0。警告は前からある `MiniEventDirector.cs` の 2 件だけで、直す前と同じ。シェーダーはコンパイルしていない。
+  - 式の計算では、写真と動く姿の足元のずれは 0.01px、背の高さのちがいは最大 0.43%、幅は最大 0.15%（枠の高さ 1.175〜1.7 の 5 通り）。**これは計算で、Unity の画面で測った数字ではない。**
+- Unity Console のエラー：未確認（フォルダの読み書きだけで、Unity を動かせないため）
+- **未確認**：Unity でのコンパイル（C# とシェーダー）、完了条件 1〜5 のすべて（4 か所の動き、画面での大きさと足元、手や耳の切れ、黒い縁、1 コマの時間と切り替えの時間、20 秒後の片づけと 10 回の開け閉め、ほかの写真が前と同じか）。`ai/assets/T-095/` の 4 枚は撮っていない。シーンの開き直しもしていない。
+- CHANGES_NEXT.md：`- キャラの詳細で、全身のキャラが動く見た目を追加`
+- コミット：未（PC で行う）
+- 気になったこと：
+  - 毎コマのメモリの確保は、描く所では無くした。ただし、まばたきと口の形が変わるコマだけ、前からある `AdvCharacter.RefreshFace` が文字列を少し作る（範囲の外なので変えていない）。光を探す 1 秒に 1 回も少し確保する。
+  - `CHANGES_NEXT.md` は、12/27 の朝に中身が空に戻った変更（APK を作ったあとの片づけと思われる）が未コミットで残っていた。T-095 の 1 行はその上に足したので、コミットすると両方が入る。
+
+---
+
 ## 2026-12-27 T-094 メイン画面のエンブレムと矢印を、見本の大きさにする（作業役：今回だけ Claude Code）
 - 変えたファイル：`Assets/Scripts/Core/GameRunner.MainChrome.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/GrowthLogView.cs`（コメントだけ）、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）。エンブレムの余白の表と描く関数 `DrawFitEmblem` は、T-091 で `ClubDialogView.Flat.cs` に入れたものを使う（新しいファイルは無し）
 - したこと：

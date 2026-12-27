@@ -25,6 +25,26 @@ namespace SoccerClub.UI
         Texture2D StaffBust(StaffLook look, int size);
     }
 
+    /// <summary>キャラの詳細に出す、動く全身の姿（1 人分）。3D 側（SoccerLife.Adv.AdvLiveStand）が起動時に AvatarPhotos.Live へ登録する。</summary>
+    public interface ILiveStand
+    {
+        /// <summary>今見せる人の絵。画面に出ている間、毎コマ呼ぶ。人が替わったら付け替える。用意できなければ null（写真を使う）。
+        /// staff が false なら look の名前・性別・クラブだけを使う。low＝調子が悪いか、けが中。</summary>
+        Texture Show(string id, StaffLook look, bool staff, bool low, int pixelHeight);
+
+        /// <summary>絵を描く枠。area は写真の立ち絵の枠（SheetWidth×SheetHeight と同じ比率）。余白の分だけ広く、体の大きさと足元は写真と同じになる。</summary>
+        Rect Area(Rect area);
+
+        /// <summary>次に見せるとき、同じ人でも「選んだときの動き」から始める。</summary>
+        void Restart();
+
+        /// <summary>口を約 1.5 秒動かす。</summary>
+        void Talk();
+
+        /// <summary>タップしたときの動きを順番に 1 つ。動いている間は何もしない。</summary>
+        void Tap();
+    }
+
     /// <summary>スタッフの見た目。髪型は名前から、服と髪の色は 2D の絵と同じ決め方。</summary>
     public struct StaffLook
     {
@@ -52,7 +72,10 @@ namespace SoccerClub.UI
         const int BustCacheMax = 80;    // 256×256 の絵 80 枚で約 20MB
         const int BustsPerFrame = 2;    // 1 コマに撮る数。一覧を開いた瞬間に止まらないようにする
 
+        const int LowCondition = 40;    // 調子がこれより低い選手は、動く姿で肩を落とす
+
         public static IPortraitStudio Studio;
+        public static ILiveStand Live;
 
         static readonly Dictionary<string, Texture2D> Busts = new Dictionary<string, Texture2D>();
         static readonly List<string> BustOrder = new List<string>(); // 前ほど、使っていない時間が長い
@@ -88,6 +111,34 @@ namespace SoccerClub.UI
                 AvatarLibrary.RegisterBlinkFace(stand, Studio.Stand(name, male, emblemIndex, pixelHeight, false, true, true));
             }
             return stand;
+        }
+
+        /// <summary>キャラの詳細で、動く姿を使うか。2D の設定のときは使わない。</summary>
+        public static bool LiveEnabled { get { return Live != null && Enabled; } }
+
+        /// <summary>動く全身の姿（選手）。使えなければ null（呼んだ側で写真を使う）。</summary>
+        public static Texture LiveStand(Player player, int emblemIndex, int pixelHeight)
+        {
+            if (!LiveEnabled || player == null) return null;
+            var look = new StaffLook { Name = player.Name ?? "", Male = player.Gender == Gender.Male, EmblemIndex = emblemIndex };
+            return Live.Show(player.Id, look, false, player.Condition < LowCondition || player.InjuryDays > 0, pixelHeight);
+        }
+
+        /// <summary>動く全身の姿（スタッフ・フロント）。使えなければ null（呼んだ側で写真を使う）。</summary>
+        public static Texture LiveStand(StaffMember staff, int emblemIndex, int pixelHeight)
+        {
+            if (!LiveEnabled || staff == null) return null;
+            return Live.Show(staff.Id, LookOf(staff, emblemIndex, AvatarLibrary.OutfitOf(staff)), true, false, pixelHeight);
+        }
+
+        public static void RestartLive()
+        {
+            if (Live != null) Live.Restart();
+        }
+
+        public static void TalkLive()
+        {
+            if (LiveEnabled) Live.Talk();
         }
 
         /// <summary>立ち絵を描く枠。絵が上に長いとき（ウサ耳など）は、足元と幅はそのままで、上へ広げる。ふつうの絵なら area のまま。</summary>
