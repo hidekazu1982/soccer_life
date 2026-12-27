@@ -102,6 +102,7 @@ namespace SoccerLife.Theater
             string name = player.Name ?? "";
             var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, AdvLook.HairStyleFor(name, male));
             ch.SetHairColor(AdvLook.HairColorFor(name));
+            ch.SetFace(AdvLook.FaceFor(name, male));
             ch.ApplyClubColor(_request.EmblemIndex);
             ch.SetAccessory(AdvAccessory.PickFor(name, male));
             ch.TrySetExpressionByName("笑顔");

@@ -126,7 +126,7 @@ namespace SoccerLife.Match3D
         }
 
         /// <summary>空いている体を 1 つ使う。同じ髪型の体があればそれを、無ければ髪だけ付け替える。</summary>
-        MotionActor Acquire(string hairStyle, int hairColor, int emblem, string accessory = null)
+        MotionActor Acquire(string hairStyle, int hairColor, int emblem, string accessory = null, AdvFace face = default(AdvFace))
         {
             MotionActor a = null;
             foreach (var p in _pool)
@@ -143,8 +143,11 @@ namespace SoccerLife.Match3D
             a.Face = -1;
             a.Character.SetHairColor(AdvCharacter.HairPresetColors[SceneHairColor[hairColor]]);
             a.Character.ApplyClubColor(emblem, emblem == _awayEmblem && _awaySwap);
-            // 確認画面では、出る順番を名前の代わりにして装飾を決める
-            a.Character.SetAccessory(accessory ?? AdvAccessory.PickFor("見本" + _acting.Count, System.Array.IndexOf(AdvCharacter.MaleHairStyles, hairStyle) >= 0));
+            // 選手が決まっていないときは、出る順番を名前の代わりにして装飾と顔を決める。体は使い回すので、顔は必ず付け直す
+            string sample = "見本" + _acting.Count;
+            bool male = System.Array.IndexOf(AdvCharacter.MaleHairStyles, hairStyle) >= 0;
+            a.Character.SetAccessory(accessory ?? AdvAccessory.PickFor(sample, male));
+            a.Character.SetFace(string.IsNullOrEmpty(face.Eye) ? AdvLook.FaceFor(sample, male) : face);
             a.Character.SetVisible(true);
             if (a.Shadow != null) a.Shadow.gameObject.SetActive(true);
             return a;

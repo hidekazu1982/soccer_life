@@ -67,7 +67,7 @@ namespace SoccerLife.Match3D
             return looks;
         }
 
-        /// <summary>1 人の選手から 3D の見た目（髪型・髪の色・装飾）を作る。</summary>
+        /// <summary>1 人の選手から 3D の見た目（髪型・髪の色・装飾・顔）を作る。</summary>
         public static MatchPitchStage.ActorLook LookOf(Player player)
         {
             bool male = player.Gender == Gender.Male;
@@ -76,6 +76,7 @@ namespace SoccerLife.Match3D
                 HairStyle = AdvLook.HairStyleFor(player.Name, male),
                 HairColor = AdvLook.HairColorIndexFor(player.Name),
                 Accessory = AdvAccessory.PickFor(player.Name, male),
+                Face = AdvLook.FaceFor(player.Name, male),
             };
         }
 

@@ -36,6 +36,8 @@ namespace SoccerLife.Match3D
             public string HairStyle;
             public int HairColor;
             public string Accessory;
+            /// <summary>名前から決まる顔。Eye が空なら、場面の見本の顔になる。</summary>
+            public AdvFace Face;
         }
 
         bool _mirror;            // 左へ攻める（アウェイの攻撃）
@@ -132,7 +134,7 @@ namespace SoccerLife.Match3D
             {
                 var a = _scene.Actors[i];
                 int emblem = a.Kit == 0 ? attack : a.Kit == 1 ? defense : keeper;
-                if (looks != null && i < looks.Length) _acting.Add(Acquire(looks[i].HairStyle, looks[i].HairColor, emblem, looks[i].Accessory ?? ""));
+                if (looks != null && i < looks.Length) _acting.Add(Acquire(looks[i].HairStyle, looks[i].HairColor, emblem, looks[i].Accessory ?? "", looks[i].Face));
                 else _acting.Add(Acquire(SoccerMotionData.HairIds[a.Hair], a.HairColor, emblem));
             }
             PlaceCast();
@@ -179,7 +181,7 @@ namespace SoccerLife.Match3D
             {
                 bool isKeeper = keepers != null && i < keepers.Length && keepers[i];
                 int emblem = isKeeper ? keeperEmblem : clubEmblem;
-                var actor = Acquire(looks[i].HairStyle, looks[i].HairColor, emblem, looks[i].Accessory ?? "");
+                var actor = Acquire(looks[i].HairStyle, looks[i].HairColor, emblem, looks[i].Accessory ?? "", looks[i].Face);
                 actor.Rig.Reset();
                 actor.Character.ClearGesture();
                 actor.Character.SetArms(AdvCharacter.ArmPose.Normal, true);

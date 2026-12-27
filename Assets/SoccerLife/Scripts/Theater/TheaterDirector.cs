@@ -309,6 +309,7 @@ namespace SoccerLife.Theater
             ch.SetHairColor(hairColor);
             ch.ApplyClubColor(clubEmblemIndex);
             bool male = gender == Gender.Male;
+            ch.SetFace(AdvLook.FaceFor(displayName, male));
             string season = null; // 季節の服に合わせる装飾
             if (WearsCasual(_script) && ch.SetOutfit(AdvLook.CasualFor(male)))
                 ch.SetOutfitColors(AdvLook.CasualColorsFor(displayName, male));

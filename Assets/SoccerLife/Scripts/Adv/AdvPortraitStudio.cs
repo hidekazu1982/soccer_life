@@ -128,11 +128,12 @@ namespace SoccerLife.Adv
             return true;
         }
 
-        /// <summary>選手の姿にする。髪型・髪の色・装飾は名前から、服の色はクラブから決まる。</summary>
+        /// <summary>選手の姿にする。髪型・髪の色・顔・装飾は名前から、服の色はクラブから決まる。</summary>
         internal static void DressPlayer(AdvCharacter character, string displayName, bool male, int emblemIndex, bool swapColors)
         {
             character.SetHairStyle(AdvLook.HairStyleFor(displayName, male));
             character.SetHairColor(AdvLook.HairColorFor(displayName));
+            character.SetFace(AdvLook.FaceFor(displayName, male));
             character.SetAccessory(AdvAccessory.PickFor(displayName, male));
             character.SetOutfit(AdvOutfit.Uniform);
             character.ApplyClubColor(emblemIndex, swapColors);

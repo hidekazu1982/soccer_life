@@ -6,7 +6,7 @@ using UnityEngine;
 namespace SoccerLife.Adv
 {
     /// <summary>
-    /// 劇（ADV）用キャラの顔パーツ（43種）を AdvFaceParts.csv に従って 1024×1024 の RenderTexture に合成する。
+    /// 劇（ADV）用キャラの顔パーツを AdvFaceParts.csv に従って 1024×1024 の RenderTexture に合成する。
     /// 顔の板（face_base → 目 → 口 → しるし）と、眉の板（brow_*＋brow_dy）の 2 枚を保持し、
     /// 表情・まばたき・口パクが変わったときだけ描き直す。
     /// </summary>
@@ -16,6 +16,28 @@ namespace SoccerLife.Adv
         const string PartsCsvPath = "Adv/AdvFaceParts";
         const string FaceTexPrefix = "Adv/Face/";
         const string FaceShaderName = "SoccerLife/AdvFace";
+
+        /// <summary>目の重ね方：目の絵 → 黒目（色を掛ける）→ 上に足す絵。使わないものは空。</summary>
+        public struct EyeParts
+        {
+            public string Eyes;
+            public string Iris;
+            public Color IrisTint;
+            public string Over;
+            /// <summary>目と黒目を、画面の右半分だけ描く（ウインク）。Over は全部描く。</summary>
+            public bool RightHalf;
+
+            public bool Same(EyeParts other)
+            {
+                return Eyes == other.Eyes && Iris == other.Iris && Over == other.Over && RightHalf == other.RightHalf && IrisTint == other.IrisTint;
+            }
+        }
+
+        /// <summary>その人のふつうの目。</summary>
+        public static EyeParts OwnEyes(AdvFace face)
+        {
+            return new EyeParts { Eyes = "eyes_" + face.Eye, Iris = "iris_" + face.Eye, IrisTint = AdvLook.IrisTintFor(face.EyeColor) };
+        }
 
         struct PartRect
         {
@@ -33,7 +55,7 @@ namespace SoccerLife.Adv
         RenderTexture _browRt;
         Material _compositeMat;
 
-        string _lastEyes;
+        EyeParts _lastEyes;
         string _lastMouth;
         string _lastMark;
         float _lastBlush = -1f;
@@ -114,17 +136,16 @@ namespace SoccerLife.Adv
             return tex;
         }
 
-        /// <summary>顔の板（face_base → 目 → 口 → しるし）を合成する。前回と同じなら何もしない。</summary>
-        public void ComposeFace(string eyesId, string mouthId, string markId, float blush)
+        /// <summary>顔の板（face_base → 目 → 黒目 → 口 → しるし）を合成する。前回と同じなら何もしない。</summary>
+        public void ComposeFace(EyeParts eyes, string mouthId, string markId, float blush)
         {
             if (_disposed || _faceRt == null) return;
-            eyesId = eyesId ?? "";
             mouthId = mouthId ?? "";
             markId = markId ?? "";
-            if (_lastEyes == eyesId && _lastMouth == mouthId && _lastMark == markId && Mathf.Abs(_lastBlush - blush) < 0.01f)
+            if (_lastMouth != null && _lastEyes.Same(eyes) && _lastMouth == mouthId && _lastMark == markId && Mathf.Abs(_lastBlush - blush) < 0.01f)
                 return;
 
-            _lastEyes = eyesId;
+            _lastEyes = eyes;
             _lastMouth = mouthId;
             _lastMark = markId;
             _lastBlush = blush;
@@ -136,7 +157,7 @@ namespace SoccerLife.Adv
             GL.Clear(false, true, new Color(0f, 0f, 0f, 0f));
 
             DrawPart("face_base", 0);
-            if (eyesId.Length > 0) DrawPart(eyesId, 0);
+            DrawEyes(eyes);
             if (mouthId.Length > 0) DrawPart(mouthId, 0);
             if (markId.Length > 0) DrawPart(markId, 0);
             // blush が 1 より大きい表情で mark に blush が含まれていない場合は mark_blush を重ねる
@@ -169,16 +190,37 @@ namespace SoccerLife.Adv
             RenderTexture.active = prev;
         }
 
-        void DrawPart(string id, int dy)
+        void DrawEyes(EyeParts eyes)
         {
+            float fromX = eyes.RightHalf ? CanvasSize * 0.5f : 0f;
+            DrawPart(eyes.Eyes, 0, fromX);
+            DrawTintedPart(eyes.Iris, 0, eyes.IrisTint, fromX);
+            DrawPart(eyes.Over, 0);
+        }
+
+        /// <summary>色を掛けて描く。材質は使い回すので、描いたら必ず白に戻す。</summary>
+        void DrawTintedPart(string id, int dy, Color tint, float fromX = 0f)
+        {
+            if (_compositeMat != null) _compositeMat.SetColor("_Color", tint);
+            DrawPart(id, dy, fromX);
+            if (_compositeMat != null) _compositeMat.SetColor("_Color", Color.white);
+        }
+
+        /// <summary>部品を決まった場所に描く。fromX より左の部分は描かない。</summary>
+        void DrawPart(string id, int dy, float fromX = 0f)
+        {
+            if (string.IsNullOrEmpty(id)) return;
             if (!_parts.TryGetValue(id, out var part)) return;
             var tex = LoadPartTexture(id);
             if (tex == null) return;
-            var rect = new Rect(part.X, part.Y + dy, part.W, part.H);
+            float cut = Mathf.Clamp(fromX - part.X, 0f, part.W);
+            if (cut >= part.W) return;
+            var rect = new Rect(part.X + cut, part.Y + dy, part.W - cut, part.H);
+            var source = new Rect(cut / part.W, 0f, 1f - cut / part.W, 1f);
             if (_compositeMat != null)
-                Graphics.DrawTexture(rect, tex, _compositeMat);
+                Graphics.DrawTexture(rect, tex, source, 0, 0, 0, 0, _compositeMat);
             else
-                Graphics.DrawTexture(rect, tex);
+                Graphics.DrawTexture(rect, tex, source, 0, 0, 0, 0);
         }
 
         static void DestroySafe(UnityEngine.Object obj)

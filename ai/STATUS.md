@@ -14,6 +14,36 @@
 
 ---
 
+## 2026-12-28 T-099 3D のキャラの目・眉・口を人ごとに変え、口パクをふだんの口に合わせる（作業役：今回だけ Claude Code。コード・素材・記録まで。**コミットと Unity での確認はまだ**）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Adv/` の `AdvLook.cs`・`AdvFaceComposer.cs`・`AdvCharacter.cs`・`AdvPortraitStudio.cs`、`Theater/` の `TheaterDirector.cs`・`AwardScene.cs`、`Match3D/` の `MatchSceneCast.cs`・`MatchPitchStage.cs`・`MatchPitchStage.Match.cs`・`MatchPitchStage.Motion.cs`、`Resources/Adv/AdvFaceParts.csv`、`Resources/Adv/Face/` に画像 60 枚とその .meta、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
+- したこと：
+  1. 名前から目の形・目の色・眉・口を決める `AdvLook.FaceFor`。割合の表と 8 色も `AdvLook.cs` の 1 か所にまとめた。
+  2. 目の絵 → 黒目（色を掛ける）→ ハートや星の順に重ねる。ウインクは本人の目の右半分と、閉じた線。掛けた色は、描いたあと必ず白に戻す。
+  3. 口パクは、ふだんの口（01〜08）ごとの表にした。ふだん開いている人は、閉じるところから話し始める。
+  4. 写真・動く姿・劇・優勝の場面・試合の場面・両チーム入場につないだ。試合の体は使い回すので、`Acquire` で必ず顔を付け直す。入場も同じ `Acquire` を通ることを確かめた。
+  5. 画像の .meta は、`eyes_normal.png.meta` の写しで、guid だけ新しい番号にした（Unity が作る前に置いたので、設定ははじめから同じ）。
+- 決めたこと：「ほかの表情は今のまま」なので、新しい段階の選び方（同じ段階を続けない・3 回で必ず閉じる）は、口が `normal` の表情だけにした。確認画面の見本の選手（名前なし）は、装飾と同じように「見本＋番号」から顔を決めた。
+- 確かめたこと（Unity の外）：
+  - 全 .cs を別の環境の .NET（Unity 2021.3 の参照）でコンパイルし、新しいエラー・警告 0。`TitleScreenView.cs` 149 行目（Unity 6 だけの機能。触っていない）は除いた。
+  - `FaceFor` を男女 1,000 人ずつ、作った名前で数えた。表とのずれは、いちばん大きい所で 3 人／100 人。男性に `w`、女性に `m` の目は 0。同じ名前は 2 回起動しても同じ顔。
+
+    | 項目 | 男性（％） | 女性（％） |
+    |---|---|---|
+    | 目の形（01 から順） | 10.9, 12.2, 8.5, 10.9, 11.7, 6.8, 10.6, 5.9, 5.3, 5.7, 5.4, 6.1 | 15.4, 17.0, 19.8, 13.7, 19.1, 15.0 |
+    | 目の色（黒・茶・ヘーゼル・緑・青・灰・紫・金） | 25.7, 37.2, 8.4, 6.8, 9.8, 5.3, 2.6, 4.2 | 24.2, 36.7, 11.1, 6.7, 8.0, 6.6, 3.4, 3.3 |
+    | 眉（01・02・03・04・07・08） | 24.4, 13.0, 12.5, 25.6, 5.7, 18.8 | 32.1, 4.9, 30.3, 17.2, 12.8, 2.7 |
+    | 口（01〜08） | 24.5, 21.0, 15.2, 3.4, 14.9, 6.1, 10.2, 4.7 | 25.3, 18.9, 15.6, 3.9, 11.8, 7.2, 12.6, 4.7 |
+
+  - 段階を選ぶ所だけを取り出して 10 万回ずつ動かした。同じ段階の続きは 0 回、閉じない続きは最大 3 回。
+  - 同じ重ね方を Python で作り、画像を目で見た（ゲームの画面ではない）。見本の色と形に合い、`m06`・`m10`・`m09`・`w06`・`w02` のウインク・ハート・キラキラに、色のはみ出しは見えない。
+- Unity Console のエラー：未確認（フォルダの読み書きだけで、Unity を動かせないため）
+- **未確認**：ゲームの画面での見た目すべて（完了条件 1・2・4・5）、選手一覧を開いたときのいちばん長い 1 コマとメモリ（完了条件 6。変える前の数字も未）。`unity_….png` は撮っていない
+- CHANGES_NEXT.md：`- 3Dのキャラの目・眉・口が、選手ごとに変わる機能を追加`、`- 話すときの口の動きを、ふだんの口の形に合わせるように調整`
+- コミット：未（`ai/SOUDAN.md` で指示役に相談）
+- 気になったこと：顔を決めていない人の顔（`w05`・茶）は、前の `eyes_normal` と少し違う。前の絵はまつ毛のまわりに白い所が残っていて、新しい絵には無い。
+
+---
+
 ## 2026-12-27 T-098 新しいスポンサーとの契約の画面を、3D の劇にする（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
 - 変えたファイル：`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/Scripts/UI/SponsorOfferView.cs`、`Assets/Scripts/UI/TheaterCards.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
 - したこと：

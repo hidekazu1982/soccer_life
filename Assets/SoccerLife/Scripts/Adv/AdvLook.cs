@@ -32,7 +32,21 @@ namespace SoccerLife.Adv
         public Color Shoes;
     }
 
-    /// <summary>名前から決める選手の見た目（髪型・髪の色）。装飾は AdvAccessory.PickFor。同じ名前はいつも同じで、セーブには持たない。</summary>
+    /// <summary>1 人の顔。Eye は目の形（"m03" など）、EyeColor は AdvLook の目の色の番号、Brow は眉（"04" など）、Mouth はふだんの口（"m07" など）。</summary>
+    public struct AdvFace
+    {
+        public string Eye;
+        public int EyeColor;
+        public string Brow;
+        public string Mouth;
+
+        public bool Same(AdvFace other)
+        {
+            return Eye == other.Eye && EyeColor == other.EyeColor && Brow == other.Brow && Mouth == other.Mouth;
+        }
+    }
+
+    /// <summary>名前から決める選手の見た目（髪型・髪の色・目・眉・口）。装飾は AdvAccessory.PickFor。同じ名前はいつも同じで、セーブには持たない。</summary>
     public static class AdvLook
     {
         // 100 人のうち何人か。HairPresetColors と同じ並び（茶・黒・金・赤茶・灰）
@@ -72,6 +86,58 @@ namespace SoccerLife.Adv
                 if (roll < 0) return i;
             }
             return 0;
+        }
+
+        // ---- 顔：100 人のうち何人か（どれも足すと 100） ----
+        static readonly int[] MaleEyeWeights = { 10, 12, 9, 10, 10, 8, 10, 7, 5, 6, 5, 8 };  // m01〜m12
+        static readonly int[] FemaleEyeWeights = { 18, 18, 18, 14, 18, 14 };                 // w01〜w06
+        static readonly int[] EyeColorWeights = { 26, 36, 10, 7, 9, 6, 3, 3 };               // EyeColors と同じ並び
+        static readonly string[] BrowIds = { "01", "02", "03", "04", "07", "08" };           // 05・06 は表情用
+        static readonly int[] MaleBrowWeights = { 26, 14, 12, 24, 6, 18 };
+        static readonly int[] FemaleBrowWeights = { 32, 5, 32, 16, 12, 3 };
+        static readonly int[] MouthWeights = { 26, 20, 16, 4, 12, 6, 12, 4 };                // 01〜08
+
+        // 黒・茶・ヘーゼル・緑・青・灰・紫・金
+        static readonly Color[] EyeColors =
+        {
+            Rgb(72, 66, 68), Rgb(107, 68, 41), Rgb(142, 122, 58), Rgb(62, 154, 90),
+            Rgb(58, 120, 194), Rgb(124, 135, 148), Rgb(122, 90, 168), Rgb(210, 162, 58),
+        };
+        const float IrisGray = 204f / 255f; // iris_ の絵の灰色。この色で割ると、掛けたときに EyeColors の色になる
+
+        /// <summary>名前が決まっていないときの顔（前は全員がこの顔だった）。</summary>
+        public static readonly AdvFace DefaultFace = new AdvFace { Eye = "w05", EyeColor = 1, Brow = "01", Mouth = "w02" };
+
+        /// <summary>目の形・目の色・眉・口を名前から決める。同じ名前はいつも同じ顔。</summary>
+        public static AdvFace FaceFor(string displayName, bool male)
+        {
+            string name = displayName ?? "";
+            string sex = male ? "m" : "w";
+            return new AdvFace
+            {
+                Eye = sex + (PickWeighted("目" + name, male ? MaleEyeWeights : FemaleEyeWeights) + 1).ToString("00"),
+                EyeColor = PickWeighted("目の色" + name, EyeColorWeights),
+                Brow = BrowIds[PickWeighted("眉" + name, male ? MaleBrowWeights : FemaleBrowWeights)],
+                Mouth = sex + (PickWeighted("口" + name, MouthWeights) + 1).ToString("00"),
+            };
+        }
+
+        static int PickWeighted(string key, int[] weights)
+        {
+            int roll = (int)(MixedHash(key) % 100u);
+            for (int i = 0; i < weights.Length; i++)
+            {
+                roll -= weights[i];
+                if (roll < 0) return i;
+            }
+            return 0;
+        }
+
+        /// <summary>黒目の灰色の絵（iris_）に掛ける色。</summary>
+        public static Color IrisTintFor(int eyeColor)
+        {
+            var c = EyeColors[Mathf.Clamp(eyeColor, 0, EyeColors.Length - 1)];
+            return new Color(Mathf.Min(1f, c.r / IrisGray), Mathf.Min(1f, c.g / IrisGray), Mathf.Min(1f, c.b / IrisGray), 1f);
         }
 
         public static Color HairColorFor(string displayName)

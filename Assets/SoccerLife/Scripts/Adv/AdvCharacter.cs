@@ -134,6 +134,21 @@ namespace SoccerLife.Adv
         static readonly Dictionary<string, Mesh> SmoothHairMeshes = new Dictionary<string, Mesh>();
         static readonly Dictionary<string, Texture2D> HairTextures = new Dictionary<string, Texture2D>();
 
+        // ふだんの口（01〜08）ごとの口パクの絵。段階 0〜3 の順。OwnMouth は本人のふだんの口
+        const string OwnMouth = "";
+        static readonly string[][] OwnTalkMouths =
+        {
+            new[] { OwnMouth, "smile_1", "smile_2", "smile_3" },
+            new[] { "normal_0", "smile_1", "smile_2", OwnMouth },
+            new[] { OwnMouth, "normal_1", "normal_2", "normal_3" },
+            new[] { "normal_0", "normal_1", "normal_2", OwnMouth },
+            new[] { "smile_0", "smile_1", "smile_2", OwnMouth },
+            new[] { OwnMouth, "normal_1", "normal_2", "normal_3" },
+            new[] { OwnMouth, "normal_1", "normal_2", "normal_3" },
+            new[] { "normal_0", "normal_1", OwnMouth, OwnMouth },
+        };
+
+        AdvFace _face = AdvLook.DefaultFace;
         int _expIndex = -1;
         Color _hairColor = HairPresetColors[0];
         Color _bodyHairTint = Color.white;
@@ -163,6 +178,7 @@ namespace SoccerLife.Adv
         float _sayMouthTimer;
         int _sayMouthStep;
         int _sayMouthPrev = -1;
+        int _sayMouthSinceClosed; // 段階 0 が続けて出ていない回数
         bool _saying;
         float _talkBounceAmp;
         float _talkBouncePhase;
@@ -496,7 +512,7 @@ namespace SoccerLife.Adv
             return true;
         }
 
-        /// <summary>写真用の決まった姿：立って正面を向き、ふつうの顔。mouthOpen なら話している口、eyesClosed なら目を閉じた顔にする。</summary>
+        /// <summary>写真用の決まった姿：立って正面を向き、ふつうの顔。mouthOpen なら「話しているほうの顔」（ふだん口を閉じている人は開いた口、ふだん開いている人は閉じた口。ふだんの顔と交互に出すと口が動いて見える）、eyesClosed なら目を閉じた顔にする。</summary>
         public void PoseForPhoto(bool mouthOpen, bool eyesClosed = false)
         {
             _posture = PostureMode.Stand;
@@ -509,7 +525,7 @@ namespace SoccerLife.Adv
             SetExpression("normal");
             _blinking = eyesClosed;
             _saying = mouthOpen;
-            if (mouthOpen) _sayMouthStep = 3;
+            if (mouthOpen) _sayMouthStep = OwnMouthIsOpen ? 0 : 3;
             RefreshFace();
             _saying = false;
             _blinking = false;
@@ -1067,6 +1083,38 @@ namespace SoccerLife.Adv
             return null;
         }
 
+        /// <summary>目・眉・口をその人のものにする（AdvLook.FaceFor）。呼ばれないうちは AdvLook.DefaultFace。</summary>
+        public void SetFace(AdvFace face)
+        {
+            if (_face.Same(face)) return;
+            _face = face;
+            RefreshFace();
+        }
+
+        /// <summary>本人の口を使う表情か（ふつうの口の表情だけ）。</summary>
+        bool UsesOwnMouth
+        {
+            get
+            {
+                var exp = CurrentExpression;
+                return exp != null && exp.Mouth == "normal";
+            }
+        }
+
+        string[] TalkMouths
+        {
+            get
+            {
+                int number;
+                string id = _face.Mouth ?? "";
+                if (id.Length < 2 || !int.TryParse(id.Substring(1), out number)) number = 1;
+                return OwnTalkMouths[Mathf.Clamp(number, 1, OwnTalkMouths.Length) - 1];
+            }
+        }
+
+        /// <summary>ふだんの口が開いているか。</summary>
+        bool OwnMouthIsOpen => TalkMouths[0] != OwnMouth;
+
         public void SetExpression(string id)
         {
             if (string.IsNullOrEmpty(id)) return;
@@ -1114,8 +1162,18 @@ namespace SoccerLife.Adv
             _sayShownChars = 0;
             _sayCharTimer = 0f;
             _sayMouthTimer = 0f;
-            _sayMouthStep = 1;
-            _sayMouthPrev = 0;
+            if (UsesOwnMouth)
+            {
+                // ふだん口が開いている人は、閉じるところから話し始める
+                _sayMouthStep = OwnMouthIsOpen ? 0 : 1;
+                _sayMouthPrev = _sayMouthStep;
+            }
+            else
+            {
+                _sayMouthStep = 1;
+                _sayMouthPrev = 0;
+            }
+            _sayMouthSinceClosed = _sayMouthStep == 0 ? 0 : 1;
             RefreshFace();
         }
 
@@ -1155,11 +1213,23 @@ namespace SoccerLife.Adv
 
         int PickNextMouthStep()
         {
-            // 0 と 3 が連続しすぎないようランダムに選ぶ
-            int next = UnityEngine.Random.Range(0, 4);
-            if ((next == 0 && _sayMouthPrev == 0) || (next == 3 && _sayMouthPrev == 3))
-                next = UnityEngine.Random.Range(1, 3);
+            int next;
+            if (UsesOwnMouth)
+            {
+                // 同じ段階は続けない。閉じる（段階 0）が 3 回続けて出なかったら、次は必ず閉じる
+                if (_sayMouthSinceClosed >= 3 && _sayMouthPrev != 0) next = 0;
+                else if (_sayMouthPrev < 0) next = UnityEngine.Random.Range(0, 4);
+                else next = (_sayMouthPrev + UnityEngine.Random.Range(1, 4)) % 4;
+            }
+            else
+            {
+                // 0 と 3 が連続しすぎないようランダムに選ぶ
+                next = UnityEngine.Random.Range(0, 4);
+                if ((next == 0 && _sayMouthPrev == 0) || (next == 3 && _sayMouthPrev == 3))
+                    next = UnityEngine.Random.Range(1, 3);
+            }
             _sayMouthPrev = next;
+            _sayMouthSinceClosed = next == 0 ? 0 : _sayMouthSinceClosed + 1;
             return next;
         }
 
@@ -1301,9 +1371,13 @@ namespace SoccerLife.Adv
             var exp = CurrentExpression;
             if (exp == null || _composer == null) return;
 
-            string eyesId = _blinking ? "eyes_closed" : ("eyes_" + exp.Eyes);
             string mouthId;
-            if (_saying)
+            if (UsesOwnMouth)
+            {
+                string talk = _saying ? TalkMouths[Mathf.Clamp(_sayMouthStep, 0, 3)] : OwnMouth;
+                mouthId = talk == OwnMouth ? "mouth_" + _face.Mouth : "mouth_talk_" + talk;
+            }
+            else if (_saying)
             {
                 string talkKind = string.IsNullOrEmpty(exp.Talk) ? "normal" : exp.Talk;
                 mouthId = "mouth_talk_" + talkKind + "_" + Mathf.Clamp(_sayMouthStep, 0, 3);
@@ -1313,10 +1387,30 @@ namespace SoccerLife.Adv
                 mouthId = "mouth_" + exp.Mouth;
             }
             string markId = string.IsNullOrEmpty(exp.Mark) ? "" : ("mark_" + exp.Mark);
-            string browId = string.IsNullOrEmpty(exp.Brow) ? "" : ("brow_" + exp.Brow);
+            // 怒り（05）と困り（06）の眉は表情のもの。ふだんの眉（01）のときだけ本人の眉にする
+            string browId = string.IsNullOrEmpty(exp.Brow) ? "" : ("brow_" + (exp.Brow == "01" ? _face.Brow : exp.Brow));
 
-            _composer.ComposeFace(eyesId, mouthId, markId, exp.Blush);
+            _composer.ComposeFace(EyesFor(exp), mouthId, markId, exp.Blush);
             _composer.ComposeBrow(browId, exp.BrowDy);
+        }
+
+        /// <summary>表情の目を、本人の目に読み替える。笑顔や驚きなど、目の形そのものが変わる表情は表のまま。</summary>
+        AdvFaceComposer.EyeParts EyesFor(ExpressionDef exp)
+        {
+            if (_blinking) return new AdvFaceComposer.EyeParts { Eyes = "eyes_closed" };
+            var parts = AdvFaceComposer.OwnEyes(_face);
+            switch (exp.Eyes)
+            {
+                case "normal": break;
+                case "heart": parts.Over = "over_heart"; break;
+                case "sparkle": parts.Over = "over_sparkle"; break;
+                case "wink":
+                    parts.Over = "eyes_winkline";
+                    parts.RightHalf = true;
+                    break;
+                default: return new AdvFaceComposer.EyeParts { Eyes = "eyes_" + exp.Eyes };
+            }
+            return parts;
         }
 
         /// <summary>

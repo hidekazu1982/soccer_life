@@ -285,6 +285,7 @@ namespace SoccerLife.Match3D
             {
                 var ch = new AdvCharacter(Layer, _root.transform, CastHair[i]);
                 ch.SetHairColor(AdvCharacter.HairPresetColors[i % AdvCharacter.HairPresetColors.Length]);
+                ch.SetFace(AdvLook.FaceFor("見本" + i, System.Array.IndexOf(AdvCharacter.MaleHairStyles, CastHair[i]) >= 0));
                 bool home = CastSpots[i, 4] < 0.5f;
                 ch.ApplyClubColor(home ? _homeEmblem : _awayEmblem, !home && _awaySwap);
                 _cast.Add(ch);
