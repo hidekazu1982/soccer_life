@@ -17,6 +17,7 @@ namespace SoccerClub.Core
         bool _theaterSeason;
         bool _theaterAward;
         BuiltTheater _theaterBuilt;
+        bool _cutTheaterPending; // スポンサー打ち切りの劇を、まだ始めようとしていない
         string _theaterFriendA;
         string _theaterFriendB;
         string _theaterStoryA;
@@ -27,7 +28,8 @@ namespace SoccerClub.Core
         enum BuiltTheater
         {
             None,
-            LockerRoom
+            LockerRoom,
+            SponsorCut
         }
 
         static bool TheaterPlaying
@@ -75,8 +77,9 @@ namespace SoccerClub.Core
             if (Session == null) return;
             if (built != BuiltTheater.None)
             {
-                // 途中で作れなくなったときは何もしない。同じ場面の今までの画面が出る
+                // 途中で作れなくなったときは続きの処理をしない。同じ場面の今までの画面が、最初から出る
                 if (Main3DHook.Theater != null && Main3DHook.Theater.Completed) FinishBuiltTheater(built);
+                else if (built == BuiltTheater.SponsorCut) _cutStarted = UnityEngine.Time.unscaledTime;
                 return;
             }
 
@@ -137,6 +140,9 @@ namespace SoccerClub.Core
                 case BuiltTheater.LockerRoom:
                     if (_phase == DayPhase.LockerRoom) FinishLockerRoom();
                     break;
+                case BuiltTheater.SponsorCut:
+                    if (_phase == DayPhase.SponsorCut) DismissSponsorCut();
+                    break;
             }
         }
 
@@ -151,10 +157,13 @@ namespace SoccerClub.Core
             return true;
         }
 
-        /// <summary>劇が閉じてから、次の Update で続きの処理をするまでの 1 コマ。今までの画面が一瞬見えないように、黒い幕を描く。</summary>
-        bool DrawTheaterCurtain()
+        /// <summary>
+        /// 劇が閉じてから、次の Update で続きの処理をするまでの 1 コマ。今までの画面が一瞬見えないように、黒い幕を描く。
+        /// waiting は、次の Update で劇を始めるのを待っているとき。
+        /// </summary>
+        bool DrawTheaterCurtain(bool waiting = false)
         {
-            if (_theaterBuilt == BuiltTheater.None) return false;
+            if (_theaterBuilt == BuiltTheater.None && !waiting) return false;
             var matrix = UnityEngine.GUI.matrix;
             UnityEngine.GUI.matrix = UnityEngine.Matrix4x4.identity;
             UnityEngine.GUI.color = UnityEngine.Color.black;
@@ -274,6 +283,112 @@ namespace SoccerClub.Core
             var own = new ManagerLineupAi().BuildSheet(club);
             var other = new ManagerLineupAi().BuildSheet(fixture.Home == club ? fixture.Away : fixture.Home);
             return StartLockerTheater(LockerTalk.Build(Session, fixture, club, own, other), fixture, club, own, BuiltTheater.None);
+        }
+
+        /// <summary>打ち切りの報告を劇で始める。フルオートと 2D の設定、始められないときは false（今までの画面を出す）。</summary>
+        bool TryStartSponsorCutTheater()
+        {
+            if (!_cutTheaterPending || _title.Active) return false;
+            _cutTheaterPending = false;
+            if (_fullAuto || Session == null || Session.PendingSponsorCut == null) return false;
+            return StartSponsorCutTheater(Session.PendingSponsorCut, BuiltTheater.SponsorCut);
+        }
+
+        /// <summary>
+        /// スポンサー打ち切りの報告の劇。営業部の人が立って報告し、秘書は座って聞く。
+        /// 営業部がいなくて秘書が報告するとき、秘書がいないときは 1 人で進める。
+        /// </summary>
+        bool StartSponsorCutTheater(SponsorCutNotice notice, BuiltTheater kind)
+        {
+            var club = Session.PlayerClub;
+            string department;
+            var speaker = MeetingRoomView.SponsorCutSpeaker(club, out department);
+            if (speaker == null) return false;
+
+            SponsorContract first = null;
+            int count = 0;
+            for (int i = 0; i < notice.Contracts.Count; i++)
+            {
+                if (notice.Contracts[i] == null) continue;
+                if (first == null) first = notice.Contracts[i];
+                count++;
+            }
+
+            if (first == null) return false;
+            const string a = "A";
+            const string b = "B";
+            const string list = "一覧";
+            var request = MeetingTheater("sponsor_cut", club, speaker, department);
+            bool pair = request.Roles.Count > 1;
+            var steps = request.Commands;
+            var lines = MeetingRoomView.BuildCutLines(notice, speaker.Name);
+            steps.Add(new TheaterCommand(a, "動き", "肩を落とす", withNext: true));
+            AddSpeech(steps, a, lines[0], "冷や汗");
+            if (pair)
+            {
+                // 秘書は、続きの報告を聞きながら驚く
+                steps.Add(new TheaterCommand(b, "動き", "驚く", face: "驚き", withNext: true));
+                steps.Add(new TheaterCommand(b, "しるし", "！？", withNext: true));
+            }
+
+            AddSpeech(steps, a, lines[1], "冷や汗", list);
+            if (pair)
+            {
+                string reason = ClubMath.SponsorCutLabel(first.CutRank, first.CutLosses);
+                AddSpeech(steps, b, reason.Contains("解消") ? "「" + reason + "」という約束でしたね…。" : reason + "で解消する、という約束でしたね…。", "涙");
+            }
+
+            steps.Add(new TheaterCommand(a, "しるし", "やる気", withNext: true));
+            steps.Add(new TheaterCommand(a, "動き", "うなずく", withNext: true));
+            AddSpeech(steps, a, "すぐに、次のスポンサーを探します！", "ふつう");
+            steps.Add(new TheaterCommand("", "結果", "", first.Name + (count > 1 ? "（ほか " + (count - 1) + " 社）" : "") + "との契約が終わった。"));
+
+            request.DrawCards = (scene, seconds) =>
+            {
+                TheaterCards.Title("スポンサー打ち切り", null, _font);
+                if (scene == list) TheaterCards.SponsorList(notice.Contracts, _font);
+            };
+            return PlayBuilt(request, kind);
+        }
+
+        /// <summary>クラブ会議室の劇の形。A（報告する人）は「左」に正面を向いて立ち、秘書がいれば B として長机の左の席に座る。2 人ともスーツ。</summary>
+        static BuiltTheaterRequest MeetingTheater(string id, Club club, StaffMember speaker, string title)
+        {
+            int emblem = club.EmblemIndex;
+            var request = new BuiltTheaterRequest { Id = id, SetName = "クラブ会議室", EmblemIndex = emblem };
+            request.Roles.Add(TheaterRole.Of("A", speaker, title, emblem, AvatarOutfit.Suit));
+            var secretary = club.Front != null ? club.Front.Secretary : null;
+            if (secretary != null && secretary != speaker)
+            {
+                request.Roles.Add(TheaterRole.Of("B", secretary, "秘書", emblem, AvatarOutfit.Suit));
+                request.Commands.Add(new TheaterCommand("B", "登場", "長机（左から）", face: "ふつう"));
+                request.Commands.Add(new TheaterCommand("B", "動き", "座る"));
+            }
+
+            request.Commands.Add(new TheaterCommand("A", "登場", "左（左から）", face: "ふつう"));
+            request.Commands.Add(new TheaterCommand("A", "向く", "正面"));
+            return request;
+        }
+
+        /// <summary>セリフを足す。窓に入らない長さなら、何回かに分ける。</summary>
+        static void AddSpeech(List<TheaterCommand> steps, string role, string line, string face, string scene = "")
+        {
+            var pages = TheaterCards.SplitForWindow(line);
+            for (int i = 0; i < pages.Count; i++) steps.Add(new TheaterCommand(role, "セリフ", "", pages[i], face, i == 0 ? scene : ""));
+        }
+
+        /// <summary>デバッグメニューから見るだけ。仮の契約で見せ、ゲームのデータは変えない。</summary>
+        bool DebugPlaySponsorCut(int count)
+        {
+            if (!UnityEngine.Debug.isDebugBuild || Session == null || Session.PlayerClub == null) return false;
+            var notice = new SponsorCutNotice();
+            for (int i = 0; i < count; i++)
+            {
+                var sample = SponsorCatalog.All[(i * 3 + 1) % SponsorCatalog.All.Length];
+                notice.Contracts.Add(new SponsorContract { Name = sample.Name, CutRank = sample.CutRank, CutLosses = sample.CutLosses, Monthly = 12700000 + i * 3100000 });
+            }
+
+            return StartSponsorCutTheater(notice, BuiltTheater.None);
         }
 
         /// <summary>

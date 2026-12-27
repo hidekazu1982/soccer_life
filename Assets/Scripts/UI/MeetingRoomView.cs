@@ -608,13 +608,7 @@ namespace SoccerClub.UI
             _cutSpeaker = null;
             DestroyTexture(ref _cutPortrait);
             var club = session != null ? session.PlayerClub : null;
-            _cutDepartment = "営業部";
-            _cutSpeaker = SponsorOfferView.FindSpeaker(club, null);
-            if (_cutSpeaker == null && club != null && club.Front != null)
-            {
-                _cutSpeaker = club.Front.Secretary;
-                _cutDepartment = "秘書";
-            }
+            _cutSpeaker = SponsorCutSpeaker(club, out _cutDepartment);
 
             if (!_libraryLoaded)
             {
@@ -627,7 +621,18 @@ namespace SoccerClub.UI
             _cutLines = BuildCutLines(notice, _cutSpeaker != null ? _cutSpeaker.Name : _cutDepartment);
         }
 
-        static string[] BuildCutLines(SponsorCutNotice notice, string speaker)
+        /// <summary>打ち切りを報告する人。営業部でいちばんレベルの高い人、いなければ秘書。</summary>
+        public static StaffMember SponsorCutSpeaker(Club club, out string department)
+        {
+            department = "営業部";
+            var speaker = SponsorOfferView.FindSpeaker(club, null);
+            if (speaker != null || club == null || club.Front == null) return speaker;
+            department = "秘書";
+            return club.Front.Secretary;
+        }
+
+        /// <summary>報告の言葉。0＝cut.1（切り出し）、1＝cut.2（打ち切りになったスポンサー）。3D の劇も同じ言葉を使う。</summary>
+        public static string[] BuildCutLines(SponsorCutNotice notice, string speaker)
         {
             string first = "";
             string reason = "";

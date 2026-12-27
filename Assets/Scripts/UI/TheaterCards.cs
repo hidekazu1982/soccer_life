@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SoccerClub.Data;
 using UnityEngine;
 
 namespace SoccerClub.UI
@@ -49,6 +50,39 @@ namespace SoccerClub.UI
             GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, color, 0f, radius);
         }
 
+        const float ListX = 1310f;
+        const float ListY = 120f;
+        const float ListWidth = 570f;
+        const float ListRow = 128f;
+        const float ListMore = 52f;
+        const int ListMax = 4;
+
+        /// <summary>右上の紺の札に、打ち切りになったスポンサーを並べる（最大 4 社。こえた分は「ほか N 社」）。</summary>
+        public static void SponsorList(IList<SponsorContract> contracts, Font font)
+        {
+            int count = 0;
+            for (int i = 0; i < contracts.Count; i++)
+                if (contracts[i] != null) count++;
+            if (count == 0) return;
+            int rows = Mathf.Min(count, ListMax);
+            Fill(new Rect(ListX, ListY, ListWidth, rows * ListRow + (count > rows ? ListMore : 0f)), Navy, 28f);
+            float y = ListY;
+            for (int i = 0, shown = 0; i < contracts.Count && shown < rows; i++)
+            {
+                var c = contracts[i];
+                if (c == null) continue;
+                if (shown > 0) Fill(new Rect(ListX + 38f, y - 1f, ListWidth - 76f, 2f), new Color(1f, 1f, 1f, 0.16f), 0f);
+                Text(new Rect(ListX + 38f, y + 20f, ListWidth - 76f, 50f), c.Name, 36, 20, Color.white, TextAnchor.MiddleLeft, font);
+                Text(new Rect(ListX + 38f, y + 72f, ListWidth - 76f, 36f), ClubMath.SponsorCutLabel(c.CutRank, c.CutLosses) + "　月額 " + MoneyText.Format(c.Monthly),
+                    24, 14, PaleText, TextAnchor.MiddleLeft, font);
+                y += ListRow;
+                shown++;
+            }
+
+            if (count > rows)
+                Text(new Rect(ListX + 38f, y, ListWidth - 76f, ListMore - 12f), "ほか " + (count - rows) + " 社", 24, 24, Color.white, TextAnchor.MiddleLeft, font);
+        }
+
         static float Width(string text, int size, Font font)
         {
             var style = Style(font);
@@ -74,7 +108,7 @@ namespace SoccerClub.UI
 
         /// <summary>
         /// 長い言葉を、会話の窓（2 行）に入る長さに分ける。文の切れ目（。！？）で分け、1 行に入る文は同じ行に続ける。
-        /// 1 行に入らない文は、それだけで 1 回分にして、折り返しは窓に任せる。
+        /// 1 行に入らない文は、それだけで 1 回分にして、できれば「、」で折り返す（できなければ、折り返しは窓に任せる）。
         /// </summary>
         public static List<string> SplitForWindow(string text)
         {
@@ -100,11 +134,25 @@ namespace SoccerClub.UI
                     first = null;
                 }
 
-                line = sentence;
+                line = wraps ? BreakAtComma(sentence) : sentence;
             }
 
             if (line.Length > 0) pages.Add(first == null ? line : first + "\n" + line);
             return pages;
+        }
+
+        /// <summary>前後がどちらも 1 行に入る「、」のうち、いちばん後ろで改行する。無ければそのまま。</summary>
+        static string BreakAtComma(string sentence)
+        {
+            for (int i = sentence.Length - 2; i > 0; i--)
+            {
+                if (sentence[i] != '、') continue;
+                string head = sentence.Substring(0, i + 1);
+                string tail = sentence.Substring(i + 1);
+                if (Units(head) <= LineWidth && Units(tail) <= LineWidth) return head + "\n" + tail;
+            }
+
+            return sentence;
         }
 
         static IEnumerable<string> Sentences(string text)

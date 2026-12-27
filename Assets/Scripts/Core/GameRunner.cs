@@ -331,6 +331,7 @@ namespace SoccerClub.Core
                 _phase = DayPhase.SponsorCut;
                 _dayElapsed = -1f;
                 _cutStarted = UnityEngine.Time.unscaledTime;
+                _cutTheaterPending = true; // タイトル画面が消えてから、Update で始める
                 _status = "スポンサー打ち切り";
             }
         }
@@ -648,6 +649,7 @@ namespace SoccerClub.Core
             }
             else if (_phase == DayPhase.MonthReport || _phase == DayPhase.SponsorCut)
             {
+                if (_phase == DayPhase.SponsorCut && TryStartSponsorCutTheater()) return;
                 if (_autoPlay)
                 {
                     if (_dayElapsed < 0f) _dayElapsed = 0f;
@@ -1013,6 +1015,7 @@ namespace SoccerClub.Core
 
             if (_phase == DayPhase.SponsorCut && Session.PendingSponsorCut != null)
             {
+                if (DrawTheaterCurtain(_cutTheaterPending && (!_title.Active || _title.Leaving))) return;
                 UseUiScreen();
                 float cutElapsed = UnityEngine.Time.unscaledTime - _cutStarted;
                 _meeting.DrawSponsorCut(Session.PendingSponsorCut, Session, _font, cutElapsed);
@@ -1818,6 +1821,8 @@ namespace SoccerClub.Core
             _debugMenu.Add("補強・移籍", "補強交渉（仮選手）", signing, DebugOpenSigning);
             _debugMenu.Add("補強・移籍", "移籍オファー（所属選手）", transfer, DebugOpenTransfer);
             _debugMenu.Add("スポンサー", "スポンサー契約", sponsor, DebugOpenSponsorOffer);
+            _debugMenu.Add("スポンサー", "スポンサー打ち切り（見るだけ・1社）", sponsor, () => DebugPlaySponsorCut(1));
+            _debugMenu.Add("スポンサー", "スポンサー打ち切り（見るだけ・5社）", sponsor, () => DebugPlaySponsorCut(5));
             var skill = new Color(0.79f, 0.55f, 0.12f, 1f);
             _debugMenu.Add("スキル", "コーチの特訓の提案", skill, DebugOpenTraining);
             _debugMenu.Add("スキル", "潜在スキルの目覚め", skill, () => Session != null && Session.DebugAwakenOne());
@@ -2614,6 +2619,8 @@ namespace SoccerClub.Core
             _matchScreen = false;
             if (_status != "オートセーブに失敗しました。")
                 _status = "スポンサー打ち切り";
+            _cutTheaterPending = true;
+            TryStartSponsorCutTheater();
         }
 
         void OpenStoryPhase()

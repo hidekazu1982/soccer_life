@@ -14,6 +14,21 @@
 
 ---
 
+## 2026-12-27 T-097 スポンサー打ち切りの報告を、3D の劇にする（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/MeetingRoomView.cs`、`Assets/Scripts/UI/TheaterCards.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
+- したこと：
+  1. クラブ会議室で営業部の人が立って報告し、秘書が座って聞く。秘書がいないとき・秘書が報告するときは 1 人で進める。
+  2. 言葉と報告する人の選び方は `MeetingRoomView` のものを共通で使う。打ち切りになった会社の札を出す。
+  3. 最後まで見たら `DismissSponsorCut` を呼ぶ。タイトル画面が消えてから始まる。
+  4. フルオート・2D の設定・作れなかったときは今までの画面。デバッグメニューに見るだけの 1 社・5 社を足した。
+- 確かめたこと（Unity の外）：全 .cs を別の環境の .NET（Unity 2021.3 の参照）でコンパイルし、エラー 0。`TitleScreenView.cs` 149 行目（Unity 6 だけの機能。触っていない）は除いた。
+- Unity Console のエラー：未確認（フォルダの読み書きだけで、Unity を動かせないため）
+- **未確認**：完了条件のすべて。`ai/assets/` の画像は撮っていない
+- CHANGES_NEXT.md：`- スポンサー打ち切りの報告を、3Dの劇で見せる機能を追加`
+- コミット：未（PC で行う）
+
+---
+
 ## 2026-12-27 T-096 試合前のロッカールームを、3D の部屋の劇にする（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
 - 変えたファイル：`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/Scripts/UI/MatchScreenView.Locker.cs`、`Assets/Scripts/UI/TheaterCards.cs`、`Assets/SoccerLife/Resources/Theater/TheaterSets.csv`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
 - したこと：
