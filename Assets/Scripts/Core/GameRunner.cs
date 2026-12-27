@@ -2801,7 +2801,8 @@ namespace SoccerClub.Core
         void OpenSponsorOffer()
         {
             if (Session == null || !Session.HasSponsorOffer) return;
-            _sponsorOpen = true;
+            // 3D の劇で見せる。始められないときは、今までの画面を開く。
+            if (!StartSponsorOfferTheater()) _sponsorOpen = true;
         }
 
         void CloseSponsorOffer()

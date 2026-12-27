@@ -147,6 +147,17 @@ namespace SoccerLife.Theater
             return true;
         }
 
+        public bool AwaitingChoice { get { return _director != null && _director.AwaitingChoice; } }
+
+        public void Choose(IList<TheaterCommand> next)
+        {
+            if (!AwaitingChoice) return;
+            var steps = new List<TheaterStepDef>();
+            AddSteps(steps, next);
+            _autoTime = 0f;
+            _director.Choose(steps);
+        }
+
         static void AddSteps(List<TheaterStepDef> steps, IList<TheaterCommand> commands)
         {
             for (int i = 0; i < commands.Count; i++)

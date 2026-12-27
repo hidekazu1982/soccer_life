@@ -83,6 +83,52 @@ namespace SoccerClub.UI
                 Text(new Rect(ListX + 38f, y, ListWidth - 76f, ListMore - 12f), "ほか " + (count - rows) + " 社", 24, 24, Color.white, TextAnchor.MiddleLeft, font);
         }
 
+        static readonly Rect OfferCard = new Rect(1270f, 120f, 610f, 640f);
+        static readonly Rect OfferDecline = new Rect(1306f, 640f, 228f, 88f);
+        static readonly Rect OfferAccept = new Rect(1560f, 640f, 284f, 88f);
+        static readonly Color LabelText = new Color32(0x5A, 0x6B, 0x85, 0xFF);
+        static readonly Color WarnText = new Color32(0xE0, 0x3E, 0x3E, 0xFF);
+
+        /// <summary>契約の札（今の契約書の項目を全部出す）。buttons が true の間だけ「見送る」「契約する」を出し、押されたほうを返す。</summary>
+        public static SponsorChoice SponsorOffer(SponsorOffer offer, bool buttons, Font font)
+        {
+            const float left = 1306f;
+            const float width = 538f;
+            Fill(OfferCard, Color.white, 36f);
+            GUI.DrawTexture(new Rect(OfferCard.x, OfferCard.y, OfferCard.width, 84f), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, Navy,
+                Vector4.zero, new Vector4(36f, 36f, 0f, 0f));
+            Text(new Rect(left, OfferCard.y, width, 84f), offer.SponsorName, 36, 20, Color.white, TextAnchor.MiddleCenter, font);
+            OfferRow(0, "契約金", MoneyText.Format(offer.Upfront), font);
+            OfferRow(1, "月額スポンサー料", MoneyText.Format(offer.Monthly), font);
+            OfferRow(2, "契約期間", SponsorOfferView.PeriodText(offer.Months), font);
+            OfferRow(3, "契約中のスポンサー", SponsorOfferView.CountText(offer), font);
+
+            Fill(new Rect(left, 482f, width, 136f), Pale, 28f);
+            Text(new Rect(left + 26f, 498f, width - 52f, 32f), "解約条件", 20, 20, WarnText, TextAnchor.MiddleLeft, font);
+            var terms = SponsorOfferView.TermsText(offer.CutRank, offer.CutLosses).Split('\n');
+            for (int i = 0; i < terms.Length; i++)
+                Text(new Rect(left + 26f, 532f + 36f * i, width - 52f, 36f), terms[i], 24, 16, Navy, TextAnchor.MiddleLeft, font);
+
+            if (!buttons) return SponsorChoice.None;
+            Fill(OfferDecline, Color.white, 44f);
+            GUI.DrawTexture(OfferDecline, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, Navy, 5f, 44f);
+            Text(OfferDecline, "見送る", 30, 30, Navy, TextAnchor.MiddleCenter, font);
+            Fill(OfferAccept, Yellow, 44f);
+            Text(OfferAccept, "契約する", 32, 32, Navy, TextAnchor.MiddleCenter, font);
+            if (GUI.Button(OfferDecline, GUIContent.none, GUIStyle.none)) return SponsorChoice.Decline;
+            if (GUI.Button(OfferAccept, GUIContent.none, GUIStyle.none)) return SponsorChoice.Accept;
+            return SponsorChoice.None;
+        }
+
+        static void OfferRow(int index, string label, string value, Font font)
+        {
+            float y = 214f + 62f * index;
+            const float labelWidth = 230f;
+            Text(new Rect(1306f, y, labelWidth, 60f), label, 24, 24, LabelText, TextAnchor.MiddleLeft, font);
+            Text(new Rect(1306f + labelWidth, y, 538f - labelWidth, 60f), value, 34, 18, Navy, TextAnchor.MiddleRight, font);
+            Fill(new Rect(1306f, y + 59f, 538f, 3f), Pale, 0f);
+        }
+
         static float Width(string text, int size, Font font)
         {
             var style = Style(font);

@@ -149,6 +149,7 @@ namespace SoccerLife.Theater
         string _speechFullText = "";
         string _recapText = "";
         string _resultText = "";
+        bool _choosing; // 「選ぶ」の途中（Choose が呼ばれるまで進まない）
         string _scene = "";
         float _sceneTime;
         Queue<TheaterActorInfo> _waitingActors; // 1 コマに 1 人ずつ作るときの、まだ作っていない役者
@@ -177,6 +178,7 @@ namespace SoccerLife.Theater
             : _speechFullText;
         public bool IsSpeechRevealing => _mode == PlayMode.Speech && _speakingActor != null
             && _speakingActor.Character != null && _speakingActor.Character.IsTalking;
+        public bool AwaitingChoice => _choosing && !IsSpeechRevealing;
         public string RecapText => _recapText;
         public string ResultText => _resultText;
 
@@ -411,20 +413,34 @@ namespace SoccerLife.Theater
                 {
                     _speakingActor.Character.CompleteSpeech();
                 }
-                else
+                else if (!_choosing)
                 {
-                    if (_speakingActor != null && _speakingActor.Character != null)
-                        _speakingActor.Character.StopSay();
-                    _speakingActor = null;
-                    _speechFullText = "";
-                    _mode = PlayMode.Action;
-                    BeginNextStep();
+                    EndSpeech();
                 }
             }
             else if (_mode == PlayMode.Result)
             {
                 _mode = PlayMode.Finished;
             }
+        }
+
+        void EndSpeech()
+        {
+            if (_speakingActor != null && _speakingActor.Character != null)
+                _speakingActor.Character.StopSay();
+            _speakingActor = null;
+            _speechFullText = "";
+            _mode = PlayMode.Action;
+            BeginNextStep();
+        }
+
+        /// <summary>「選ぶ」で待っているとき、続きの命令を受けとって進める。</summary>
+        public void Choose(IReadOnlyList<TheaterStepDef> next)
+        {
+            if (_disposed || !AwaitingChoice) return;
+            _choosing = false;
+            _script.Steps.InsertRange(_stepCursor, next);
+            EndSpeech();
         }
 
         public void Tick(float dt)
@@ -718,6 +734,11 @@ namespace SoccerLife.Theater
                 case "セリフ":
                     if (actor == null) { Warn(s, "セリフに role がありません"); return; }
                     ExecuteSpeech(actor, s);
+                    break;
+                case "選ぶ":
+                    if (actor == null) { Warn(s, "選ぶに role がありません"); return; }
+                    ExecuteSpeech(actor, s);
+                    _choosing = true;
                     break;
                 case "しるし":
                     if (actor == null) { Warn(s, "しるしに role がありません"); return; }

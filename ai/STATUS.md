@@ -14,6 +14,21 @@
 
 ---
 
+## 2026-12-27 T-098 新しいスポンサーとの契約の画面を、3D の劇にする（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/Scripts/UI/SponsorOfferView.cs`、`Assets/Scripts/UI/TheaterCards.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
+- したこと：
+  1. 組み立てた劇に、選ばれるまで待つ命令「選ぶ」を足した。続きの命令は `ITheaterStage.Choose` で渡す。
+  2. 契約の札に、今の契約書の項目を全部出す。「契約する」「見送る」は、言葉が出きってから出る。
+  3. 契約・見送りの処理とセーブは、ボタンを押したときに行う。
+  4. 今までの画面の「キャンセル」も「見送る」に変えた。
+- 確かめたこと（Unity の外）：全 .cs を別の環境の .NET（Unity 2021.3 の参照）でコンパイルし、エラー 0。`TitleScreenView.cs` 149 行目（Unity 6 だけの機能。触っていない）は除いた。
+- Unity Console のエラー：未確認（フォルダの読み書きだけで、Unity を動かせないため）
+- **未確認**：完了条件のすべて。`ai/assets/` の画像は撮っていない
+- CHANGES_NEXT.md：`- 新しいスポンサーとの契約を、3Dの劇で見せる機能を追加`
+- コミット：未（PC で行う）
+
+---
+
 ## 2026-12-27 T-097 スポンサー打ち切りの報告を、3D の劇にする（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
 - 変えたファイル：`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/MeetingRoomView.cs`、`Assets/Scripts/UI/TheaterCards.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
 - したこと：

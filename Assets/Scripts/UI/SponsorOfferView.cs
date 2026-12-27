@@ -15,7 +15,8 @@ namespace SoccerClub.UI
 
     /// <summary>
     /// 平日のスポンサー獲得。Figma の sponsor フレーム。
-    /// 会議室を背景に営業担当が左に立ち、右の契約書で「契約する」か「キャンセル」を選ぶ。
+    /// 会議室を背景に営業担当が左に立ち、右の契約書で「契約する」か「見送る」を選ぶ。
+    /// 3D の設定のときは劇で見せる（GameRunner.StartSponsorOfferTheater。札は TheaterCards.SponsorOffer）。ここは、2D の設定のときと、劇が作れなかったときの画面。
     /// </summary>
     public sealed class SponsorOfferView
     {
@@ -155,11 +156,10 @@ namespace SoccerClub.UI
             GUI.Label(TermsPlate, "解約条件", _rowLabel);
             GUI.Label(TermsBox, TermsText(offer.CutRank, offer.CutLosses), _terms);
 
-            int cap = offer.ContractCap > 0 ? offer.ContractCap : ClubMath.SponsorContractCap;
-            GUI.Label(ActiveCount, offer.ActiveContracts + "/" + cap, _count);
+            GUI.Label(ActiveCount, CountText(offer), _count);
 
             var choice = SponsorChoice.None;
-            if (ImageButton(CancelButton, "キャンセル")) choice = SponsorChoice.Decline;
+            if (ImageButton(CancelButton, "見送る")) choice = SponsorChoice.Decline;
             if (ImageButton(ContractButton, "契約する")) choice = SponsorChoice.Accept;
             return choice;
         }
@@ -220,7 +220,7 @@ namespace SoccerClub.UI
         }
 
         /// <summary>12 か月単位なら「Y年」、半端があれば「Y年Mカ月」、1 年未満は「Mカ月」。</summary>
-        static string PeriodText(int months)
+        public static string PeriodText(int months)
         {
             if (months <= 0) return "-";
             int years = months / 12;
@@ -231,7 +231,14 @@ namespace SoccerClub.UI
             return text;
         }
 
-        static string TermsText(int cutRank, int cutLosses)
+        /// <summary>契約中の件数「n/上限」。</summary>
+        public static string CountText(SponsorOffer offer)
+        {
+            int cap = offer.ContractCap > 0 ? offer.ContractCap : ClubMath.SponsorContractCap;
+            return offer.ActiveContracts + "/" + cap;
+        }
+
+        public static string TermsText(int cutRank, int cutLosses)
         {
             if (cutRank > 0) return "リーグ戦で " + cutRank + "位以下 になると\n契約は解消されます。";
             if (cutLosses > 0) return cutLosses + "連敗 すると\n契約は解消されます。";

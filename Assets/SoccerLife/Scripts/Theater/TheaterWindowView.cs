@@ -180,8 +180,8 @@ namespace SoccerLife.Theater
             // セリフ（最大 2 行、はみ出すときは 30 まで縮小）
             DrawSpeechText(wX + SpeechOffsetX, WindowY + SpeechOffsetY, director.FullSpeech, director.VisibleSpeech);
 
-            // 次へのしるし（全文が出たあとだけ）
-            if (!director.IsSpeechRevealing) DrawNextMark(window, animTime);
+            // 次へのしるし（全文が出たあとだけ。選ぶのを待っている間はタップで進まないので出さない）
+            if (!director.IsSpeechRevealing && !director.AwaitingChoice) DrawNextMark(window, animTime);
         }
 
         /// <summary>名前の札。色は話す人の性別。中の白い札に役職・ポジション、その右に名前。長い名前は小さくして収める。</summary>

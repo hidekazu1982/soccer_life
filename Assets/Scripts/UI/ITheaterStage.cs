@@ -84,7 +84,8 @@ namespace SoccerClub.UI
         }
     }
 
-    /// <summary>本編で組み立てる劇の命令 1 つ。Cmd・Value・Face は TheaterScripts.csv と同じ言葉（ai/theater-commands.md）。「腕」（上げる・下げる）だけは、組み立てた劇用。</summary>
+    /// <summary>本編で組み立てる劇の命令 1 つ。Cmd・Value・Face は TheaterScripts.csv と同じ言葉（ai/theater-commands.md）。次の 2 つだけは、組み立てた劇用。
+    /// 「腕」：上げる・下げる。「選ぶ」：Line を話したあと、本編が ITheaterStage.Choose を呼ぶまで待つ。</summary>
     public sealed class TheaterCommand
     {
         public string Role;
@@ -148,6 +149,12 @@ namespace SoccerClub.UI
         bool TryStartBuilt(BuiltTheaterRequest request);
 
         bool IsPlaying { get; }
+
+        /// <summary>「選ぶ」の言葉が出きって、選ばれるのを待っているか。この間だけ、本編の札にボタンを出す。</summary>
+        bool AwaitingChoice { get; }
+
+        /// <summary>選ばれたあとの命令を渡して、続きを始める。待っていないときは何もしない。</summary>
+        void Choose(IList<TheaterCommand> next);
 
         /// <summary>最後に始めた劇が、最後まで終わったか（途中で作れなくなったときは false）。</summary>
         bool Completed { get; }

@@ -29,7 +29,8 @@ namespace SoccerClub.Core
         {
             None,
             LockerRoom,
-            SponsorCut
+            SponsorCut,
+            SponsorOffer
         }
 
         static bool TheaterPlaying
@@ -80,6 +81,7 @@ namespace SoccerClub.Core
                 // 途中で作れなくなったときは続きの処理をしない。同じ場面の今までの画面が、最初から出る
                 if (Main3DHook.Theater != null && Main3DHook.Theater.Completed) FinishBuiltTheater(built);
                 else if (built == BuiltTheater.SponsorCut) _cutStarted = UnityEngine.Time.unscaledTime;
+                else if (built == BuiltTheater.SponsorOffer) _sponsorOpen = Session.HasSponsorOffer; // もう選んだあとなら開かない
                 return;
             }
 
@@ -349,6 +351,51 @@ namespace SoccerClub.Core
                 if (scene == list) TheaterCards.SponsorList(notice.Contracts, _font);
             };
             return PlayBuilt(request, kind);
+        }
+
+        /// <summary>
+        /// 新しいスポンサーとの契約の劇。契約・見送りの処理とセーブは、ボタンを押したときに 1 回だけ行う（そのあとの反応の途中で閉じても変わらない）。
+        /// 選ぶ前に閉じたら、候補は残ったまま。営業部の人がいないときと 2D の設定のときは false（今までの画面を出す）。
+        /// </summary>
+        bool StartSponsorOfferTheater()
+        {
+            var offer = Session.PendingSponsorOffer;
+            var club = Session.PlayerClub;
+            var speaker = SponsorOfferView.FindSpeaker(club, offer.StaffName);
+            if (speaker == null) return false;
+
+            const string a = "A";
+            const string b = "B";
+            const string card = "契約の札";
+            const string answer = "返事";
+            var request = MeetingTheater("sponsor_offer", club, speaker, "営業部");
+            bool pair = request.Roles.Count > 1;
+            var steps = request.Commands;
+            steps.Add(new TheaterCommand(a, "しるし", "キラキラ", withNext: true));
+            steps.Add(new TheaterCommand(a, "動き", "手を振る", withNext: true));
+            AddSpeech(steps, a, "新しいスポンサーを見つけてきました！", "笑顔");
+            if (pair) AddSpeech(steps, b, offer.SponsorName + "ですね。条件を確かめてください。", "ふつう", card);
+            steps.Add(new TheaterCommand(a, "選ぶ", "", "契約しますか？", "笑顔", card));
+
+            request.DrawCards = (scene, seconds) =>
+            {
+                TheaterCards.Title("新しいスポンサー", null, _font);
+                if (scene != card) return;
+                var choice = TheaterCards.SponsorOffer(offer, Main3DHook.Theater.AwaitingChoice, _font);
+                if (choice == SponsorChoice.None) return;
+                bool accept = choice == SponsorChoice.Accept;
+                if (accept) AcceptSponsorOffer();
+                else DeclineSponsorOffer();
+
+                var next = new List<TheaterCommand>();
+                if (pair && accept) next.Add(new TheaterCommand(b, "動き", "うなずく", face: "笑顔", withNext: true));
+                next.Add(new TheaterCommand(a, "動き", accept ? "跳ねる" : "うなずく", scene: answer, withNext: true));
+                if (accept) AddSpeech(next, a, "ありがとうございます！　さっそく手続きを進めます！", "笑顔");
+                else AddSpeech(next, a, "わかりました。また次の話を探してきます。", "ふつう");
+                next.Add(new TheaterCommand("", "結果", "", offer.SponsorName + (accept ? "と契約した。" : "との契約は見送った。")));
+                Main3DHook.Theater.Choose(next);
+            };
+            return PlayBuilt(request, BuiltTheater.SponsorOffer);
         }
 
         /// <summary>クラブ会議室の劇の形。A（報告する人）は「左」に正面を向いて立ち、秘書がいれば B として長机の左の席に座る。2 人ともスーツ。</summary>
