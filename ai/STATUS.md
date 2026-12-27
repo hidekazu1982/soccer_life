@@ -14,6 +14,26 @@
 
 ---
 
+## 2026-12-28 T-100 メイン画面を歩く人の顔も、目・眉・口を人ごとに変える（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Adv/AdvFaceComposer.cs`（`BakeFace` と、顔の板を持たない作り方だけ）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
+- したこと：
+  1. `AdvFaceComposer.BakeFace`：肌の色 → 目 → 黒目 → 眉 → 口を 1024 で重ね、半分ずつ縮めて 256×256（mipmap あり）の `Texture2D` に写す。CPU 側のコピーは捨てる。目の重ね方は T-099 と同じコード。
+  2. 1 コマに 1 人だけ作る。できるまでと、名前が分からない人・画像が無いときは、今の男女の顔のまま。
+  3. 材質も人ごとに 1 つ（トゥーン用の写しも 1 つ）。敷地を作り直すときは、先に元の材質へ戻してからトゥーンを当て直す。
+  4. 人が消えるとき・画面を出るとき・作り直すときに、絵と材質を両方とも消す。顔を作る道具も、全員ぶん終わったら片づける。
+  5. 選手は `FaceLookup`、監督・コーチ・フロントはクラブの名簿の名前と性別（写真の `StaffLook` と同じ元）で決める。
+- 決めたこと：眉の色は、歩いている姿の髪の色 × 0.65。スタッフの髪の色は、前から歩く姿と詳細で違うので（範囲の外）、眉の色も詳細と違うことがある。形は同じ。
+- 確かめたこと（Unity の外）：
+  - 全 .cs のコンパイルで、新しいエラー・警告 0（T-099 と同じやり方）。
+  - 同じ重ね方を Python で作り、今の `char2_face_m`・`char2_face_w` と並べて見た。肌の色は同じ (249,222,204)、目と口の位置もそろっている。**眉は、詳細と同じ `AdvFaceParts.csv` の位置なので、今の歩く人より少し高い。**
+  - 計算では、絵は 1 人 約 0.33MB、45 人で約 15MB（部品の絵は別。上限は 20MB）。
+- Unity Console のエラー：未確認（Unity を動かせないため）
+- **未確認**：完了条件のすべて（画面の見た目、昼・夕方・夜、fps・いちばん長い 1 コマ・メモリの前と後、10 回出入り）。`ai/assets/T-100/` の画像は撮っていない
+- CHANGES_NEXT.md：`- メイン画面を歩くキャラの顔を、人ごとに変わるように変更`
+- コミット：未（`ai/SOUDAN.md` で指示役に相談）
+
+---
+
 ## 2026-12-28 T-099 3D のキャラの目・眉・口を人ごとに変え、口パクをふだんの口に合わせる（作業役：今回だけ Claude Code。コード・素材・記録まで。**コミットと Unity での確認はまだ**）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Adv/` の `AdvLook.cs`・`AdvFaceComposer.cs`・`AdvCharacter.cs`・`AdvPortraitStudio.cs`、`Theater/` の `TheaterDirector.cs`・`AwardScene.cs`、`Match3D/` の `MatchSceneCast.cs`・`MatchPitchStage.cs`・`MatchPitchStage.Match.cs`・`MatchPitchStage.Motion.cs`、`Resources/Adv/AdvFaceParts.csv`、`Resources/Adv/Face/` に画像 60 枚とその .meta、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
 - したこと：

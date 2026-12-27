@@ -4,6 +4,7 @@ using SoccerClub.Core;
 using SoccerClub.Data;
 using SoccerClub.UI;
 using SoccerClub.World;
+using SoccerLife.Adv;
 using UnityEngine;
 
 namespace SoccerLife.Characters
@@ -160,6 +161,9 @@ namespace SoccerLife.Characters
         readonly Dictionary<Material, Material> _toonMats = new Dictionary<Material, Material>();
         const float OutlineWidth = 0.07f;       // 敷地の 1 あたり。距離100で約 1.5px
         readonly Material[] _matFace = new Material[2];
+        const int OwnFaceSize = 256;
+        static readonly Color FaceSkin = new Color(249f / 255f, 222f / 255f, 204f / 255f, 1f); // char2_face_m・char2_face_w の肌の色
+        AdvFaceComposer _faceBaker;             // 歩く人の顔を作る間だけ持つ
         readonly Dictionary<string, Material> _matHair = new Dictionary<string, Material>();
         static readonly Color[] HairColors = { new Color(0.30f, 0.22f, 0.17f), new Color(0.16f, 0.15f, 0.18f), new Color(0.62f, 0.45f, 0.28f), new Color(0.85f, 0.72f, 0.40f), new Color(0.70f, 0.25f, 0.20f), new Color(0.56f, 0.58f, 0.64f) };
         // AdvLook の髪の色（茶・黒・金・赤茶・灰）→ HairColors の番号
@@ -265,6 +269,13 @@ namespace SoccerLife.Characters
             public GameObject Go;
             public WalkRig Rig;
             public int GenderIndex;
+            // その人の顔。FacePending の間と、名前が分からない人は、男女 1 枚ずつの顔（FaceMat）のまま
+            public bool FacePending;
+            public AdvFace Face;
+            public Color FaceHair;
+            public Renderer FaceRenderer;
+            public Material FaceMaterial;
+            public Texture2D FaceTexture;
             public float Phase;
             public float Amp;
             public Vector3 LastPos;
@@ -1706,6 +1717,77 @@ namespace SoccerLife.Characters
 
         Material FaceMat(int g, Material src) => _matFace[g] != null ? _matFace[g] : (_matFace[g] = TexMat(src, g == 0 ? "char2_face_m" : "char2_face_w", Color.white));
 
+        /// <summary>歩く人の顔を決める。詳細や劇と同じ、名前からの決め方（AdvLook.FaceFor）。名前が分からない人は今の顔のまま。</summary>
+        static void DecideOwnFace(MainActor actor, Player player, StaffMember staff, Color hair)
+        {
+            if (player != null) actor.Face = AdvLook.FaceFor(player.Name, player.Gender == Gender.Male);
+            else if (staff != null) actor.Face = AdvLook.FaceFor(staff.Name, staff.Gender == Gender.Male);
+            else return;
+            foreach (var r in actor.Go.GetComponentsInChildren<Renderer>(true))
+                if (r.name.StartsWith("face_mask")) actor.FaceRenderer = r;
+            actor.FaceHair = hair;
+            actor.FacePending = actor.FaceRenderer != null;
+        }
+
+        /// <summary>まだの人の顔を 1 人分だけ作る（1 コマに 1 回呼ぶ）。</summary>
+        void BakeNextOwnFace()
+        {
+            MainActor next = null;
+            for (int i = 0; i < _mainActorList.Count && next == null; i++)
+                if (_mainActorList[i].FacePending && _mainActorList[i].Go != null) next = _mainActorList[i];
+            if (next == null)
+            {
+                ReleaseFaceBaker();
+                return;
+            }
+
+            next.FacePending = false;
+            if (_faceBaker == null) _faceBaker = new AdvFaceComposer(false);
+            next.FaceTexture = _faceBaker.BakeFace(next.Face, FaceSkin, next.FaceHair, OwnFaceSize);
+            if (next.FaceTexture == null) return;
+            next.FaceMaterial = new Material(FaceMat(next.GenderIndex, null)) { name = "char2_face_own", mainTexture = next.FaceTexture };
+            RestoreOwnFace(next);
+            ApplyToon(next.Go, _toon);
+        }
+
+        /// <summary>顔をトゥーンにする前の材質に戻す。このあと ApplyToon を呼ぶと、その人の絵でトゥーンの材質が作られる。</summary>
+        void RestoreOwnFace(MainActor actor)
+        {
+            if (actor.FaceMaterial == null || actor.FaceRenderer == null) return;
+            DropOwnToon(actor);
+            _origMats.Remove(actor.FaceRenderer);
+            actor.FaceRenderer.sharedMaterial = actor.FaceMaterial;
+        }
+
+        void DropOwnToon(MainActor actor)
+        {
+            if (!_toonMats.TryGetValue(actor.FaceMaterial, out var toon)) return;
+            _toonMats.Remove(actor.FaceMaterial);
+            Destroy(toon);
+        }
+
+        /// <summary>その人が消えるときに、顔の絵と材質も消す。</summary>
+        void ReleaseOwnFace(MainActor actor)
+        {
+            actor.FacePending = false;
+            if (actor.FaceMaterial != null)
+            {
+                DropOwnToon(actor);
+                Destroy(actor.FaceMaterial);
+                actor.FaceMaterial = null;
+            }
+            if (actor.FaceTexture != null) { Destroy(actor.FaceTexture); actor.FaceTexture = null; }
+            if (!ReferenceEquals(actor.FaceRenderer, null)) _origMats.Remove(actor.FaceRenderer);
+            actor.FaceRenderer = null;
+        }
+
+        void ReleaseFaceBaker()
+        {
+            if (_faceBaker == null) return;
+            _faceBaker.Dispose();
+            _faceBaker = null;
+        }
+
         Material HairMat(string hairId, int color, Material src)
         {
             string key = hairId + "_" + color;
@@ -2210,6 +2292,7 @@ namespace SoccerLife.Characters
                 _groundMesh = null;
             }
             if (_newModel) SetNewModel(false);
+            foreach (var a in _mainActorList) RestoreOwnFace(a); // 材質の控えを消す前に、人ごとの顔を元の材質に戻す
             _origMats.Clear();
             _toonMats.Clear();
             _dioMats.Clear();
@@ -3084,7 +3167,11 @@ namespace SoccerLife.Characters
                     "3Dキャラ作り直し/終了", Vector3.zero, 0f, 0f);
             }
             for (int i = 0; i < _mainActorList.Count; i++)
+            {
+                ReleaseOwnFace(_mainActorList[i]);
                 if (_mainActorList[i].Go != null) Destroy(_mainActorList[i].Go);
+            }
+            ReleaseFaceBaker();
             _mainActors.Clear();
             _mainActorList.Clear();
             _recentDespawns.Clear();
@@ -3422,6 +3509,7 @@ namespace SoccerLife.Characters
                 StateTimer = 0f,
                 MaxStateSeconds = maxStateSeconds,
             };
+            DecideOwnFace(actor, player, FindStaffMember(club, snap.Id), HairColors[hairColor]);
             root.SetActive(_mainCastVisible);
             _mainActors.Add(snap.Id, actor);
             _mainActorList.Add(actor);
@@ -3965,6 +4053,7 @@ namespace SoccerLife.Characters
                 string id = _mainRemoveIds[i];
                 MainActor a;
                 if (!_mainActors.TryGetValue(id, out a)) continue;
+                ReleaseOwnFace(a);
                 if (a.Go != null)
                 {
                     _recentDespawns[id] = new DespawnRecord { Pos = a.Go.transform.position, Time = nowUnscaled };
@@ -3976,6 +4065,7 @@ namespace SoccerLife.Characters
             }
 
             if (people != null && people.Count > 0) _mainInitialized = true;
+            BakeNextOwnFace();
 
             // 見た目の重なり解消（止まっている人・吹き出し・向き合い中の人は絶対に押さない）
             ResolveMainOverlaps(2);

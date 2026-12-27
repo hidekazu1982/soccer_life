@@ -66,11 +66,15 @@ namespace SoccerLife.Adv
         public RenderTexture FaceTexture => _faceRt;
         public RenderTexture BrowTexture => _browRt;
 
-        public AdvFaceComposer()
+        /// <param name="withBoards">動く顔の板（FaceTexture・BrowTexture）を持つか。BakeFace だけに使うなら false。</param>
+        public AdvFaceComposer(bool withBoards = true)
         {
             LoadPartsCsv();
-            _faceRt = CreateCanvas("AdvFace_RT");
-            _browRt = CreateCanvas("AdvBrow_RT");
+            if (withBoards)
+            {
+                _faceRt = CreateCanvas("AdvFace_RT");
+                _browRt = CreateCanvas("AdvBrow_RT");
+            }
             var shader = Shader.Find(FaceShaderName);
             if (shader != null)
                 _compositeMat = new Material(shader) { name = "AdvFaceCompositeMat" };
@@ -188,6 +192,53 @@ namespace SoccerLife.Adv
 
             GL.PopMatrix();
             RenderTexture.active = prev;
+        }
+
+        /// <summary>
+        /// ふつうの表情の顔を、肌の色の上に重ねた 1 枚の絵にする（メイン画面を歩く小さいキャラ用）。size は 1024 を 2 で割っていった大きさ。
+        /// 呼んだ側で Destroy する。部品の絵が無いときは null。
+        /// </summary>
+        public Texture2D BakeFace(AdvFace face, Color skin, Color hair, int size)
+        {
+            if (_disposed || _compositeMat == null) return null;
+            var eyes = OwnEyes(face);
+            string brow = "brow_" + face.Brow, mouth = "mouth_" + face.Mouth;
+            if (LoadPartTexture(eyes.Eyes) == null || LoadPartTexture(eyes.Iris) == null || LoadPartTexture(brow) == null || LoadPartTexture(mouth) == null) return null;
+
+            var prev = RenderTexture.active;
+            var canvas = RenderTexture.GetTemporary(CanvasSize, CanvasSize, 0, RenderTextureFormat.ARGB32);
+            RenderTexture.active = canvas;
+            GL.PushMatrix();
+            GL.LoadPixelMatrix(0f, CanvasSize, CanvasSize, 0f);
+            GL.Clear(false, true, new Color(skin.r, skin.g, skin.b, 1f));
+            DrawEyes(eyes);
+            // 眉の絵は灰色（127.5）が基準。髪の色 × 0.65 になるように掛ける（SoccerLife/AdvBrow と同じ）
+            DrawTintedPart(brow, 0, new Color(hair.r * 0.65f * 2f, hair.g * 0.65f * 2f, hair.b * 0.65f * 2f, 1f));
+            DrawPart(mouth, 0);
+            GL.PopMatrix();
+
+            // 半分ずつ縮める。一度に縮めると、まつ毛や口の細い線がとぎれる
+            canvas.filterMode = FilterMode.Bilinear;
+            while (canvas.width > size)
+            {
+                var half = RenderTexture.GetTemporary(canvas.width / 2, canvas.height / 2, 0, RenderTextureFormat.ARGB32);
+                half.filterMode = FilterMode.Bilinear;
+                Graphics.Blit(canvas, half);
+                RenderTexture.ReleaseTemporary(canvas);
+                canvas = half;
+            }
+
+            // RenderTexture はアプリを裏に回すと消えることがあるので、Texture2D に写す
+            RenderTexture.active = canvas;
+            var baked = new Texture2D(canvas.width, canvas.height, TextureFormat.RGBA32, true)
+            {
+                name = "adv_face_baked", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+            };
+            baked.ReadPixels(new Rect(0f, 0f, canvas.width, canvas.height), 0, 0, false);
+            baked.Apply(true, true); // CPU 側のコピーは捨てる
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(canvas);
+            return baked;
         }
 
         void DrawEyes(EyeParts eyes)
