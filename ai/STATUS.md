@@ -14,11 +14,11 @@
 
 ---
 
-## 2026-12-27 T-095 キャラの詳細の全身の姿を、動く 3D にする（作業役：今回だけ Claude Code。**途中：コードだけ。コミットと Unity での確認はまだ**）
+## 2026-12-27 T-095 キャラの詳細の全身の姿を、動く 3D にする（作業役：今回だけ Claude Code。コードと記録まで。**Unity の画面での確認はまだ**）
 - 変えたファイル：
-  - 新しいファイル：`Assets/SoccerLife/Scripts/Adv/AdvLiveStand.cs`（動く姿）、`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvUnmix.shader`（ふちの色を戻す）。.meta は Unity が作る（まだ無い）
+  - 新しいファイル：`Assets/SoccerLife/Scripts/Adv/AdvLiveStand.cs`（動く姿）、`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvUnmix.shader`（ふちの色を戻す）。.meta は Unity が作った
   - 直したファイル：`Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs`、`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/ClubDialogView.Flat.cs`、`ClubDialogView.MainDetail.cs`、`ClubDialogView.cs`
-  - 記録：`CHANGES_NEXT.md`、`ai/STATUS.md`。`ai/TASKS.md` は変えていない（まだ「確認待ち」にしていない）
+  - 記録：`CHANGES_NEXT.md`、`ai/STATUS.md`。`ai/TASKS.md`（状態だけ）
   - 範囲にある `ClubDialogView.NewFront.cs`・`ClubDialogView.Voice.cs` は、直す所が無かった
 - したこと：
   1. いつも：呼吸・頭のゆれ・まばたき（`AdvCharacter.Tick` をそのまま使う。`AdvCharacter.cs` は変えていない）。
@@ -36,7 +36,8 @@
 - Unity Console のエラー：未確認（フォルダの読み書きだけで、Unity を動かせないため）
 - **未確認**：Unity でのコンパイル（C# とシェーダー）、完了条件 1〜5 のすべて（4 か所の動き、画面での大きさと足元、手や耳の切れ、黒い縁、1 コマの時間と切り替えの時間、20 秒後の片づけと 10 回の開け閉め、ほかの写真が前と同じか）。`ai/assets/T-095/` の 4 枚は撮っていない。シーンの開き直しもしていない。
 - CHANGES_NEXT.md：`- キャラの詳細で、全身のキャラが動く見た目を追加`
-- コミット：未（PC で行う）
+- コミット：T-095 だけのコミットは無い。コードは 23:01 の自動バックアップ `ce50b93` に、ほかの変更といっしょに入った（push するしくみなので、作り直しはしない）
+- 追記（23 時すぎ）：12/27 22:55 の APK v0.51.0（開発ビルド）が、T-095 のファイルを含めて `SUCCESS` になっていた（`Builds/nightly-status.txt` とリリースノートで見た）。画面・Console・警告は見ていない。
 - 気になったこと：
   - 毎コマのメモリの確保は、描く所では無くした。ただし、まばたきと口の形が変わるコマだけ、前からある `AdvCharacter.RefreshFace` が文字列を少し作る（範囲の外なので変えていない）。光を探す 1 秒に 1 回も少し確保する。
   - `CHANGES_NEXT.md` は、12/27 の朝に中身が空に戻った変更（APK を作ったあとの片づけと思われる）が未コミットで残っていた。T-095 の 1 行はその上に足したので、コミットすると両方が入る。
