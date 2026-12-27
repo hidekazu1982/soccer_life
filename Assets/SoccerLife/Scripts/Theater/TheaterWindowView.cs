@@ -8,61 +8,55 @@ namespace SoccerLife.Theater
 {
     /// <summary>
     /// 3D 劇の会話ウィンドウ・名前札・次へしるし・結果枠・頭横のしるしを 1920×1080 座標で描画するビュー。
-    /// 素材は Resources/Theater/Ui/ の 2 倍解像度 PNG を使用する。
+    /// 白の角丸と紺の文字のフラットな見た目（影・グラデーション・ふちどりは使わない）。
     /// </summary>
     public sealed class TheaterWindowView : IDisposable
     {
-        const string UiResPrefix = "Theater/Ui/";
+        internal static readonly Color Navy = new Color32(0x22, 0x30, 0x4A, 0xFF);
+        internal static readonly Color Yellow = new Color32(0xFF, 0xD2, 0x3F, 0xFF);
+        static readonly Color MaleColor = new Color32(0x2E, 0x7B, 0xE6, 0xFF);
+        static readonly Color FemaleColor = new Color32(0xE0, 0x55, 0x7F, 0xFF);
+        const float WindowRadius = 36f;
 
-        // 会話ウィンドウ（Figma: adv_talk_A / left / center）
+        // 会話ウィンドウ
         const float WindowW = 1208f;
-        const float WindowH = 192f;
-        const float WindowY = 872f;
+        const float WindowH = 184f;
+        const float WindowY = 868f;
         const float WindowXLeft = 106f;
         const float WindowXCenter = 356f;
         const float WindowXRight = 606f;
 
-        // 性別の色の縦棒
-        const float BarOffsetX = 44f;
-        const float BarY = 948f;
-        const float BarW = 8f;
-        const float BarH = 64f;
-        static readonly Color FemaleBarColor = new Color(0xE5 / 255f, 0x8A / 255f, 0xA6 / 255f, 1f);
-        static readonly Color MaleBarColor = new Color(0x70 / 255f, 0xA8 / 255f, 0xC4 / 255f, 1f);
-
-        // セリフ（左上そろえ・最大 2 行・行の高さ 48）
-        const float SpeechOffsetX = 78f;
-        const float SpeechY = 944f;
-        const float SpeechW = 980f;
-        const float SpeechLineH = 48f;
+        // セリフ（最大 2 行・行の高さ 50）
+        const float SpeechOffsetX = 60f;
+        const float SpeechOffsetY = 62f;
+        const float SpeechW = 1040f;
+        const float SpeechLineH = 50f;
         const int SpeechMaxFont = 36;
         const int SpeechMinFont = 30;
-        static readonly Color BodyTextColor = new Color(0x29 / 255f, 0x2E / 255f, 0x38 / 255f, 1f);
 
-        // 名前の札（300×92, y=836）
-        const float TagW = 300f;
-        const float TagH = 92f;
-        const float TagY = 836f;
-        const float TagOffsetXLeft = 58f;
-        const float TagOffsetXRight = 850f;
-        const float TagTextInsetX = 28f;
-        const float TagTextMaxW = 244f;
-        const float TagTitleOffsetY = 10f;
-        const float TagNameOffsetY = 38f;
-        const int TagTitleMaxFont = 21;
+        // 名前の札。窓の左上に重ねる。幅は文字に合わせる
+        const float TagOffsetX = 36f;
+        const float TagY = 828f;
+        const float TagH = 76f;
+        const float TagMaxW = 560f;
+        const float TagPad = 14f;       // 札の端から、役職の白い札まで
+        const float TagTitlePad = 24f;  // 役職の文字の左右
+        const float TagTitleMaxW = 200f;
+        const float TagNameGap = 22f;   // 役職の札と名前の間
+        const float TagNamePad = 42f;   // 名前の右（役職が無いときは左も）
+        const int TagTitleMaxFont = 22;
         const int TagTitleMinFont = 13;
         const int TagNameMaxFont = 34;
         const int TagNameMinFont = 18;
-        static readonly Color FemaleTitleColor = new Color(0xFF / 255f, 0xD9 / 255f, 0xE3 / 255f, 1f);
-        static readonly Color MaleTitleColor = new Color(0xCC / 255f, 0xE8 / 255f, 0xF2 / 255f, 1f);
 
-        // 次へのしるし（64×64、上下 ±4）
-        const float NextMarkSize = 64f;
-        const float MarkSize = 150f; // 感情の吹き出し（しっぽ込み）
-        const float NextMarkOffsetX = 1067f;
-        const float NextMarkY = 955f;
+        // 次へのしるし（紺の三角。上下 ±4）
+        const float NextMarkW = 34f;
+        const float NextMarkH = 24f;
+        const float NextMarkRight = 44f;  // 窓の右端から
+        const float NextMarkBottom = 32f; // 窓の下端から
         const float NextMarkBobAmp = 4f;
         const float NextMarkBobFreq = 4.2f;
+        const float MarkSize = 150f; // 感情の吹き出し（しっぽ込み）
 
         // 結果の 1 文（246, 900, 1428×142）
         const float ResultX = 246f;
@@ -70,16 +64,8 @@ namespace SoccerLife.Theater
         const float ResultW = 1428f;
         const float ResultH = 142f;
         const float ResultTextPadX = 108f;
-        const float ResultNextMarkX = ResultX + ResultW - 96f;
-        const float ResultNextMarkY = ResultY + ResultH - 76f;
 
-        Texture2D _windowTex;
-        Texture2D _nameTagFemaleTex;
-        Texture2D _nameTagMaleTex;
         Texture2D _nextMarkTex;
-        Texture2D _resultFrameTex;
-        Texture2D _capsuleTex;
-        bool _texturesLoaded;
 
         Font _font;
         GUIStyle _speechStyle;
@@ -99,16 +85,7 @@ namespace SoccerLife.Theater
 
         void EnsureResources()
         {
-            if (!_texturesLoaded)
-            {
-                _texturesLoaded = true;
-                _windowTex = Resources.Load<Texture2D>(UiResPrefix + "adv_window");
-                _nameTagFemaleTex = Resources.Load<Texture2D>(UiResPrefix + "adv_name_tag_female");
-                _nameTagMaleTex = Resources.Load<Texture2D>(UiResPrefix + "adv_name_tag_male");
-                _nextMarkTex = Resources.Load<Texture2D>(UiResPrefix + "adv_next_mark");
-                _resultFrameTex = Resources.Load<Texture2D>(UiResPrefix + "adv_result_frame");
-                _capsuleTex = BuildCapsuleTexture(16, 128);
-            }
+            if (_nextMarkTex == null) _nextMarkTex = BuildTriangleTexture(68, 48);
 
             if (_speechStyle != null) return;
             _font = JapaneseFont.Resolve();
@@ -116,34 +93,34 @@ namespace SoccerLife.Theater
             {
                 font = _font,
                 fontSize = SpeechMaxFont,
-                fontStyle = FontStyle.Normal,
+                fontStyle = FontStyle.Bold,
                 wordWrap = false,
                 clipping = TextClipping.Overflow,
-                alignment = TextAnchor.UpperLeft,
+                alignment = TextAnchor.MiddleLeft,
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0),
-                normal = { textColor = BodyTextColor }
+                normal = { textColor = Navy }
             };
             _tagTitleStyle = new GUIStyle(GUI.skin.label)
             {
                 font = _font,
                 fontSize = TagTitleMaxFont,
-                fontStyle = FontStyle.Normal,
+                fontStyle = FontStyle.Bold,
                 wordWrap = false,
                 clipping = TextClipping.Overflow,
-                alignment = TextAnchor.UpperLeft,
+                alignment = TextAnchor.MiddleCenter,
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0),
-                normal = { textColor = FemaleTitleColor }
+                normal = { textColor = FemaleColor }
             };
             _tagNameStyle = new GUIStyle(GUI.skin.label)
             {
                 font = _font,
                 fontSize = TagNameMaxFont,
-                fontStyle = FontStyle.Normal,
+                fontStyle = FontStyle.Bold,
                 wordWrap = false,
                 clipping = TextClipping.Overflow,
-                alignment = TextAnchor.UpperLeft,
+                alignment = TextAnchor.MiddleLeft,
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0),
                 normal = { textColor = Color.white }
@@ -152,12 +129,12 @@ namespace SoccerLife.Theater
             {
                 font = _font,
                 fontSize = SpeechMaxFont,
-                fontStyle = FontStyle.Normal,
+                fontStyle = FontStyle.Bold,
                 wordWrap = true,
                 alignment = TextAnchor.MiddleCenter,
                 padding = new RectOffset(0, 0, 0, 0),
                 margin = new RectOffset(0, 0, 0, 0),
-                normal = { textColor = BodyTextColor }
+                normal = { textColor = Navy }
             };
         }
 
@@ -166,10 +143,10 @@ namespace SoccerLife.Theater
             if (_disposed || director == null) return;
             EnsureResources();
 
-            // 画面いっぱい（16:9）に 3D 舞台を描く
+            // 画面いっぱいに 3D 舞台を描く（横長の画面では左右にはみ出す）
             var rt = director.Set != null ? director.Set.Texture : null;
             if (rt != null)
-                GUI.DrawTexture(new Rect(0f, 0f, 1920f, 1080f), rt, ScaleMode.StretchToFill, false);
+                GUI.DrawTexture(director.Set.ViewRect1920, rt, ScaleMode.StretchToFill, false);
             else
                 Fill(new Rect(0f, 0f, 1920f, 1080f), Color.black);
 
@@ -194,53 +171,54 @@ namespace SoccerLife.Theater
             float wX = director.SpeakerWindowSide == SpeechWindowSide.Left
                 ? WindowXLeft
                 : (director.SpeakerWindowSide == SpeechWindowSide.Right ? WindowXRight : WindowXCenter);
-            bool isMale = director.SpeakerGender == Gender.Male;
+            var window = new Rect(wX, WindowY, WindowW, WindowH);
+            FillRound(window, Color.white, WindowRadius);
+            DrawNameTag(wX + TagOffsetX, director.SpeakerTitle, director.SpeakerName, director.SpeakerGender == Gender.Male ? MaleColor : FemaleColor);
 
-            // 枠 adv_window
-            if (_windowTex != null)
-                GUI.DrawTexture(new Rect(wX, WindowY, WindowW, WindowH), _windowTex, ScaleMode.StretchToFill, true);
+            // セリフ（最大 2 行、はみ出すときは 30 まで縮小）
+            DrawSpeechText(wX + SpeechOffsetX, WindowY + SpeechOffsetY, director.FullSpeech, director.VisibleSpeech);
 
-            // 性別の色の縦棒
-            Color barColor = isMale ? MaleBarColor : FemaleBarColor;
-            var prevColor = GUI.color;
-            GUI.color = barColor;
-            GUI.DrawTexture(new Rect(wX + BarOffsetX, BarY, BarW, BarH), _capsuleTex != null ? _capsuleTex : Texture2D.whiteTexture, ScaleMode.StretchToFill, true);
-            GUI.color = prevColor;
+            // 次へのしるし（全文が出たあとだけ）
+            if (!director.IsSpeechRevealing) DrawNextMark(window, animTime);
+        }
 
-            // 名前の札（左・中央ウィンドウは W+58、右ウィンドウは W+850。色は話す人の性別）
-            float tagX = director.SpeakerWindowSide == SpeechWindowSide.Right
-                ? wX + TagOffsetXRight
-                : wX + TagOffsetXLeft;
-            var tagTex = isMale ? _nameTagMaleTex : _nameTagFemaleTex;
-            if (tagTex != null)
-                GUI.DrawTexture(new Rect(tagX, TagY, TagW, TagH), tagTex, ScaleMode.StretchToFill, true);
-
-            // 札の上の段（役職・ポジション）
-            string title = director.SpeakerTitle;
-            if (!string.IsNullOrEmpty(title))
+        /// <summary>名前の札。色は話す人の性別。中の白い札に役職・ポジション、その右に名前。長い名前は小さくして収める。</summary>
+        void DrawNameTag(float x, string title, string speakerName, Color color)
+        {
+            bool hasTitle = !string.IsNullOrEmpty(title);
+            float titleW = 0f;
+            float nameX = TagNamePad;
+            if (hasTitle)
             {
-                _tagTitleStyle.normal.textColor = isMale ? MaleTitleColor : FemaleTitleColor;
-                _tagTitleStyle.fontSize = FitSingleLineFontSize(title, _tagTitleStyle, TagTextMaxW, TagTitleMaxFont, TagTitleMinFont);
-                GUI.Label(new Rect(tagX + TagTextInsetX, TagY + TagTitleOffsetY, TagTextMaxW, 30f), title, _tagTitleStyle);
+                _tagTitleStyle.fontSize = FitSingleLineFontSize(title, _tagTitleStyle, TagTitleMaxW, TagTitleMaxFont, TagTitleMinFont);
+                titleW = Mathf.Min(MeasureWidth(title, _tagTitleStyle), TagTitleMaxW) + TagTitlePad * 2f;
+                nameX = TagPad + titleW + TagNameGap;
             }
 
-            // 札の下の段（名前）
-            string speakerName = director.SpeakerName;
-            if (!string.IsNullOrEmpty(speakerName))
+            speakerName = speakerName ?? "";
+            float nameMaxW = TagMaxW - nameX - TagNamePad;
+            _tagNameStyle.fontSize = FitSingleLineFontSize(speakerName, _tagNameStyle, nameMaxW, TagNameMaxFont, TagNameMinFont);
+            float nameW = Mathf.Min(MeasureWidth(speakerName, _tagNameStyle), nameMaxW);
+            FillRound(new Rect(x, TagY, nameX + nameW + TagNamePad, TagH), color, TagH * 0.5f);
+            if (hasTitle)
             {
-                _tagNameStyle.fontSize = FitSingleLineFontSize(speakerName, _tagNameStyle, TagTextMaxW, TagNameMaxFont, TagNameMinFont);
-                GUI.Label(new Rect(tagX + TagTextInsetX, TagY + TagNameOffsetY, TagTextMaxW, 46f), speakerName, _tagNameStyle);
+                var badge = new Rect(x + TagPad, TagY + TagPad, titleW, TagH - TagPad * 2f);
+                FillRound(badge, Color.white, badge.height * 0.5f);
+                _tagTitleStyle.normal.textColor = color;
+                GUI.Label(badge, title, _tagTitleStyle);
             }
 
-            // セリフ（最大 2 行・行の高さ 48、はみ出すときは 30 まで縮小）
-            DrawSpeechText(wX + SpeechOffsetX, SpeechY, director.FullSpeech, director.VisibleSpeech);
+            GUI.Label(new Rect(x + nameX, TagY, nameW, TagH), speakerName, _tagNameStyle);
+        }
 
-            // 次へのしるし（全文が出たあとだけ、ゆっくり上下 ±4）
-            if (!director.IsSpeechRevealing && _nextMarkTex != null)
-            {
-                float bob = Mathf.Sin(animTime * NextMarkBobFreq) * NextMarkBobAmp;
-                GUI.DrawTexture(new Rect(wX + NextMarkOffsetX, NextMarkY + bob, NextMarkSize, NextMarkSize), _nextMarkTex, ScaleMode.StretchToFill, true);
-            }
+        void DrawNextMark(Rect window, float animTime)
+        {
+            float bob = Mathf.Sin(animTime * NextMarkBobFreq) * NextMarkBobAmp;
+            var prev = GUI.color;
+            GUI.color = Navy;
+            GUI.DrawTexture(new Rect(window.xMax - NextMarkRight - NextMarkW, window.yMax - NextMarkBottom - NextMarkH + bob, NextMarkW, NextMarkH),
+                _nextMarkTex, ScaleMode.StretchToFill, true);
+            GUI.color = prev;
         }
 
         void DrawSpeechText(float x, float y, string fullText, string visibleText)
@@ -379,8 +357,8 @@ namespace SoccerLife.Theater
 
         void DrawResultWindow(string resultText, float animTime)
         {
-            if (_resultFrameTex != null)
-                GUI.DrawTexture(new Rect(ResultX, ResultY, ResultW, ResultH), _resultFrameTex, ScaleMode.StretchToFill, true);
+            var window = new Rect(ResultX, ResultY, ResultW, ResultH);
+            FillRound(window, Color.white, WindowRadius);
 
             if (!string.IsNullOrEmpty(resultText))
             {
@@ -390,11 +368,7 @@ namespace SoccerLife.Theater
                 GUI.Label(new Rect(ResultX + ResultTextPadX, ResultY + 14f, textW, ResultH - 28f), resultText, _resultStyle);
             }
 
-            if (_nextMarkTex != null)
-            {
-                float bob = Mathf.Sin(animTime * NextMarkBobFreq) * NextMarkBobAmp;
-                GUI.DrawTexture(new Rect(ResultNextMarkX, ResultNextMarkY + bob, NextMarkSize, NextMarkSize), _nextMarkTex, ScaleMode.StretchToFill, true);
-            }
+            DrawNextMark(window, animTime);
         }
 
         /// <summary>頭の横のしるし（感情の吹き出し）。しっぽの先を支点に、ぽんと出して少し浮かせ、最後に消す。</summary>
@@ -426,34 +400,33 @@ namespace SoccerLife.Theater
             GUI.color = prev;
         }
 
-        static Texture2D BuildCapsuleTexture(int w, int h)
+        /// <summary>角丸の面。影やふちは付けない。</summary>
+        internal static void FillRound(Rect rect, Color color, float radius)
+        {
+            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, color, 0f, radius);
+        }
+
+        /// <summary>下向きの三角（白。描くときに色を付ける）。</summary>
+        static Texture2D BuildTriangleTexture(int w, int h)
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
             {
-                name = "TheaterGenderBarCapsule",
+                name = "TheaterNextMark",
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
             };
-            float r = w * 0.5f;
-            float cx = w * 0.5f;
             var pixels = new Color32[w * h];
+            float slope = Mathf.Sqrt(1f + 0.25f * w * w / (h * h)); // 斜めの辺までの距離を、横の長さから出す
             for (int y = 0; y < h; y++)
             {
-                float py = y + 0.5f;
+                float half = w * 0.5f * (y + 0.5f) / h; // 絵の下が y=0。上ほど広い
                 for (int x = 0; x < w; x++)
                 {
-                    float px = x + 0.5f;
-                    float dist;
-                    if (py < r)
-                        dist = Vector2.Distance(new Vector2(px, py), new Vector2(cx, r));
-                    else if (py > h - r)
-                        dist = Vector2.Distance(new Vector2(px, py), new Vector2(cx, h - r));
-                    else
-                        dist = Mathf.Abs(px - cx);
-                    float a = Mathf.Clamp01(r - dist + 0.5f);
-                    pixels[y * w + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
+                    float inside = (half - Mathf.Abs(x + 0.5f - w * 0.5f)) / slope;
+                    pixels[y * w + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(Mathf.Clamp01(inside + 0.5f) * 255f));
                 }
             }
+
             tex.SetPixels32(pixels);
             tex.Apply(false, true);
             return tex;
@@ -471,11 +444,11 @@ namespace SoccerLife.Theater
         {
             if (_disposed) return;
             _disposed = true;
-            if (_capsuleTex != null)
+            if (_nextMarkTex != null)
             {
-                if (Application.isPlaying) UnityEngine.Object.Destroy(_capsuleTex);
-                else UnityEngine.Object.DestroyImmediate(_capsuleTex);
-                _capsuleTex = null;
+                if (Application.isPlaying) UnityEngine.Object.Destroy(_nextMarkTex);
+                else UnityEngine.Object.DestroyImmediate(_nextMarkTex);
+                _nextMarkTex = null;
             }
         }
     }

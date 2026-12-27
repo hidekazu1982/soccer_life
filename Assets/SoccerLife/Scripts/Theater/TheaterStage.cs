@@ -19,7 +19,8 @@ namespace SoccerLife.Theater
         const float AutoSpeechWait = 1.4f;  // 全文が出てから次のセリフまで
         const float AutoResultWait = 2.6f;
         const float MaxFrameSeconds = 0.1f; // 読み込みの直後の長いコマで話が飛ばないように
-        static readonly Rect SpeedRect = new Rect(1676f, 28f, 216f, 72f);
+        static readonly Rect SpeedRect = new Rect(1676f, 28f, 204f, 68f);
+        static readonly Rect SpeedHitRect = new Rect(1676f, 28f, 216f, 72f); // 押せる広さは札より少し広い
 
         /// <summary>場面が限られるので、ふだんの雑談では使わない台本（お見舞い・インタビュー）。</summary>
         static readonly HashSet<string> NotForDaily = new HashSet<string> { "daily_medical_01", "daily_interview_01" };
@@ -376,16 +377,14 @@ namespace SoccerLife.Theater
                 _speedStyle = new GUIStyle(GUI.skin.label)
                 {
                     font = JapaneseFont.Resolve(),
-                    fontSize = 32,
+                    fontSize = 28,
                     fontStyle = FontStyle.Bold,
                     alignment = TextAnchor.MiddleCenter
                 };
             }
 
-            GUI.color = _fast ? new Color(0.96f, 0.62f, 0.16f, 0.95f) : new Color(0.10f, 0.13f, 0.20f, 0.72f);
-            GUI.DrawTexture(SpeedRect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            _speedStyle.normal.textColor = Color.white;
+            TheaterWindowView.FillRound(SpeedRect, _fast ? TheaterWindowView.Yellow : Color.white, SpeedRect.height * 0.5f);
+            _speedStyle.normal.textColor = TheaterWindowView.Navy;
             GUI.Label(SpeedRect, _fast ? "倍速 ×2" : "倍速 ×1", _speedStyle);
         }
 
@@ -398,7 +397,7 @@ namespace SoccerLife.Theater
             else if (e.type == EventType.MouseUp && e.button == 0 && _pressed)
             {
                 _pressed = false;
-                if (SpeedRect.Contains(e.mousePosition))
+                if (SpeedHitRect.Contains(e.mousePosition))
                 {
                     _fast = !_fast;
                     PlayerPrefs.SetInt(SpeedPrefKey, _fast ? 2 : 1);

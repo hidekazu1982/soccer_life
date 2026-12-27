@@ -14,7 +14,8 @@ namespace SoccerLife.Theater
     }
 
     /// <summary>
-    /// 3D 劇の舞台（TheaterSets.csv から組み立てる背景・地面・物・丸影・専用カメラ・専用ライト・16:9 RenderTexture）。
+    /// 3D 劇の舞台（TheaterSets.csv から組み立てる背景・地面・物・丸影・専用カメラ・専用ライト・RenderTexture）。
+    /// 絵の高さは 1080 で、横は画面と同じ縦横比（16:9 より横長の画面では、縦に見える広さはそのままで横だけ広く見える）。
     /// レイヤー 29 を使用し、メイン画面の 3D（レイヤー 30）のカメラ・光・影設定には影響しない。
     /// </summary>
     public sealed class TheaterSet : IDisposable
@@ -24,6 +25,8 @@ namespace SoccerLife.Theater
         public const int RenderHeight = 1080;
         const string SetsCsvPath = "Theater/TheaterSets";
         const string ResourcePrefix = "Theater/";
+        const float BaseAspect = (float)RenderWidth / RenderHeight;
+        const float BackdropEdge = 0.02f; // 背景の端が画面に入らないように残す幅（m）
 
         const float GroundWidth = 22f;
         const float GroundDepth = 16f;
@@ -98,6 +101,7 @@ namespace SoccerLife.Theater
         Camera _cam;
         Light _light;
         RenderTexture _rt;
+        float _maxAspect = BaseAspect; // 背景の左右の端が見えない、いちばん横長の縦横比
         Mesh _sharedQuadMesh;
         GameObject _backdropGo;
         Material _backdropMat;
@@ -116,6 +120,17 @@ namespace SoccerLife.Theater
         public Transform Root => _stageRoot != null ? _stageRoot.transform : null;
         public Camera Camera => _cam;
         public RenderTexture Texture => _rt;
+
+        /// <summary>絵を描く場所（1920×1080 の座標）。横長の画面では左右にはみ出す。</summary>
+        public Rect ViewRect1920
+        {
+            get
+            {
+                float width = _cam != null ? RenderHeight * _cam.aspect : RenderWidth;
+                return new Rect((RenderWidth - width) * 0.5f, 0f, width, RenderHeight);
+            }
+        }
+
         public TheaterTimeOfDay TimeOfDay => _timeOfDay;
         public bool IsOpen => !_disposed && _stageRoot != null;
         public bool IsCameraMoving => _camLerpTime < _camLerpDuration;
@@ -277,8 +292,38 @@ namespace SoccerLife.Theater
             foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (l != _light) l.cullingMask &= ~(1 << TheaterLayer);
 
+            _maxAspect = WidestAspect();
+            FitScreen();
+        }
+
+        /// <summary>
+        /// 基本のカメラで、背景の左右の端が見えない、いちばん横長の縦横比。
+        /// 背景は床と接する y=0 がいちばん遠く、いちばん広く見えるので、そこで決める。
+        /// </summary>
+        float WidestAspect()
+        {
+            Vector3 forward = (_baseCamTarget - _baseCamPos).normalized;
+            float tan = Mathf.Tan(_baseCamFov * 0.5f * Mathf.Deg2Rad);
+            float widest = float.MaxValue;
+            foreach (var bg in _backgrounds.Values)
+            {
+                float distance = Vector3.Dot(new Vector3(_baseCamPos.x, 0f, bg.Position.z) - _baseCamPos, forward);
+                float half = bg.Width * 0.5f - Mathf.Abs(bg.Position.x - _baseCamPos.x) - BackdropEdge;
+                if (distance > 0.01f) widest = Mathf.Min(widest, half / (distance * tan));
+            }
+
+            return widest < float.MaxValue ? Mathf.Max(BaseAspect, widest) : BaseAspect;
+        }
+
+        /// <summary>絵の横幅を、今の画面の縦横比に合わせる（16:9 より縦長の画面では 16:9 のまま）。</summary>
+        void FitScreen()
+        {
+            float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : BaseAspect;
+            int width = Mathf.RoundToInt(RenderHeight * Mathf.Clamp(aspect, BaseAspect, _maxAspect));
+            if (_rt != null && _rt.width == width) return;
+            ReleaseTexture();
             // 24bit 深度（ステンシル付き：前髪輪郭線の OUTLINE_OUTER に必要）
-            _rt = new RenderTexture(RenderWidth, RenderHeight, 24, RenderTextureFormat.ARGB32)
+            _rt = new RenderTexture(width, RenderHeight, 24, RenderTextureFormat.ARGB32)
             {
                 name = "TheaterStage_RT",
                 antiAliasing = 4,
@@ -287,14 +332,24 @@ namespace SoccerLife.Theater
             };
             _rt.Create();
             _cam.targetTexture = _rt;
-            _cam.aspect = (float)RenderWidth / RenderHeight;
+            _cam.aspect = (float)width / RenderHeight;
             ApplyCameraProjectionShift();
+        }
+
+        void ReleaseTexture()
+        {
+            if (_cam != null) _cam.targetTexture = null;
+            if (_rt == null) return;
+            if (RenderTexture.active == _rt) RenderTexture.active = null;
+            _rt.Release();
+            DestroySafe(_rt);
+            _rt = null;
         }
 
         void ApplyCameraProjectionShift()
         {
             if (_cam == null) return;
-            _cam.ResetProjectionMatrix();
+            _cam.ResetProjectionMatrix(); // 縦横比（_cam.aspect）は変わらない
             if (_baseCamShift.x != 0f || _baseCamShift.y != 0f)
             {
                 Matrix4x4 m = _cam.projectionMatrix;
@@ -802,17 +857,19 @@ namespace SoccerLife.Theater
             _cam.transform.LookAt(_stageRoot.transform.TransformPoint(localTarget), Vector3.up);
         }
 
-        /// <summary>ワールド座標を 1920×1080 の GUI 座標（左上原点）へ投影する。</summary>
+        /// <summary>ワールド座標を 1920×1080 の GUI 座標（左上原点）へ投影する。横長の画面では、左右にはみ出す所は 0 より小さい・1920 より大きい値になる。</summary>
         public Vector2 WorldToGui1920(Vector3 worldPos)
         {
             if (_cam == null) return new Vector2(960f, 400f);
             Vector3 vp = _cam.WorldToViewportPoint(worldPos);
-            return new Vector2(vp.x * 1920f, (1f - vp.y) * 1080f);
+            var view = ViewRect1920;
+            return new Vector2(view.x + vp.x * view.width, (1f - vp.y) * view.height);
         }
 
         public void Render()
         {
             if (_disposed || _cam == null || _rt == null) return;
+            FitScreen(); // 開いている間に画面の大きさが変わったとき
             _cam.Render();
         }
 
@@ -833,14 +890,7 @@ namespace SoccerLife.Theater
         {
             if (_disposed) return;
             _disposed = true;
-            if (_cam != null) _cam.targetTexture = null;
-            if (_rt != null)
-            {
-                if (RenderTexture.active == _rt) RenderTexture.active = null;
-                _rt.Release();
-                DestroySafe(_rt);
-                _rt = null;
-            }
+            ReleaseTexture();
             for (int i = 0; i < _ownedMaterials.Count; i++)
                 DestroySafe(_ownedMaterials[i]);
             _ownedMaterials.Clear();

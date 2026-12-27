@@ -232,12 +232,12 @@ namespace SoccerLife.Theater
             else if (_cheerTime >= TapAfterCheer) _finished = true;
         }
 
-        /// <summary>1920×1080 の座標で描く。</summary>
+        /// <summary>1920×1080 の座標で描く。舞台・帯・幕は、横長の画面では左右にはみ出して画面いっぱいになる。</summary>
         public void Draw()
         {
             if (_disposed) return;
             EnsureStyles();
-            var full = new Rect(0f, 0f, 1920f, 1080f);
+            var full = _set.ViewRect1920;
             if (!_built)
             {
                 Fill(full, Color.black);
@@ -250,10 +250,10 @@ namespace SoccerLife.Theater
             {
                 float k = Mathf.Clamp01((_cheerTime - 0.3f) / 0.35f);
                 k = 1f - (1f - k) * (1f - k);
-                float x = Mathf.Lerp(-1920f, 0f, k);
-                Fill(new Rect(x, 850f, 1920f, 176f), new Color(0.10f, 0.15f, 0.33f, 0.90f));
-                Fill(new Rect(x, 850f, 1920f, 6f), new Color(0.95f, 0.78f, 0.30f, 1f));
-                Fill(new Rect(x, 1020f, 1920f, 6f), new Color(0.95f, 0.78f, 0.30f, 1f));
+                float x = Mathf.Lerp(-full.width, 0f, k);
+                Fill(new Rect(full.x + x, 850f, full.width, 176f), new Color(0.10f, 0.15f, 0.33f, 0.90f));
+                Fill(new Rect(full.x + x, 850f, full.width, 6f), new Color(0.95f, 0.78f, 0.30f, 1f));
+                Fill(new Rect(full.x + x, 1020f, full.width, 6f), new Color(0.95f, 0.78f, 0.30f, 1f));
                 GUI.color = Color.white;
                 GUI.Label(new Rect(x, 858f, 1920f, 100f), _request.Title ?? "", _titleStyle);
                 GUI.Label(new Rect(x, 954f, 1920f, 56f), _request.Sub ?? "", _subStyle);

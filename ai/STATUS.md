@@ -14,6 +14,22 @@
 
 ---
 
+## 2026-12-27 T-096 劇の会話の窓・名前の札・倍速をフラットにし、横長の画面の黒い帯をなくす（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Theater/AwardScene.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
+- したこと：
+  1. 会話の窓・名前の札・次へのしるし・倍速・結果の文・前回のあらすじを、フラットな見た目にした（`TheaterWindowView.cs`・`TheaterStage.cs`）。倍速を押せる広さは前と同じ（216×72）。
+  2. 舞台の絵を画面と同じ縦横比で描く。縦に見える広さは変えず、横だけ広くした（`TheaterSet.cs`）。
+  3. 背景の端が見えない、いちばん横長の比を舞台ごとに計算し、そこで止める。優勝の場面の帯と幕も広げた（`AwardScene.cs`）。
+  4. **`TheaterSet.cs` と `AwardScene.cs` は T-096 の「範囲」の一覧に無い。ユーザーに聞き、「2 つとも直す」の返事をもらって直した（2026-12-27）。**
+- 確かめたこと（Unity の外）：全 .cs を別の環境の .NET（Unity 2021.3 の参照）でコンパイルし、エラー 0。`TitleScreenView.cs` 149 行目（Unity 6 だけの機能。触っていない）は除いた。
+- 計算だけのこと（画面では未確認）：2424×1080 では、優勝の場面だけ左右に約 65px ずつ黒い帯が残る。ほかの舞台は背景の端が見えない
+- Unity Console のエラー：未確認（フォルダの読み書きだけで、Unity を動かせないため）
+- **未確認**：完了条件のすべて。`ai/assets/` の画像は撮っていない
+- CHANGES_NEXT.md：`- 劇の会話の窓を、フラットな見た目に変更` / `- 横長の画面で、劇の左右に出ていた黒い帯をなくすように修正`
+- コミット：未（PC で行う）
+
+---
+
 ## 2026-12-27 T-095 キャラの詳細の全身の姿を、動く 3D にする（作業役：今回だけ Claude Code。コードと記録まで。**Unity の画面での確認はまだ**）
 - 変えたファイル：
   - 新しいファイル：`Assets/SoccerLife/Scripts/Adv/AdvLiveStand.cs`（動く姿）、`Assets/SoccerLife/Resources/Adv/SoccerLifeAdvUnmix.shader`（ふちの色を戻す）。.meta は Unity が作った
