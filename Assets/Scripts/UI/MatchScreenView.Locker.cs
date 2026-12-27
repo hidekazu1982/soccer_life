@@ -15,6 +15,7 @@ namespace SoccerClub.UI
     /// 作戦の札 3 枚から選ぶ台詞（LockerAsk）は流れから外した（札を描く処理は残してある）。
     /// 手動はタップで次の台詞へ。AUTO は作戦・げき・「おう！！」だけの短い形。
     /// フルオートでは見せない。時間は秒（GameRunner が数える）。
+    /// 3D の設定のときは 3D の部屋の劇で見せる（GameRunner.StartLockerTheater。札は DrawLockerCards）。ここの DrawLocker は、2D の設定のときと、劇が作れなかったときの画面。
     /// </summary>
     public sealed partial class MatchScreenView
     {
@@ -164,17 +165,7 @@ namespace SoccerClub.UI
                 DrawLockerChosen(talk, choice.Value);
 
             // 「おう！！」は画面いっぱいに。
-            if (step == LockerTeam)
-            {
-                float pop = Smooth(Mathf.Clamp01(t / 0.25f));
-                var matrix = GUI.matrix;
-                float scale = 1f + 0.3f * (1f - pop);
-                // 顔にかからないよう、2 人の胸のあたり（台詞の枠のすぐ上）に出す。
-                GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), matrix.MultiplyPoint3x4(new Vector2(960f, 690f)));
-                Label(new Rect(366f, 596f, 1200f, 200f), "おう！！", _lkShout, new Color(0f, 0f, 0f, 0.6f * pop));
-                Label(new Rect(360f, 590f, 1200f, 200f), "おう！！", _lkShout, BcAlpha(BcGold, pop));
-                GUI.matrix = matrix;
-            }
+            if (step == LockerTeam) DrawLockerShout(t, 690f); // 顔にかからないよう、2 人の胸のあたり（台詞の枠のすぐ上）
 
             // 台詞の枠と名前の札。
             RoundRect(LkBox, new Color(1f, 1f, 1f, 0.94f), 14f);
@@ -193,6 +184,63 @@ namespace SoccerClub.UI
             }
 
             GUI.color = Color.white;
+        }
+
+        // 劇の場面の印
+        public const string LockerSceneOpponent = "相手";
+        public const string LockerSceneTactic = "作戦";
+        public const string LockerSceneTalk = "話";
+        public const string LockerSceneTeam = "おう";
+        static readonly Rect LkCard = new Rect(1000f, 28f, 652f, 120f);
+
+        /// <summary>ロッカールームの劇の札。左上に試合の情報、右上に相手か作戦、最後に「おう！！」。scene は今の場面の印、t はその場面になってからの秒数。</summary>
+        public void DrawLockerCards(LockerTalk talk, string scene, float t, string info, Font font)
+        {
+            TheaterCards.Title("ロッカールーム", info, font);
+            if (scene == LockerSceneOpponent && talk.Opponent != null)
+            {
+                DrawLockerCard("今日の相手", talk.Opponent.Name, talk.OpponentNote, Emblem(talk.Opponent), font);
+            }
+            else if (scene == LockerSceneTactic)
+            {
+                DrawLockerCard("今日の作戦", MatchTactics.Label(talk.Recommended), MatchTactics.Summary(talk.Recommended), null, font);
+            }
+            else if (scene == LockerSceneTeam)
+            {
+                EnsureStyles(font);
+                EnsureLocker();
+                DrawLockerShout(t, 790f); // みんなの足元。顔にかけない
+            }
+        }
+
+        static void DrawLockerCard(string heading, string name, string note, Texture2D emblem, Font font)
+        {
+            TheaterCards.Fill(LkCard, TheaterCards.Navy, 32f);
+            float x = LkCard.x + 36f;
+            if (emblem != null)
+            {
+                TheaterCards.Fill(new Rect(LkCard.x + 16f, LkCard.y + 12f, 96f, 96f), Color.white, 48f);
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(LkCard.x + 28f, LkCard.y + 24f, 72f, 72f), emblem, ScaleMode.ScaleToFit, true);
+                x = LkCard.x + 134f;
+            }
+
+            float width = LkCard.xMax - 32f - x;
+            TheaterCards.Text(new Rect(x, LkCard.y + 10f, width, 32f), heading, 22, 22, TheaterCards.Yellow, TextAnchor.MiddleLeft, font);
+            TheaterCards.Text(new Rect(x, LkCard.y + 39f, width, 44f), name, 36, 20, Color.white, TextAnchor.MiddleLeft, font);
+            TheaterCards.Text(new Rect(x, LkCard.y + 82f, width, 32f), note, 22, 14, TheaterCards.PaleText, TextAnchor.MiddleLeft, font);
+        }
+
+        /// <summary>大きな「おう！！」。少し大きく出て、すぐ元の大きさになる。</summary>
+        void DrawLockerShout(float t, float centerY)
+        {
+            float pop = Smooth(Mathf.Clamp01(t / 0.25f));
+            var matrix = GUI.matrix;
+            float scale = 1f + 0.3f * (1f - pop);
+            GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), matrix.MultiplyPoint3x4(new Vector2(960f, centerY)));
+            Label(new Rect(366f, centerY - 94f, 1200f, 200f), "おう！！", _lkShout, new Color(0f, 0f, 0f, 0.6f * pop));
+            Label(new Rect(360f, centerY - 100f, 1200f, 200f), "おう！！", _lkShout, BcAlpha(BcGold, pop));
+            GUI.matrix = matrix;
         }
 
         void DrawLockerOpponent(LockerTalk talk)

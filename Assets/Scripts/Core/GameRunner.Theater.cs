@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SoccerClub.Competition;
 using SoccerClub.Data;
 using SoccerClub.Match;
 using SoccerClub.UI;
@@ -15,11 +16,19 @@ namespace SoccerClub.Core
         bool _theaterShown;
         bool _theaterSeason;
         bool _theaterAward;
+        BuiltTheater _theaterBuilt;
         string _theaterFriendA;
         string _theaterFriendB;
         string _theaterStoryA;
         string _theaterStoryB;
         System.DateTime _theaterPlayedDate;
+
+        /// <summary>本編で組み立てた劇のうち、終わったあとに続きの処理があるもの。</summary>
+        enum BuiltTheater
+        {
+            None,
+            LockerRoom
+        }
 
         static bool TheaterPlaying
         {
@@ -61,7 +70,16 @@ namespace SoccerClub.Core
             _theaterSeason = false;
             bool award = _theaterAward;
             _theaterAward = false;
+            var built = _theaterBuilt;
+            _theaterBuilt = BuiltTheater.None;
             if (Session == null) return;
+            if (built != BuiltTheater.None)
+            {
+                // 途中で作れなくなったときは何もしない。同じ場面の今までの画面が出る
+                if (Main3DHook.Theater != null && Main3DHook.Theater.Completed) FinishBuiltTheater(built);
+                return;
+            }
+
             if (award)
             {
                 if (OpenChampions(true)) return; // 閉じたら UpdateChampions が次の日へ進める
@@ -110,6 +128,152 @@ namespace SoccerClub.Core
             }
 
             return started;
+        }
+
+        void FinishBuiltTheater(BuiltTheater kind)
+        {
+            switch (kind)
+            {
+                case BuiltTheater.LockerRoom:
+                    if (_phase == DayPhase.LockerRoom) FinishLockerRoom();
+                    break;
+            }
+        }
+
+        /// <summary>本編で組み立てた劇を始める。kind が None なら、見るだけで、終わっても何もしない（デバッグメニュー）。</summary>
+        bool PlayBuilt(BuiltTheaterRequest request, BuiltTheater kind)
+        {
+            if (Main3DHook.Theater == null || TheaterPlaying || !AvatarPhotos.WantsMain3D() || AdvPreviewOpen) return false;
+            if (!Main3DHook.Theater.TryStartBuilt(request)) return false;
+            _theaterBuilt = kind;
+            _theaterShown = true;
+            Main3DHook.Theater.Auto = _autoPlay || _fullAuto;
+            return true;
+        }
+
+        /// <summary>劇が閉じてから、次の Update で続きの処理をするまでの 1 コマ。今までの画面が一瞬見えないように、黒い幕を描く。</summary>
+        bool DrawTheaterCurtain()
+        {
+            if (_theaterBuilt == BuiltTheater.None) return false;
+            var matrix = UnityEngine.GUI.matrix;
+            UnityEngine.GUI.matrix = UnityEngine.Matrix4x4.identity;
+            UnityEngine.GUI.color = UnityEngine.Color.black;
+            UnityEngine.GUI.DrawTexture(new UnityEngine.Rect(0f, 0f, UnityEngine.Screen.width, UnityEngine.Screen.height), UnityEngine.Texture2D.whiteTexture);
+            UnityEngine.GUI.color = UnityEngine.Color.white;
+            UnityEngine.GUI.matrix = matrix;
+            return true;
+        }
+
+        /// <summary>
+        /// 試合前のロッカールームの劇。監督・キャプテン・選手 2 人（先発でキャプテンの次に総合力の高い順）が出る。
+        /// 試合画面かメイン画面の設定が 2D のとき、4 人がそろわないときは false（今までの画面を出す）。
+        /// 試合の 3D（MatchScreenView.Prepare3D）は劇と同じレイヤーの光を使うので、劇が閉じてから用意する。
+        /// </summary>
+        bool StartLockerTheater(LockerTalk talk, Fixture fixture, Club club, TeamSheet own, BuiltTheater kind)
+        {
+            if (!MatchScreenView.Wants3D() || talk.Manager == null || talk.Captain == null) return false;
+            var mates = new List<Player>();
+            for (int i = 0; i < own.StartingXi.Length; i++)
+            {
+                var player = own.StartingXi[i] != null ? own.StartingXi[i].Player : null;
+                if (player != null && player != talk.Captain && !mates.Contains(player)) mates.Add(player);
+            }
+
+            if (mates.Count < 2) return false;
+            mates.Sort((a, b) => a.Overall != b.Overall ? b.Overall.CompareTo(a.Overall) : string.CompareOrdinal(a.Id, b.Id));
+
+            const string manager = "監督";
+            const string captain = "キャプテン";
+            const string seated = "選手1";
+            const string standing = "選手2";
+            var team = new[] { captain, seated, standing };
+            int emblem = club.EmblemIndex;
+            var request = new BuiltTheaterRequest { Id = "locker_room", SetName = "ロッカールーム", EmblemIndex = emblem, AutoWait = LockerAutoWait };
+            request.Roles.Add(TheaterRole.Of(manager, talk.Manager, manager, emblem, AvatarOutfit.Suit));
+            request.Roles.Add(TheaterRole.Of(captain, talk.Captain, captain, emblem));
+            request.Roles.Add(TheaterRole.Of(seated, mates[0], PositionUtility.GroupOf(mates[0].BestPosition()).ToString(), emblem));
+            request.Roles.Add(TheaterRole.Of(standing, mates[1], PositionUtility.GroupOf(mates[1].BestPosition()).ToString(), emblem));
+
+            // 幕が開くまでに済ませる。長いすは、入ってくる側に近い席に座る（右から＝長いす/2、左から＝長いす/1）
+            var steps = request.Commands;
+            steps.Add(new TheaterCommand(manager, "登場", "作戦ボード", face: "ふつう"));
+            steps.Add(new TheaterCommand(standing, "登場", "ボードの右（右から）", face: "ふつう"));
+            steps.Add(new TheaterCommand(captain, "登場", "長いす（右から）", face: "ふつう"));
+            steps.Add(new TheaterCommand(captain, "動き", "座る"));
+            steps.Add(new TheaterCommand(seated, "登場", "長いす（左から）", face: "ふつう"));
+            steps.Add(new TheaterCommand(seated, "動き", "座る"));
+
+            // AUTO のときは、作戦・げき・「おう！！」だけの短い形
+            bool auto = _autoPlay;
+            if (!auto)
+            {
+                var pages = TheaterCards.SplitForWindow(talk.Line(MatchScreenView.LockerSituation, null));
+                for (int i = 0; i < pages.Count; i++)
+                {
+                    if (i == pages.Count - 1) steps.Add(new TheaterCommand(captain, "動き", "うなずく", withNext: true));
+                    steps.Add(new TheaterCommand(manager, "セリフ", "", pages[i], "真剣", MatchScreenView.LockerSceneOpponent));
+                }
+            }
+
+            var tactic = TheaterCards.SplitForWindow(talk.Line(MatchScreenView.LockerExplain, talk.Recommended));
+            for (int i = 0; i < tactic.Count; i++)
+            {
+                if (i == tactic.Count - 1)
+                    for (int k = 0; k < team.Length; k++) steps.Add(new TheaterCommand(team[k], "動き", "うなずく", withNext: true));
+                steps.Add(new TheaterCommand(manager, "セリフ", "", tactic[i], "真剣", MatchScreenView.LockerSceneTactic));
+            }
+
+            steps.Add(new TheaterCommand(manager, "カメラ", "寄る", scene: MatchScreenView.LockerSceneTalk));
+            var cheer = TheaterCards.SplitForWindow(talk.Line(MatchScreenView.LockerCheer, null));
+            for (int i = 0; i < cheer.Count; i++) steps.Add(new TheaterCommand(manager, "セリフ", "", cheer[i], "ドヤ顔"));
+
+            steps.Add(new TheaterCommand("", "カメラ", "引く", withNext: true));
+            if (!auto)
+            {
+                steps.Add(new TheaterCommand(captain, "動き", "立つ"));
+                steps.Add(new TheaterCommand(captain, "動き", "手を振る", withNext: true));
+                steps.Add(new TheaterCommand(captain, "セリフ", "", talk.Line(MatchScreenView.LockerCaptain, null), "笑顔"));
+            }
+            else
+            {
+                steps.Add(new TheaterCommand(captain, "動き", "立つ")); // 次の「立つ」と同時に始まる
+            }
+
+            steps.Add(new TheaterCommand(seated, "動き", "立つ"));
+            var everyone = new[] { manager, captain, seated, standing };
+            for (int i = 0; i < everyone.Length; i++)
+            {
+                steps.Add(new TheaterCommand(everyone[i], "表情", "笑顔", withNext: true));
+                steps.Add(new TheaterCommand(everyone[i], "腕", "上げる", withNext: true));
+                steps.Add(new TheaterCommand(everyone[i], "動き", "跳ねる", scene: i == 0 ? MatchScreenView.LockerSceneTeam : "", withNext: true));
+            }
+
+            steps.Add(new TheaterCommand("", "待つ", "1.6"));
+
+            string info = OpeningInfo(fixture, club);
+            request.DrawCards = (scene, seconds) => _matchScreenView.DrawLockerCards(talk, scene, seconds, info, _font);
+            return PlayBuilt(request, kind);
+        }
+
+        const float LockerAutoWait = 1f; // AUTO でも、全体が 15 秒に収まるように短くする
+
+        /// <summary>デバッグメニューから見るだけ。作戦も日付も変えない。今日が試合でなければ、次の試合の相手で見せる。</summary>
+        bool DebugPlayLockerRoom()
+        {
+            if (!UnityEngine.Debug.isDebugBuild || Session == null || Session.PlayerClub == null) return false;
+            var club = Session.PlayerClub;
+            Fixture fixture = null;
+            for (int day = 0; day < 370 && fixture == null; day++)
+            {
+                var today = Session.Calendar.FixturesOn(Session.Time.CurrentDate.Date.AddDays(day));
+                for (int i = 0; i < today.Count; i++)
+                    if (today[i].Home == club || today[i].Away == club) fixture = today[i];
+            }
+
+            if (fixture == null || fixture.Home == null || fixture.Away == null) return false;
+            var own = new ManagerLineupAi().BuildSheet(club);
+            var other = new ManagerLineupAi().BuildSheet(fixture.Home == club ? fixture.Away : fixture.Home);
+            return StartLockerTheater(LockerTalk.Build(Session, fixture, club, own, other), fixture, club, own, BuiltTheater.None);
         }
 
         /// <summary>

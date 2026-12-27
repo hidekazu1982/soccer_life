@@ -138,9 +138,9 @@ namespace SoccerLife.Theater
             };
         }
 
-        public void DrawStageAndOverlay(TheaterDirector director, List<TheaterDirector.ActiveMarkInfo> marksBuf, float animTime)
+        public void DrawStageAndOverlay(TheaterDirector director, List<TheaterDirector.ActiveMarkInfo> marksBuf, float animTime, Action drawCards = null)
         {
-            if (_disposed || director == null) return;
+            if (_disposed || director == null || director.IsPreparing) return; // 役者を作っている間は、下の黒い幕のまま
             EnsureResources();
 
             // 画面いっぱいに 3D 舞台を描く（横長の画面では左右にはみ出す）
@@ -157,6 +157,8 @@ namespace SoccerLife.Theater
                 for (int i = 0; i < marksBuf.Count; i++)
                     DrawMark(marksBuf[i]);
             }
+
+            if (drawCards != null) drawCards();
 
             if (director.Mode == TheaterDirector.PlayMode.Recap)
                 DrawResultWindow(director.RecapText, animTime);

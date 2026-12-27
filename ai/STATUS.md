@@ -14,6 +14,24 @@
 
 ---
 
+## 2026-12-27 T-096 試合前のロッカールームを、3D の部屋の劇にする（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
+- 変えたファイル：`Assets/Scripts/Core/GameRunner.Theater.cs`、`Assets/Scripts/Core/GameRunner.cs`、`Assets/Scripts/UI/AvatarPhotos.cs`、`Assets/Scripts/UI/ITheaterStage.cs`、`Assets/Scripts/UI/MatchScreenView.Locker.cs`、`Assets/Scripts/UI/TheaterCards.cs`、`Assets/SoccerLife/Resources/Theater/TheaterSets.csv`、`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
+- したこと：
+  1. 本編で台本を組み立てて劇を始める入口 `ITheaterStage.TryStartBuilt` を足した。足した命令は「腕」（上げる・下げる）。札を描く `TheaterCards.cs` は新しいファイル。
+  2. 役者は写真と同じ `AdvPortraitStudio.DressPlayer`・`DressAsStaff` で着せ、黒い幕の間に 1 コマ 1 人ずつ作る。
+  3. 言葉は今の `LockerTalk` のままで、長い言葉は文の切れ目で分ける。AUTO は作戦・げき・「おう！！」だけ。
+  4. 立ち位置「ボードの右」は x −1.78。目安の −1.85 だと、計算では頭が 16:9 の右端から少し切れるため。
+  5. 試合の 3D（`Prepare3D`）は劇と同じレイヤー 29 の光を使うので、劇が閉じてから用意する。
+  6. 2D の設定・作れなかったときは今までの画面。デバッグメニューに「試合前のロッカールーム」を足した。
+- 確かめたこと（Unity の外）：全 .cs を別の環境の .NET（Unity 2021.3 の参照）でコンパイルし、エラー 0。`TitleScreenView.cs` 149 行目（Unity 6 だけの機能。触っていない）は除いた。
+- 計算だけのこと（画面では未確認）：AUTO の長さは 13〜14.3 秒。5 つの作戦の言葉は、どれも 2 回に分かれる
+- Unity Console のエラー：未確認（フォルダの読み書きだけで、Unity を動かせないため）
+- **未確認**：完了条件のすべて。`ai/assets/` の画像は撮っていない
+- CHANGES_NEXT.md：`- 試合前のロッカールームを、3Dの部屋の劇で見せる機能を追加`
+- コミット：未（PC で行う）
+
+---
+
 ## 2026-12-27 T-096 劇の会話の窓・名前の札・倍速をフラットにし、横長の画面の黒い帯をなくす（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Theater/AwardScene.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterSet.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterStage.cs`、`Assets/SoccerLife/Scripts/Theater/TheaterWindowView.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
 - したこと：

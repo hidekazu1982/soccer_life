@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using SoccerClub.Core;
+using SoccerClub.UI;
 using SoccerLife.Adv;
 using UnityEngine;
 
@@ -16,6 +17,8 @@ namespace SoccerLife.Theater
         public string Value;
         public string Line;
         public string Face;
+        public string Scene = ""; // 場面の印（本編で組み立てた劇だけ）
+        public bool WithNext;     // 終わるのを待たずに次の命令も始める（同上）
     }
 
     public sealed class TheaterScriptDef
@@ -42,6 +45,9 @@ namespace SoccerLife.Theater
         public Color HairColor;
         public string HairStyle; // AdvCharacter.FemaleHairStyles／MaleHairStyles の番号。空なら性別から選ぶ
         public string Accessory; // 装飾の id。null なら名前から決める、"" なら付けない
+        public bool LikePhoto;   // true なら Look のとおりに、クラブハウスなどの写真と同じ髪と服にする（本編で組み立てた劇）
+        public bool IsStaff;
+        public StaffLook Look;
     }
 
     public enum SpeechWindowSide
@@ -65,6 +71,7 @@ namespace SoccerLife.Theater
             Speech,
             Result,
             Finished,
+            Preparing, // 役者を 1 コマに 1 人ずつ作っている（まだ何も見せない）
         }
 
         public struct ActiveMarkInfo
@@ -142,12 +149,21 @@ namespace SoccerLife.Theater
         string _speechFullText = "";
         string _recapText = "";
         string _resultText = "";
+        string _scene = "";
+        float _sceneTime;
+        Queue<TheaterActorInfo> _waitingActors; // 1 コマに 1 人ずつ作るときの、まだ作っていない役者
+        readonly int _clubEmblemIndex;
         bool _disposed;
 
         public TheaterScriptDef Script => _script;
         public TheaterSet Set => _set;
         public PlayMode Mode => _mode;
         public bool IsFinished => _mode == PlayMode.Finished;
+        public bool IsPreparing => _mode == PlayMode.Preparing;
+
+        /// <summary>今の場面の印と、その場面になってからの秒数。</summary>
+        public string Scene => _scene;
+        public float SceneTime => _sceneTime;
         public int CurrentStepIndex => _stepCursor;
         public int TotalSteps => _script != null ? _script.Steps.Count : 0;
 
@@ -175,24 +191,26 @@ namespace SoccerLife.Theater
         }
 
         public TheaterDirector(TheaterScriptDef script, IReadOnlyList<TheaterActorInfo> actors, int clubEmblemIndex,
-            TheaterTimeOfDay initialTimeOfDay = TheaterTimeOfDay.Day)
+            TheaterTimeOfDay initialTimeOfDay = TheaterTimeOfDay.Day, bool oneActorPerFrame = false)
         {
             _script = script;
+            _clubEmblemIndex = clubEmblemIndex;
             string setName = !string.IsNullOrEmpty(script.SetName) ? script.SetName : "お花見";
             _set = new TheaterSet(setName);
             _set.SetTimeOfDay(initialTimeOfDay);
+
+            if (oneActorPerFrame && actors != null && actors.Count > 0)
+            {
+                _waitingActors = new Queue<TheaterActorInfo>(actors);
+                _mode = PlayMode.Preparing;
+                return;
+            }
 
             if (actors != null && actors.Count > 0)
             {
                 for (int i = 0; i < actors.Count; i++)
                 {
-                    var info = actors[i];
-                    string role = !string.IsNullOrEmpty(info.Role) ? info.Role : ((char)('A' + i)).ToString();
-                    string name = !string.IsNullOrEmpty(info.DisplayName) ? info.DisplayName : ("選手" + role);
-                    Color hair = info.HairColor.a > 0.001f
-                        ? info.HairColor
-                        : AdvLook.HairColorFor(name); // 試合の 3D と同じ人は同じ髪の色
-                    CreateActor(role, name, info.Gender, info.Title ?? "", hair, clubEmblemIndex, info.HairStyle, info.Accessory);
+                    CreateActor(actors[i]);
                 }
             }
             else
@@ -200,6 +218,29 @@ namespace SoccerLife.Theater
                 CreateActor("A", "選手A", Gender.Female, "FW", AdvCharacter.HairPresetColors[0], clubEmblemIndex);
                 CreateActor("B", "選手B", Gender.Female, "MF", AdvCharacter.HairPresetColors[1], clubEmblemIndex);
             }
+
+            Begin();
+        }
+
+        void CreateActor(TheaterActorInfo info)
+        {
+            string role = !string.IsNullOrEmpty(info.Role) ? info.Role : ((char)('A' + _actorList.Count)).ToString();
+            string name = !string.IsNullOrEmpty(info.DisplayName) ? info.DisplayName : ("選手" + role);
+            if (info.LikePhoto)
+            {
+                CreateActorLikePhoto(role, name, info);
+                return;
+            }
+
+            Color hair = info.HairColor.a > 0.001f
+                ? info.HairColor
+                : AdvLook.HairColorFor(name); // 試合の 3D と同じ人は同じ髪の色
+            CreateActor(role, name, info.Gender, info.Title ?? "", hair, _clubEmblemIndex, info.HairStyle, info.Accessory);
+        }
+
+        /// <summary>役者がそろったら、幕が開く前の動きを済ませて始める。</summary>
+        void Begin()
+        {
             ApplyLightingTintToActors();
 
             if (_script != null && !string.IsNullOrWhiteSpace(_script.Recap))
@@ -280,10 +321,25 @@ namespace SoccerLife.Theater
                 }
             }
 
-            string baseAccessory = accessory ?? season ?? AdvAccessory.PickFor(displayName, male);
-            ch.SetAccessory(baseAccessory);
-            ch.SetVisible(false);
+            ch.SetAccessory(accessory ?? season ?? AdvAccessory.PickFor(displayName, male));
+            AddActor(role, displayName, gender, title, ch);
+        }
 
+        /// <summary>髪型・髪の色・装飾・服を、写真（AdvPortraitStudio）と同じ決め方にした役者。</summary>
+        void CreateActorLikePhoto(string role, string displayName, TheaterActorInfo info)
+        {
+            var look = info.Look;
+            var ch = new AdvCharacter(TheaterSet.TheaterLayer, _set.Root, AdvLook.HairStyleFor(look.Name, look.Male));
+            AddActor(role, displayName, look.Male ? Gender.Male : Gender.Female, info.Title ?? "", ch);
+            AdvPortraitStudio.DressPlayer(ch, look.Name, look.Male, look.EmblemIndex, false);
+            if (info.IsStaff && !AdvPortraitStudio.DressAsStaff(ch, look))
+                throw new InvalidOperationException("スーツの体が使えません: " + displayName); // 呼んだ側は今までの画面を出す
+            _actors[role].BaseAccessory = ch.AccessoryId;
+        }
+
+        void AddActor(string role, string displayName, Gender gender, string title, AdvCharacter ch)
+        {
+            ch.SetVisible(false);
             var slot = new ActorSlot
             {
                 Role = role,
@@ -291,7 +347,7 @@ namespace SoccerLife.Theater
                 Gender = gender,
                 Title = title,
                 Character = ch,
-                BaseAccessory = baseAccessory,
+                BaseAccessory = ch.AccessoryId,
                 ShadowIndex = _set.RegisterActorShadow("Actor_" + role),
                 Visible = false,
             };
@@ -374,6 +430,13 @@ namespace SoccerLife.Theater
         public void Tick(float dt)
         {
             if (_disposed || _set == null) return;
+            if (_mode == PlayMode.Preparing)
+            {
+                CreateActor(_waitingActors.Dequeue());
+                if (_waitingActors.Count == 0) Begin();
+                return;
+            }
+
             dt = Mathf.Max(0f, dt);
 
             // 大きな dt（早送り等）でも歩きや補間が安定するよう細分化する
@@ -394,6 +457,8 @@ namespace SoccerLife.Theater
         {
             if (_waitTimer > 0f) _waitTimer = Mathf.Max(0f, _waitTimer - dt);
             if (_markWaitTimer > 0f) _markWaitTimer = Mathf.Max(0f, _markWaitTimer - dt);
+
+            if (!_placing) _sceneTime += dt;
 
             _set.UpdateCamera(dt);
 
@@ -542,10 +607,23 @@ namespace SoccerLife.Theater
             while (_script != null && _stepCursor < _script.Steps.Count && IsOpeningStep(_script.Steps[_stepCursor]))
             {
                 ExecuteStep(_script.Steps[_stepCursor++]);
+                if (_waitingActors != null) SkipWalks();
                 for (int i = 0; i < 400 && IsAnyActionRunning(); i++) StepSimulation(0.05f);
             }
             _placing = false;
             _waitTimer = Mathf.Max(_waitTimer, OpeningPause); // 場面を見せる短い間
+        }
+
+        /// <summary>歩く途中を計算せず、行き先に着いたことにする（人数の多い劇で、始まりの 1 コマを短くする）。</summary>
+        void SkipWalks()
+        {
+            for (int i = 0; i < _actorList.Count; i++)
+            {
+                var a = _actorList[i];
+                if (!a.Moving) continue;
+                a.Pos = new Vector3(a.MoveTarget.x, a.Pos.y, a.MoveTarget.z);
+                a.Yaw = a.ArrivalYaw;
+            }
         }
 
         void BeginNextStep()
@@ -581,13 +659,19 @@ namespace SoccerLife.Theater
                     }
                 }
 
-                if (_mode != PlayMode.Action || IsAnyActionRunning())
-                    return;
+                if (_mode != PlayMode.Action) return;
+                if (!s1.WithNext && IsAnyActionRunning()) return;
             }
         }
 
         void ExecuteStep(TheaterStepDef s)
         {
+            if (!string.IsNullOrEmpty(s.Scene))
+            {
+                _scene = s.Scene;
+                _sceneTime = 0f;
+            }
+
             ActorSlot actor = null;
             if (!string.IsNullOrEmpty(s.Role) && !_actors.TryGetValue(s.Role, out actor))
             {
@@ -616,6 +700,12 @@ namespace SoccerLife.Theater
                 case "動き":
                     if (actor == null) { Warn(s, "動きに role がありません"); return; }
                     ExecuteGesture(actor, s);
+                    break;
+                case "腕":
+                    if (actor == null) { Warn(s, "腕に role がありません"); return; }
+                    if (s.Value == "上げる") actor.Character.SetArms(AdvCharacter.ArmPose.Cheer);
+                    else if (s.Value == "下げる") actor.Character.SetArms(AdvCharacter.ArmPose.Normal);
+                    else Warn(s, "未知の腕の形 '" + s.Value + "'");
                     break;
                 case "表情":
                     if (actor == null) { Warn(s, "表情に role がありません"); return; }

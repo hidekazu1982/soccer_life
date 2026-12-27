@@ -949,7 +949,7 @@ namespace SoccerClub.Core
             if (_phase == DayPhase.LockerRoom)
             {
                 UseUiScreen();
-                DrawLockerRoom(club);
+                if (!DrawTheaterCurtain()) DrawLockerRoom(club);
                 GUI.matrix = previousMatrix;
                 GUI.color = previousColor;
                 return;
@@ -1856,6 +1856,7 @@ namespace SoccerClub.Core
             var adv3d = new Color(0.56f, 0.34f, 0.68f, 1f);
             _debugMenu.Add("劇（3D）", "劇のキャラを表示（開始／終了）", adv3d, DebugToggleAdvPreview);
             _debugMenu.Add("劇（3D）", "劇を再生", adv3d, DebugOpenTheater);
+            _debugMenu.Add("劇（3D）", "試合前のロッカールーム", adv3d, DebugPlayLockerRoom);
             _debugMenu.Add("劇（3D）", "優勝の場面（リーグ）", adv3d, () => DebugPlayAward(ClubTitle.League));
             _debugMenu.Add("劇（3D）", "優勝の場面（カップ）", adv3d, () => DebugPlayAward(ClubTitle.Cup));
 
@@ -2259,6 +2260,8 @@ namespace SoccerClub.Core
             _lockerIndex = 0;
             _lockerTime = 0f;
             _status = "ロッカールーム";
+            // 3D の劇で見せる。始められないときは、このまま今までの画面を出す。
+            StartLockerTheater(_locker, fixture, club, own, BuiltTheater.LockerRoom);
         }
 
         void UpdateLockerRoom()

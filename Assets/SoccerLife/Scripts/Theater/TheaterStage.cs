@@ -28,6 +28,8 @@ namespace SoccerLife.Theater
         List<TheaterScriptDef> _scripts;
         TheaterDirector _director;
         AwardScene _award;
+        BuiltTheaterRequest _built; // 本編で組み立てた劇のとき
+        System.Action _drawCards;
         TheaterWindowView _window;
         readonly List<TheaterDirector.ActiveMarkInfo> _marks = new List<TheaterDirector.ActiveMarkInfo>();
         bool _auto;
@@ -58,6 +60,7 @@ namespace SoccerLife.Theater
         }
 
         public bool IsPlaying { get { return _director != null || _award != null; } }
+        public bool Completed { get; private set; }
         public bool Auto { set { _auto = value; } }
         public bool Fast { get { return _fast; } }
         public TheaterDirector ActiveDirector { get { return _director; } }
@@ -86,15 +89,24 @@ namespace SoccerLife.Theater
             if (script == null) return false;
 
             var actors = new[] { Actor("A", request.A), Actor("B", request.B) };
+            if (!Open(script, actors, request.EmblemIndex, false)) return false;
+            _director.ResultNote = request.Note ?? "";
+            if (!fixedScript && request.Kind != TheaterKind.Season && recent != null)
+                SaveRecent(recent, script.ScriptId);
+            return true;
+        }
+
+        /// <summary>舞台と役者を作って始める。作れなければ false（本編は止めず、今までの会話に戻す）。</summary>
+        bool Open(TheaterScriptDef script, IReadOnlyList<TheaterActorInfo> actors, int emblemIndex, bool oneActorPerFrame)
+        {
+            Completed = false;
             try
             {
                 _window = new TheaterWindowView();
-                _director = new TheaterDirector(script, actors, request.EmblemIndex, TimeOfDayFor(script));
-                _director.ResultNote = request.Note ?? "";
+                _director = new TheaterDirector(script, actors, emblemIndex, TimeOfDayFor(script), oneActorPerFrame);
             }
             catch (System.Exception e)
             {
-                // 劇が作れなくても本編は止めない。今までの会話に戻す
                 Debug.LogException(e);
                 Close(false);
                 return false;
@@ -103,9 +115,55 @@ namespace SoccerLife.Theater
             _pressed = false;
             _autoTime = 0f;
             _autoStep = -1;
-            if (!fixedScript && request.Kind != TheaterKind.Season && recent != null)
-                SaveRecent(recent, script.ScriptId);
             return true;
+        }
+
+        public bool TryStartBuilt(BuiltTheaterRequest request)
+        {
+            if (request == null || request.Roles.Count == 0 || request.Commands.Count == 0 || IsPlaying) return false;
+            if (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen()) return false;
+            if (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen()) return false;
+
+            var actors = new List<TheaterActorInfo>();
+            for (int i = 0; i < request.Roles.Count; i++)
+            {
+                var role = request.Roles[i];
+                actors.Add(new TheaterActorInfo
+                {
+                    Role = role.Role,
+                    DisplayName = role.DisplayName,
+                    Title = role.Title,
+                    LikePhoto = true,
+                    IsStaff = role.IsStaff,
+                    Look = role.Look
+                });
+            }
+
+            var script = new TheaterScriptDef { ScriptId = request.Id, SetName = request.SetName };
+            AddSteps(script.Steps, request.Commands);
+            if (!Open(script, actors, request.EmblemIndex, true)) return false;
+            _built = request;
+            if (request.DrawCards != null) _drawCards = () => request.DrawCards(_director.Scene, _director.SceneTime);
+            return true;
+        }
+
+        static void AddSteps(List<TheaterStepDef> steps, IList<TheaterCommand> commands)
+        {
+            for (int i = 0; i < commands.Count; i++)
+            {
+                var c = commands[i];
+                steps.Add(new TheaterStepDef
+                {
+                    Step = steps.Count + 1,
+                    Role = c.Role ?? "",
+                    Cmd = c.Cmd ?? "",
+                    Value = c.Value ?? "",
+                    Line = c.Line ?? "",
+                    Face = c.Face ?? "",
+                    Scene = c.Scene ?? "",
+                    WithNext = c.WithNext
+                });
+            }
         }
 
         public bool HasScript(string scriptId)
@@ -131,6 +189,7 @@ namespace SoccerLife.Theater
             if (request == null || request.Players == null || request.Players.Count == 0 || IsPlaying) return false;
             if (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen()) return false;
             if (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen()) return false;
+            Completed = false;
             try
             {
                 _award = new AwardScene(request);
@@ -295,9 +354,22 @@ namespace SoccerLife.Theater
 
             if (_director == null) return;
             float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameSeconds) * (_fast ? FastSpeed : 1f);
-            _director.Tick(dt);
+            try
+            {
+                _director.Tick(dt);
+            }
+            catch (System.Exception e) when (_built != null)
+            {
+                // 役者を 1 コマずつ作るので、始めたあとに作れないとわかることがある。本編は止めず、今までの画面に戻す
+                Debug.LogException(e);
+                Close(true);
+                return;
+            }
+
             if (_auto) TickAuto(dt);
-            if (_director.IsFinished) Close(true);
+            if (!_director.IsFinished) return;
+            Completed = true;
+            Close(true);
         }
 
         void TickAward()
@@ -315,7 +387,9 @@ namespace SoccerLife.Theater
                 return;
             }
 
-            if (_award.IsFinished) Close(true);
+            if (!_award.IsFinished) return;
+            Completed = true;
+            Close(true);
         }
 
         void TickAuto(float dt)
@@ -330,7 +404,8 @@ namespace SoccerLife.Theater
             }
 
             _autoTime += dt;
-            if (_autoTime < (result ? AutoResultWait : AutoSpeechWait)) return;
+            float speechWait = _built != null && _built.AutoWait > 0f ? _built.AutoWait : AutoSpeechWait;
+            if (_autoTime < (result ? AutoResultWait : speechWait)) return;
             _autoTime = 0f;
             _director.OnTap();
         }
@@ -343,6 +418,8 @@ namespace SoccerLife.Theater
             _director = null;
             if (_window != null) _window.Dispose();
             _window = null;
+            _built = null;
+            _drawCards = null;
             _marks.Clear();
             if (unload) Resources.UnloadUnusedAssets();
         }
@@ -362,8 +439,8 @@ namespace SoccerLife.Theater
                 Quaternion.identity, new Vector3(scale, scale, 1f));
 
             if (_award != null) _award.Draw();
-            else _window.DrawStageAndOverlay(_director, _marks, Time.unscaledTime);
-            DrawSpeedButton();
+            else _window.DrawStageAndOverlay(_director, _marks, Time.unscaledTime, _drawCards);
+            if (_director == null || !_director.IsPreparing) DrawSpeedButton();
             TakeTap();
 
             GUI.color = color;

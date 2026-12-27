@@ -179,7 +179,8 @@ namespace SoccerClub.UI
             return _meetingRoom;
         }
 
-        static StaffLook LookOf(StaffMember staff, int emblemIndex, AvatarOutfit outfit)
+        /// <summary>スタッフの見た目。写真も劇も、この決め方を使う。</summary>
+        public static StaffLook LookOf(StaffMember staff, int emblemIndex, AvatarOutfit outfit)
         {
             return new StaffLook
             {

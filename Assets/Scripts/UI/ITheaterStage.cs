@@ -43,6 +43,93 @@ namespace SoccerClub.UI
         public int EmblemIndex;
     }
 
+    /// <summary>本編で組み立てる劇の役 1 人。髪型・髪の色・服は、クラブハウスなどの写真（AvatarPhotos）と同じになる。</summary>
+    public sealed class TheaterRole
+    {
+        /// <summary>命令から呼ぶ名前（A・B・監督 など）。</summary>
+        public string Role;
+
+        /// <summary>名前の札に出す役職。空なら出さない。</summary>
+        public string Title;
+
+        /// <summary>名前の札に出す名前。</summary>
+        public string DisplayName;
+
+        /// <summary>IsStaff が false なら、名前・性別だけを使い、クラブのユニフォームを着る。</summary>
+        public StaffLook Look;
+        public bool IsStaff;
+
+        public static TheaterRole Of(string role, Player player, string title, int emblemIndex)
+        {
+            return new TheaterRole
+            {
+                Role = role,
+                Title = title,
+                DisplayName = string.IsNullOrEmpty(player.Name) ? title : player.Name,
+                Look = new StaffLook { Name = player.Name ?? "", Male = player.Gender == Gender.Male, EmblemIndex = emblemIndex }
+            };
+        }
+
+        /// <summary>outfit がスーツでなければ、クラブの色のジャージを着る。</summary>
+        public static TheaterRole Of(string role, StaffMember staff, string title, int emblemIndex, AvatarOutfit outfit)
+        {
+            return new TheaterRole
+            {
+                Role = role,
+                Title = title,
+                DisplayName = string.IsNullOrEmpty(staff.Name) ? title : staff.Name,
+                Look = AvatarPhotos.LookOf(staff, emblemIndex, outfit),
+                IsStaff = true
+            };
+        }
+    }
+
+    /// <summary>本編で組み立てる劇の命令 1 つ。Cmd・Value・Face は TheaterScripts.csv と同じ言葉（ai/theater-commands.md）。「腕」（上げる・下げる）だけは、組み立てた劇用。</summary>
+    public sealed class TheaterCommand
+    {
+        public string Role;
+        public string Cmd;
+        public string Value;
+        public string Line;
+        public string Face;
+
+        /// <summary>場面の印。この命令から次の印まで、DrawCards にこの名前を渡す。</summary>
+        public string Scene;
+
+        /// <summary>終わるのを待たずに、次の命令も始める（みんなで同時に動く、うなずく間に話し始める など）。</summary>
+        public bool WithNext;
+
+        public TheaterCommand(string role, string cmd, string value = "", string line = "", string face = "", string scene = "", bool withNext = false)
+        {
+            Role = role;
+            Cmd = cmd;
+            Value = value;
+            Line = line;
+            Face = face;
+            Scene = scene;
+            WithNext = withNext;
+        }
+    }
+
+    /// <summary>CSV の台本を使わず、本編で組み立てる劇（試合前のロッカールームなど）。役は 3 人以上でもよい。</summary>
+    public sealed class BuiltTheaterRequest
+    {
+        /// <summary>記録に出す名前。</summary>
+        public string Id;
+
+        /// <summary>舞台の名前（TheaterSets.csv の set）。時間帯は昼。</summary>
+        public string SetName;
+        public int EmblemIndex;
+        public readonly List<TheaterRole> Roles = new List<TheaterRole>();
+        public readonly List<TheaterCommand> Commands = new List<TheaterCommand>();
+
+        /// <summary>AUTO のとき、文字が出きってから次のセリフまでの秒数。0 ならほかの劇と同じ。</summary>
+        public float AutoWait;
+
+        /// <summary>舞台と会話の窓の間に、本編の札を描く。座標は 1920×1080。渡すのは、今の場面の印と、その場面になってからの秒数。</summary>
+        public System.Action<string, float> DrawCards;
+    }
+
     /// <summary>
     /// 本編で見せる 3D の劇。3D 側（SoccerLife.Theater.TheaterStage）が起動時に Main3DHook.Theater へ登録する。通常のビルドでも動く。
     /// </summary>
@@ -57,7 +144,13 @@ namespace SoccerClub.UI
         /// <summary>優勝の場面を始める。始められなければ false。</summary>
         bool TryStartAward(AwardRequest request);
 
+        /// <summary>本編で組み立てた劇を始める。始められなければ false。始めたあとに作れなくなったときは、Completed が false のまま終わる。</summary>
+        bool TryStartBuilt(BuiltTheaterRequest request);
+
         bool IsPlaying { get; }
+
+        /// <summary>最後に始めた劇が、最後まで終わったか（途中で作れなくなったときは false）。</summary>
+        bool Completed { get; }
 
         /// <summary>AUTO・フルオートのとき true。タップを待たずにセリフを進める。</summary>
         bool Auto { set; }
