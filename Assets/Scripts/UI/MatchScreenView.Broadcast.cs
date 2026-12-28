@@ -365,13 +365,14 @@ namespace SoccerClub.UI
 
         // =========================================================== 交代
 
-        /// <summary>前の回のあとに交代があれば、この回の頭に左上へ「交代 n'」の札と IN／OUT の行を出す。何人もいれば下に積む。</summary>
+        /// <summary>
+        /// 前の回のあとに交代があれば、この回の頭に左上へ「交代 n'」の札と IN／OUT の行を出す。何人もいれば下に積む。
+        /// 2D の設定のときだけ使う。3D では、プレーの前の別の場面で見せる（MatchScreenView.Substitution.cs）。
+        /// </summary>
         void DrawBroadcastSubstitutions(Fixture fixture, MatchResult result, int round, float units)
         {
             if (result == null || result.Substitutions == null || round <= 0) return;
-            // 3D では出さない回があるので、前に見せた回からあとの交代をまとめて出す。
-            int from = Use3D ? PreviousScene3D(result.Events, round) : round - 1;
-            if (from < 0) from = 0;
+            int from = round - 1;
             if (units < SubStart || units > SubStart + SubLength) return;
             EnsureBroadcast();
             var subs = new List<Substitution>();

@@ -80,9 +80,10 @@ namespace SoccerClub.UI
             return weight > 0f ? weight + ReplayWeightOf(events[round]) : 0f;
         }
 
+        /// <summary>回の長さ。交代の場面 → プレー（とリプレイ）→ ボード → 幕のタメ。</summary>
         static float RoundWeight3D(List<DuelEvent> events, int round)
         {
-            float weight = PlayWeight3D(events, round);
+            float weight = SubstitutionWeight3D(events, round) + PlayWeight3D(events, round);
             bool board = HasBoard(events.Count, round);
             if (weight <= 0f && !board) return 0f;
             if (board) weight += BcBoardWeight;
@@ -129,6 +130,7 @@ namespace SoccerClub.UI
 
         static float Scene3DDuration(MatchResult result)
         {
+            RememberSubstitutions(result);
             float weight = PenaltyWeight(result);
             for (int i = 0; i < result.Events.Count; i++) weight += RoundWeight3D(result.Events, i);
             return Unit3DSeconds * weight;
@@ -136,13 +138,27 @@ namespace SoccerClub.UI
 
         // ---- 表示 ----
 
-        void DrawScene3D(Fixture fixture, MatchResult result, List<DuelEvent> events, int round, float units, float progress)
+        /// <summary>roundUnits は回の頭からの進み。交代の場面の分を引いた units を、プレー・リプレイ・ボードの計算に使う。</summary>
+        void DrawScene3D(Fixture fixture, MatchResult result, List<DuelEvent> events, int round, float roundUnits, float progress)
         {
             var scene = Main3DHook.MatchScene;
             string id = SceneId3D(events, round);
             bool boardOnly = id.Length == 0;
             var duel = events[round];
             bool attackLeft = duel.AttackClub == fixture.Home;
+
+            float substitution = SubstitutionWeight3D(events, round);
+            if (roundUnits < substitution)
+            {
+                // プレーが始まる前の絵のまま止めて、交代を見せる
+                _bcReplay = false;
+                DrawPicture3D(scene.Render(result, round, id, 0f), attackLeft);
+                DrawSubstitutionScene(fixture, result, round, roundUnits, substitution);
+                DrawBroadcastTransition(events, round, roundUnits, progress);
+                return;
+            }
+
+            float units = roundUnits - substitution;
 
             // どの回の場面の、何秒目を映すか
             int shown = round;
@@ -184,13 +200,7 @@ namespace SoccerClub.UI
                 if (!duel.Goal) eventUnits *= play * Unit3DSeconds / Mathf.Max(0.01f, length);
             }
 
-            Texture picture = shown >= 0 ? scene.Render(result, shown, SceneId3D(events, shown), seconds) : null;
-            float x = GameRunner.HorizontalEdgeInset;
-            float y = GameRunner.VerticalEdgeInset;
-            var canvas = new Rect(-x, -y, GameRunner.ReferenceWidth + x * 2f, GameRunner.ReferenceHeight + y * 2f);
-            GUI.color = Color.white;
-            if (picture != null) GUI.DrawTexture(canvas, picture, ScaleMode.ScaleAndCrop, false);
-            else DrawField(attackLeft);
+            DrawPicture3D(shown >= 0 ? scene.Render(result, shown, SceneId3D(events, shown), seconds) : null, attackLeft);
 
             // 2D の時間割に直した進み（決着 ＝ ShotEnd）。場面の無い回では使わない。
             float telop = units - eventUnits + ShotEnd;
@@ -219,7 +229,6 @@ namespace SoccerClub.UI
                 if (!boardOnly)
                 {
                     DrawBroadcastDuel(result, duel, round, telop);
-                    DrawBroadcastSubstitutions(fixture, result, round, units);
                     DrawBroadcastGoal(fixture, result, round, duel, telop - Goal3DTelopDelay);
                     DrawBroadcastStop(duel, telop);
                 }
@@ -230,7 +239,17 @@ namespace SoccerClub.UI
             }
 
             DrawBroadcastBoard(fixture, result, events, round, units);
-            DrawBroadcastTransition(events, round, units, progress);
+            DrawBroadcastTransition(events, round, roundUnits, progress);
+        }
+
+        void DrawPicture3D(Texture picture, bool attackLeft)
+        {
+            float x = GameRunner.HorizontalEdgeInset;
+            float y = GameRunner.VerticalEdgeInset;
+            var canvas = new Rect(-x, -y, GameRunner.ReferenceWidth + x * 2f, GameRunner.ReferenceHeight + y * 2f);
+            GUI.color = Color.white;
+            if (picture != null) GUI.DrawTexture(canvas, picture, ScaleMode.ScaleAndCrop, false);
+            else DrawField(attackLeft);
         }
     }
 }

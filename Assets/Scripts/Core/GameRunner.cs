@@ -2403,6 +2403,8 @@ namespace SoccerClub.Core
             Session.ClearSeasonNotice();
             // 版 2.03：ゴールのリプレイはフルオートでは見せない。試合の長さに効くので、日を進める頭でだけ決める。
             MatchScreenView.ReplayEnabled = !_fullAuto;
+            // 3D の試合の、選手交代の場面も同じ。
+            MatchScreenView.SubstitutionScenes = !_fullAuto;
             // 試合を 3D で見せるか（表示の設定）。これも試合の長さに効くので、頭でだけ決める。
             MatchScreenView.Use3D = MatchScreenView.Wants3D();
             _payrollBeforeGrowth = ClubMath.RenewalAnnual(Session.PlayerClub);

@@ -14,6 +14,27 @@
 
 ---
 
+## 2026-12-28 T-102 試合の交代を、プレーとは別の場面で見せる（作業役：今回だけ Claude Code。コードと記録まで。**Unity での確認はまだ**）
+- 変えたファイル：新しい `Assets/Scripts/UI/MatchScreenView.Substitution.cs` と .meta、`MatchScreenView.Scene3D.cs`、`MatchScreenView.Broadcast.cs`、`Assets/Scripts/Core/GameRunner.cs`（日を進める頭の 1 行だけ）、`CHANGES_NEXT.md`、`ai/STATUS.md`
+- したこと：
+  1. 交代がある回は、幕が開いたあと、止めたピッチの絵を暗くして交代だけの場面を出し、終わったらプレーを始める。まとめ方は前の札と同じ（前に見せた回から、この回まで）。
+  2. 回の長さに交代の分を足し、プレー・リプレイ・ボードには、その分を引いた時刻を渡す。
+  3. 左上の交代の札は、2D の設定のときだけにした。
+  4. フルオートでは出さない（`SubstitutionScenes`。リプレイと同じく日を進める頭で決める）。
+- 決めたこと：長さの式（2.4 秒＋1 行ごとに 0.3 秒、上限 3.6 秒）は、幕が開ききってから数える。幕から始まる回は、幕が開く 0.36 秒が別に足される。
+- 確かめたこと（Unity の外）：
+  - 全 .cs のコンパイルで、新しいエラー・警告 0（T-101 と同じやり方）。
+  - 作り物の試合 150 通り（交代 0〜5 人ずつ、PK 戦あり・なし、3D と 2D）で、本物の計算のコードを動かした。試合の長さは、交代の場面の分だけ増える。場面が出るのは交代がある回だけ。いちばん長い場面は 3.6 秒（幕を除く）。
+- Unity Console のエラー：未確認（Unity を動かせないため）
+- **未確認**：見本との見比べ、2424×1080 ではみ出さないか、5 組ずつ・片方だけの見た目、名前と顔が合っているか、スコア・時間・ボードの出る時を画面で見ること。`ai/assets/T-102/` の `unity_…` の画像は撮っていない
+- CHANGES_NEXT.md：`- 試合の選手交代を、プレーとは別の場面で見せる機能を追加`
+- コミット：未（`ai/SOUDAN.md` で指示役に相談中）
+- 気になったこと：
+  - `GameRunner` が試合の上に重ねて描く成長の列（左下、縦 880〜1030）が、5 組目の行や「タップでスキップ」に重なるかもしれない。範囲の外なので触っていない。
+  - 最後に見せた場面よりあとの交代は、前の札と同じで、どこにも出ない。
+
+---
+
 ## 2026-12-28 T-101 試合前のロッカールームで、選手が監督のほうを向いて話を聞く（作業役：今回だけ Claude Code。コードと記録まで。**Unity での確認はまだ**）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`（首の向きを足す所だけ）、`Assets/Scripts/Core/GameRunner.Theater.cs`（`StartLockerTheater` だけ）、`ai/theater-commands.md`（「向く」の行）、`CHANGES_NEXT.md`、`ai/STATUS.md`
 - したこと：
