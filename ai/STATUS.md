@@ -14,6 +14,26 @@
 
 ---
 
+## 2026-12-28 T-104 シュートを正面から映し、蹴る瞬間に一瞬止める（作業役：今回だけ Claude Code。コードと記録まで。**Unity での確認はまだ**）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs`、`MatchPitchStage.Match.cs`、`MatchPitchStage.Motion.cs`、`Assets/Scripts/UI/IMatchScene3D.cs`、`MatchScreenView.Scene3D.cs`、`CHANGES_NEXT.md`、`ai/STATUS.md`
+- したこと：
+  1. `goal`・`save`・`post`・`miss`・`header` で、当たる 0.7 秒前に正面のカメラへ切り替え、当たった瞬間に 0.2 秒止め、横のカメラへ戻す。止めた頭で白く光らせる（0.35 → 0.12 秒で 0）。
+  2. 止める 0.2 秒は `MatchScene3D` の中で受け持ち、場面の長さと決着の時刻に足した。止めている間は、まばたきも進めない。
+  3. リプレイは、正面のカメラも止める所も使わない。
+- 正面のカメラの値：タスクの初めの値のまま。ヘディングで見る所は、首の付け根から 0.28 上（顔の真ん中）。
+- 決めたこと：正面から映している間は、「勝負」の札を出さない（打つ人の髪とおでこに重なり、完了条件 1 に合わなくなるため）。横のカメラに戻ると、続きから出る。
+- 確かめたこと（Unity の外）：
+  - 全 .cs のコンパイルで、新しいエラー・警告 0（T-101 と同じやり方）。
+  - 本物の時刻の計算を 0.005 秒ごとに動かした。止まるのは 1 回で約 0.2 秒、時刻は戻らず、止めたあとも飛ばない。決着の瞬間に映る動きは、前と同じ時刻（`goal` 3.21、`save`・`post`・`miss` 3.25、`header` 2.33）。リプレイも同じ時刻を映す。`tackle_s`・`cut_s` は変わらない。
+  - 動きのデータから計算した見積もりでは、5 つの場面とも、打つ人の頭は画面の横の真ん中、当たる瞬間にボールも映り、あいだに人は入らない。とても高い耳や髪は、上の端に近い。
+- Unity Console のエラー：未確認（Unity を動かせないため）
+- **未確認**：完了条件 1〜4 の画面での確認の全部（右攻めと左攻め、髪・帽子・耳、文字の出る時、リプレイ）。正面のカメラから見えるスタンドの見た目。`ai/assets/T-104/` の画像は撮っていない
+- CHANGES_NEXT.md：`- シュートの場面に、選手を正面から映して一瞬止める演出を追加`
+- コミット：未（`ai/SOUDAN.md` で指示役に相談中）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-28 T-103 交代の場面とリプレイを、画面タップで飛ばせるようにする（作業役：今回だけ Claude Code。コードと記録まで。**Unity での確認はまだ**）
 - 変えたファイル：`Assets/Scripts/UI/MatchScreenView.cs`、`MatchScreenView.Replay.cs`、`MatchScreenView.Substitution.cs`、`Assets/Scripts/Core/GameRunner.cs`（試合画面のタップの所だけ）、`CHANGES_NEXT.md`、`ai/STATUS.md`
 - したこと：

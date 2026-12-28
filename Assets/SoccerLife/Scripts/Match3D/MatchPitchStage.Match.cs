@@ -143,10 +143,67 @@ namespace SoccerLife.Match3D
         }
 
         /// <summary>場面の時刻（秒）を決める。終わりを過ぎたら最後の絵のまま。</summary>
-        public void SeekMatchScene(float seconds)
+        /// <param name="frontContact">0 以上なら、ボールに当たるこの時刻（秒）を基準に、打つ人を正面から映す。</param>
+        public void SeekMatchScene(float seconds, float frontContact = -1f)
         {
             if (_scene == null) return;
             _matchTime = Mathf.Max(0f, seconds);
+            _frontContact = frontContact;
+        }
+
+        // 正面のカメラ。打つ人の、当たる瞬間の位置と向きが基準（1＝キャラの背の高さ）。横は打つ人の右手の側＝ゴールの内側
+        const float FootFrontAhead = 2.8f;
+        const float FootFrontSide = 0.6f;
+        const float FootFrontHeight = 0.6f;
+        const float FootFrontLook = 0.55f;
+        const float FootFrontFov = 30f;
+        const float HeaderFrontAhead = 2f;
+        const float HeaderFrontSide = 0.4f;
+        const float HeaderFrontHeight = 0.9f;
+        const float HeaderFrontLook = 0.28f; // 首の付け根から顔の真ん中まで
+        const float HeaderFrontFov = 34f;
+
+        float _frontContact = -1f;
+
+        /// <summary>打つ人（攻撃側の 2 人目。MatchSceneCast の secondAttack と同じ）の番号。いなければ -1。</summary>
+        int ShooterIndex()
+        {
+            bool first = false;
+            for (int i = 0; i < _scene.Actors.Length; i++)
+            {
+                if (_scene.Actors[i].Kit != 0) continue;
+                if (first) return i;
+                first = true;
+            }
+            return -1;
+        }
+
+        /// <summary>打つ人を正面から映す。位置は動かさず、見る所だけ打つ人を追う。選手を置いたあとに呼ぶ。</summary>
+        void ApplyFrontCamera()
+        {
+            int shooter = ShooterIndex();
+            if (shooter < 0) return;
+            float x = Mathf.Clamp(_frontContact * MotionScene.Fps, 0f, _scene.Frames.Length - 1);
+            int i = Mathf.Min((int)x, _scene.Frames.Length - 2);
+            var p = _scene.Frames[i].Actors[shooter];
+            var q = _scene.Frames[i + 1].Actors[shooter];
+            var at = Vector3.Lerp(new Vector3(p.X, 0f, p.Z), new Vector3(q.X, 0f, q.Z), x - i);
+            float yaw = Mathf.LerpAngle(p.Yaw, q.Yaw, x - i) * Mathf.Deg2Rad;
+            var ahead = new Vector3(Mathf.Sin(yaw), 0f, Mathf.Cos(yaw));
+            var side = new Vector3(Mathf.Cos(yaw), 0f, -Mathf.Sin(yaw));
+
+            bool header = _scene.Id == "header";
+            var eye = at + ahead * (header ? HeaderFrontAhead : FootFrontAhead) + side * (header ? HeaderFrontSide : FootFrontSide);
+            eye.y = header ? HeaderFrontHeight : FootFrontHeight;
+            if (_mirror) eye.x = -eye.x;
+
+            var character = _acting[shooter].Character;
+            var look = header
+                ? character.HeadWorldPosition + Vector3.up * HeaderFrontLook
+                : _root.transform.TransformPoint(character.LocalPosition + Vector3.up * FootFrontLook);
+            _cam.transform.localPosition = eye;
+            _cam.transform.LookAt(look, Vector3.up);
+            _cam.fieldOfView = header ? HeaderFrontFov : FootFrontFov;
         }
 
         /// <summary>

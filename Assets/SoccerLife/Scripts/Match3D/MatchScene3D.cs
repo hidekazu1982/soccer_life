@@ -26,7 +26,23 @@ namespace SoccerLife.Match3D
         float _lastUse;
         int _renderedFrame = -1;
 
-        // 長さは soccer_motion.bytes と同じ。舞台を作る前（試合の長さの計算）に要るので、ここにも持つ。
+        // シュートの場面は、当たる少し前から打つ人を正面から映し、当たった瞬間に一瞬止める（秒）
+        const float FrontLeadSeconds = 0.7f;
+        const float HoldSeconds = 0.2f;
+        const float FlashSeconds = 0.12f;
+        const float FlashAlpha = 0.35f;
+
+        // ボールに当たる時刻（秒）。止めるのはこの場面だけ
+        static readonly Dictionary<string, float> Contacts = new Dictionary<string, float>
+        {
+            { "goal", 2.74f },
+            { "header", 1.95f },
+            { "save", 2.74f },
+            { "post", 2.74f },
+            { "miss", 2.74f },
+        };
+
+        // 長さは soccer_motion.bytes と同じ（止める時間は入れない）。舞台を作る前（試合の長さの計算）に要るので、ここにも持つ。
         static readonly Dictionary<string, Vector2> Times = new Dictionary<string, Vector2>
         {
             // 場面の長さ、決着の時刻（秒）
@@ -74,13 +90,35 @@ namespace SoccerLife.Match3D
         public float SceneSeconds(string id)
         {
             Vector2 t;
-            return Times.TryGetValue(id, out t) ? t.x : 0f;
+            return Times.TryGetValue(id, out t) ? t.x + HoldOf(id) : 0f;
         }
 
         public float EventSeconds(string id)
         {
             Vector2 t;
-            return Times.TryGetValue(id, out t) ? t.y : 0f;
+            return Times.TryGetValue(id, out t) ? t.y + HoldOf(id) : 0f; // 決着は、どの場面でも当たったあと
+        }
+
+        static float HoldOf(string id) { return Contacts.ContainsKey(id) ? HoldSeconds : 0f; }
+
+        /// <summary>止める時間を入れた時刻から、動きのデータの時刻へ。リプレイは止めないので、いつも引く。</summary>
+        static float MotionSeconds(string id, float seconds, bool replay)
+        {
+            float contact;
+            if (!Contacts.TryGetValue(id, out contact)) return seconds;
+            if (replay) return seconds - HoldSeconds;
+            return seconds <= contact ? seconds : Mathf.Max(contact, seconds - HoldSeconds);
+        }
+
+        public bool FrontShot(string id, float seconds, out float flash)
+        {
+            flash = 0f;
+            float contact;
+            if (!Contacts.TryGetValue(id, out contact)) return false;
+            float held = seconds - contact;
+            if (held < -FrontLeadSeconds || held >= HoldSeconds) return false;
+            if (held >= 0f) flash = FlashAlpha * Mathf.Clamp01(1f - held / FlashSeconds);
+            return true;
         }
 
         bool Open(Club home, Club away)
@@ -107,7 +145,7 @@ namespace SoccerLife.Match3D
             return home != null && away != null && MatchPitchStage.NeedsAwaySwap(home.EmblemIndex, away.EmblemIndex);
         }
 
-        public Texture Render(MatchResult result, int round, string id, float seconds)
+        public Texture Render(MatchResult result, int round, string id, float seconds, bool replay)
         {
             if (result == null || result.Home == null || result.Away == null) return null;
             Open(result.Home, result.Away);
@@ -123,12 +161,15 @@ namespace SoccerLife.Match3D
                 _renderedFrame = -1;
             }
 
-            _stage.SeekMatchScene(seconds);
+            float flash;
+            bool front = !replay && FrontShot(id, seconds, out flash);
+            bool held = front && seconds >= Contacts[id];
+            _stage.SeekMatchScene(MotionSeconds(id, seconds, replay), front ? Contacts[id] : -1f);
             // OnGUI は 1 コマに何度も呼ばれるので、描くのは 1 回だけ
             if (_renderedFrame != Time.frameCount && (Event.current == null || Event.current.type == EventType.Repaint))
             {
                 _renderedFrame = Time.frameCount;
-                _stage.TickAndRender(Time.deltaTime);
+                _stage.TickAndRender(held ? 0f : Time.deltaTime); // 止めている間は、まばたきも止める
             }
 
             return _stage.Texture;

@@ -152,7 +152,7 @@ namespace SoccerClub.UI
             {
                 // プレーが始まる前の絵のまま止めて、交代を見せる
                 _bcReplay = false;
-                DrawPicture3D(scene.Render(result, round, id, 0f), attackLeft);
+                DrawPicture3D(scene.Render(result, round, id, 0f, false), attackLeft);
                 DrawSubstitutionScene(fixture, result, round, roundUnits, substitution);
                 DrawBroadcastTransition(events, round, roundUnits, progress);
                 return;
@@ -200,7 +200,10 @@ namespace SoccerClub.UI
                 if (!duel.Goal) eventUnits *= play * Unit3DSeconds / Mathf.Max(0.01f, length);
             }
 
-            DrawPicture3D(shown >= 0 ? scene.Render(result, shown, SceneId3D(events, shown), seconds) : null, attackLeft);
+            DrawPicture3D(shown >= 0 ? scene.Render(result, shown, SceneId3D(events, shown), seconds, _bcReplay) : null, attackLeft);
+            float flash = 0f;
+            bool front = !boardOnly && !_bcReplay && scene.FrontShot(id, seconds, out flash);
+            if (flash > 0f) DrawWhite3D(flash);
 
             // 2D の時間割に直した進み（決着 ＝ ShotEnd）。場面の無い回では使わない。
             float telop = units - eventUnits + ShotEnd;
@@ -228,7 +231,8 @@ namespace SoccerClub.UI
                 DrawBroadcastTicker(events, round, units);
                 if (!boardOnly)
                 {
-                    DrawBroadcastDuel(result, duel, round, telop);
+                    // 正面から映している間は、打つ人の顔に重なる勝負の札を出さない
+                    if (!front) DrawBroadcastDuel(result, duel, round, telop);
                     DrawBroadcastGoal(fixture, result, round, duel, telop - Goal3DTelopDelay);
                     DrawBroadcastStop(duel, telop);
                 }
@@ -244,12 +248,23 @@ namespace SoccerClub.UI
 
         void DrawPicture3D(Texture picture, bool attackLeft)
         {
+            GUI.color = Color.white;
+            if (picture != null) GUI.DrawTexture(Canvas3D(), picture, ScaleMode.ScaleAndCrop, false);
+            else DrawField(attackLeft);
+        }
+
+        static void DrawWhite3D(float alpha)
+        {
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.DrawTexture(Canvas3D(), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
+
+        static Rect Canvas3D()
+        {
             float x = GameRunner.HorizontalEdgeInset;
             float y = GameRunner.VerticalEdgeInset;
-            var canvas = new Rect(-x, -y, GameRunner.ReferenceWidth + x * 2f, GameRunner.ReferenceHeight + y * 2f);
-            GUI.color = Color.white;
-            if (picture != null) GUI.DrawTexture(canvas, picture, ScaleMode.ScaleAndCrop, false);
-            else DrawField(attackLeft);
+            return new Rect(-x, -y, GameRunner.ReferenceWidth + x * 2f, GameRunner.ReferenceHeight + y * 2f);
         }
     }
 }

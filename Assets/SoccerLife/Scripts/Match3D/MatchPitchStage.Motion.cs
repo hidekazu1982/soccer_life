@@ -97,6 +97,7 @@ namespace SoccerLife.Match3D
         {
             _mirror = false;
             _matchTime = -1f;
+            _frontContact = -1f;
             _homeAttacks = true;
             _entranceActive = false;
             _entranceTime = -1f;
@@ -270,6 +271,7 @@ namespace SoccerLife.Match3D
                 PlaceMotionShadow(a);
             }
 
+            if (_frontContact >= 0f) ApplyFrontCamera();
             ShowPuffs(f.Puffs);
             ShowGoalEffect();
         }

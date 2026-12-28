@@ -26,8 +26,14 @@ namespace SoccerClub.UI
         /// <summary>両クラブの色が近いので、アウェイのシャツとパンツの色を入れ替えるか。</summary>
         bool AwaySwapped(Club home, Club away);
 
-        /// <summary>round の回の場面 id の、seconds 秒目を描いた絵。用意できなければ null。</summary>
-        Texture Render(MatchResult result, int round, string id, float seconds);
+        /// <summary>
+        /// シュートの場面で、打つ人を正面から映している間（蹴る瞬間に止めている間も）なら true。
+        /// flash は止まった頭で画面を白く光らせる濃さ（0 なら光らせない）。リプレイでは使わない。
+        /// </summary>
+        bool FrontShot(string id, float seconds, out float flash);
+
+        /// <summary>round の回の場面 id の、seconds 秒目を描いた絵。用意できなければ null。replay＝正面のカメラと一瞬の止めを使わない。</summary>
+        Texture Render(MatchResult result, int round, string id, float seconds, bool replay);
 
         /// <summary>試合前の両チーム入場の seconds 秒目を描いた絵。用意できなければ null。</summary>
         Texture RenderEntrance(Club home, Club away, LineupSlot[] homeFive, LineupSlot[] awayFive, float seconds);
