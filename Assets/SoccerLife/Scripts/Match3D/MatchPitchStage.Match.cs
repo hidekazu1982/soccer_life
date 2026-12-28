@@ -155,13 +155,16 @@ namespace SoccerLife.Match3D
         const float FootFrontAhead = 2.8f;
         const float FootFrontSide = 0.6f;
         const float FootFrontHeight = 0.6f;
-        const float FootFrontLook = 0.55f;
-        const float FootFrontFov = 30f;
-        const float HeaderFrontAhead = 2f;
-        const float HeaderFrontSide = 0.4f;
-        const float HeaderFrontHeight = 0.9f;
-        const float HeaderFrontLook = 0.28f; // 首の付け根から顔の真ん中まで
-        const float HeaderFrontFov = 34f;
+        // ヘディングは低い所から見上げる。顔の高さから映すと、おでこの前のボールが目に重なる
+        const float HeaderFrontAhead = 1.93f;
+        const float HeaderFrontSide = 0.7f;
+        const float HeaderFrontHeight = 0.3f;
+        // 見る高さと画角。頭の上の装飾の高さ（FrontHeadroom）で選ぶ：0＝なし・低い、1＝帽子や短い耳、2＝ウサ耳。
+        // 横に長い画面（2424×1080）では絵の上下の約 79% しか見えないので、装飾の先がその中に入る値にしてある
+        static readonly float[] FootFrontLook = { 0.55f, 0.72f, 0.76f };
+        static readonly float[] FootFrontFov = { 30f, 37f, 40f };
+        static readonly float[] HeaderFrontLook = { 0.28f, 0.36f, 0.42f }; // 首の付け根から
+        static readonly float[] HeaderFrontFov = { 34f, 45f, 50f };
 
         float _frontContact = -1f;
 
@@ -176,6 +179,24 @@ namespace SoccerLife.Match3D
                 first = true;
             }
             return -1;
+        }
+
+        /// <summary>装飾の id から、頭の上をどれだけ空けて映すか（FootFrontLook などの番号）。</summary>
+        static int FrontHeadroom(string accessory)
+        {
+            switch (accessory)
+            {
+                case "ears_bunny":
+                    return 2;
+                case "ears_cat":
+                case "ears_bear":
+                case "ribbon":
+                case "oni_red":
+                case "oni_blue":
+                    return 1;
+                default:
+                    return accessory != null && accessory.StartsWith("hat_", System.StringComparison.Ordinal) ? 1 : 0;
+            }
         }
 
         /// <summary>打つ人を正面から映す。位置は動かさず、見る所だけ打つ人を追う。選手を置いたあとに呼ぶ。</summary>
@@ -198,12 +219,13 @@ namespace SoccerLife.Match3D
             if (_mirror) eye.x = -eye.x;
 
             var character = _acting[shooter].Character;
+            int room = FrontHeadroom(character.AccessoryId);
             var look = header
-                ? character.HeadWorldPosition + Vector3.up * HeaderFrontLook
-                : _root.transform.TransformPoint(character.LocalPosition + Vector3.up * FootFrontLook);
+                ? character.HeadWorldPosition + Vector3.up * HeaderFrontLook[room]
+                : _root.transform.TransformPoint(character.LocalPosition + Vector3.up * FootFrontLook[room]);
             _cam.transform.localPosition = eye;
             _cam.transform.LookAt(look, Vector3.up);
-            _cam.fieldOfView = header ? HeaderFrontFov : FootFrontFov;
+            _cam.fieldOfView = header ? HeaderFrontFov[room] : FootFrontFov[room];
         }
 
         /// <summary>
