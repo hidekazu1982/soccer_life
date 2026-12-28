@@ -802,46 +802,25 @@ namespace SoccerClub.Match
             }
         }
 
-        /// <summary>交代したら true。</summary>
+        /// <summary>
+        /// いちばん疲れた 1 人を交代する。交代したら true。キーパーはキーパーとだけ代わる。
+        /// 代わりのキーパーがいないときは、キーパーを飛ばして次に疲れた人を見る。
+        /// </summary>
         bool TrySubstitute(MatchTeamState team, bool home, int round, List<Substitution> substitutions)
         {
             var sheet = team.Sheet;
             if (sheet.SubstitutionsUsed >= TeamSheet.MaxSubstitutions) return false;
             if (sheet.Bench == null || sheet.Bench.Length == 0) return false;
 
-            int worstIndex = -1;
-            double worstRatio = 1d;
-            for (int i = 0; i < sheet.StartingXi.Length; i++)
-            {
-                var slot = sheet.StartingXi[i];
-                if (slot?.Player == null) continue;
-                double ratio = slot.Player.StaminaRatio();
-                if (ratio < 0.45d && ratio < worstRatio)
-                {
-                    worstRatio = ratio;
-                    worstIndex = i;
-                }
-            }
-
+            int worstIndex = MostTiredIndex(sheet, true);
             if (worstIndex < 0) return false;
 
-            var targetSlot = sheet.StartingXi[worstIndex].Slot;
-            int benchIndex = -1;
-            double best = double.NegativeInfinity;
-            for (int i = 0; i < sheet.Bench.Length; i++)
+            int benchIndex = FindReplacement(sheet, sheet.StartingXi[worstIndex].Slot);
+            if (benchIndex < 0 && sheet.StartingXi[worstIndex].Slot == Position.GK)
             {
-                var candidate = sheet.Bench[i];
-                if (candidate == null) continue;
-                if (!PositionUtility.IsPlayable(candidate.SuitabilityAt(targetSlot))) continue;
-                if (candidate.StaminaRatio() < 0.6d) continue;
-                double score = candidate.EffectiveOffense(targetSlot) + candidate.EffectiveDefense(targetSlot);
-                // 版 1.98：出場機会を約束した選手を優先して出す。
-                if (candidate.PlayPromised) score += 1e9;
-                if (score > best)
-                {
-                    best = score;
-                    benchIndex = i;
-                }
+                worstIndex = MostTiredIndex(sheet, false);
+                if (worstIndex < 0) return false;
+                benchIndex = FindReplacement(sheet, sheet.StartingXi[worstIndex].Slot);
             }
 
             if (benchIndex < 0) return false;
@@ -864,6 +843,52 @@ namespace SoccerClub.Match
             }
 
             return true;
+        }
+
+        /// <summary>スタミナが 45% より下で、いちばん疲れた人の枠の番号。いなければ -1。</summary>
+        static int MostTiredIndex(TeamSheet sheet, bool includeKeeper)
+        {
+            int worstIndex = -1;
+            double worstRatio = 1d;
+            for (int i = 0; i < sheet.StartingXi.Length; i++)
+            {
+                var slot = sheet.StartingXi[i];
+                if (slot?.Player == null) continue;
+                if (!includeKeeper && slot.Slot == Position.GK) continue;
+                double ratio = slot.Player.StaminaRatio();
+                if (ratio < 0.45d && ratio < worstRatio)
+                {
+                    worstRatio = ratio;
+                    worstIndex = i;
+                }
+            }
+
+            return worstIndex;
+        }
+
+        /// <summary>この枠に出せる控えのうち、能力がいちばん高い人のベンチの番号。いなければ -1。</summary>
+        static int FindReplacement(TeamSheet sheet, Position targetSlot)
+        {
+            int benchIndex = -1;
+            double best = double.NegativeInfinity;
+            for (int i = 0; i < sheet.Bench.Length; i++)
+            {
+                var candidate = sheet.Bench[i];
+                if (candidate == null) continue;
+                if ((candidate.PreferredPosition == Position.GK) != (targetSlot == Position.GK)) continue;
+                if (!PositionUtility.IsPlayable(candidate.SuitabilityAt(targetSlot))) continue;
+                if (candidate.StaminaRatio() < 0.6d) continue;
+                double score = candidate.EffectiveOffense(targetSlot) + candidate.EffectiveDefense(targetSlot);
+                // 版 1.98：出場機会を約束した選手を優先して出す。
+                if (candidate.PlayPromised) score += 1e9;
+                if (score > best)
+                {
+                    best = score;
+                    benchIndex = i;
+                }
+            }
+
+            return benchIndex;
         }
 
         /// <summary>

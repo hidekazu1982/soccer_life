@@ -9,7 +9,7 @@ namespace SoccerClub.Match
     /// 監督AI。得意システムは切り替えない。
     /// 各枠は ◎○ の選手を優先し、複数いるときは監督の起用性格で選ぶ。
     /// ◎○ がいない枠は、残り全員からパラメータが高い選手を置く。
-    /// ベンチは最大7人を、同じ性格の高い順で埋める。
+    /// ベンチは最大7人を、同じ性格の高い順で埋める。選べるキーパーがいれば、1人は必ず入れる。
     /// </summary>
     public sealed class ManagerLineupAi : ILineupSelector
     {
@@ -108,7 +108,27 @@ namespace SoccerClub.Match
             var bench = new Player[count];
             for (int i = 0; i < count; i++)
                 bench[i] = pool[i];
+            EnsureKeeper(bench, pool);
             return bench;
+        }
+
+        /// <summary>
+        /// ベンチにキーパーがいなければ、残りのキーパーのうち並び順がいちばん上の人を、いちばん後ろの人と入れ替える。
+        /// 出場機会を約束した選手は外さない（全員がそうなら入れ替えない）。
+        /// </summary>
+        static void EnsureKeeper(Player[] bench, List<Player> pool)
+        {
+            for (int i = 0; i < bench.Length; i++)
+                if (bench[i].PreferredPosition == Position.GK) return;
+
+            var keeper = pool.Find(p => p.PreferredPosition == Position.GK);
+            if (keeper == null) return;
+            for (int i = bench.Length - 1; i >= 0; i--)
+            {
+                if (bench[i].PlayPromised) continue;
+                bench[i] = keeper;
+                return;
+            }
         }
 
         static int CompareBench(Player a, Player b, bool conditionFirst)
