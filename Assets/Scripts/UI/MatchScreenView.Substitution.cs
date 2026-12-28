@@ -37,6 +37,7 @@ namespace SoccerClub.UI
         const float SbRowGap = 12f;
         const float SbFace = 96f;
         const float SbSlide = 420f;
+        const float SbHintY = 1031f;
         static readonly Rect SbTitle = new Rect(630f, 48f, 660f, 92f);
         static readonly Rect SbMinute = new Rect(870f, 146f, 180f, 46f);
 
@@ -158,6 +159,7 @@ namespace SoccerClub.UI
 
             DrawSubstitutionColumn(left, -1f, result.Home, _sbHome, sameMinute ? null : minutes, t, leave);
             DrawSubstitutionColumn(right, 1f, result.Away, _sbAway, sameMinute ? null : minutes, t, leave);
+            DrawSkipHint(SbHintY, leave);
         }
 
         /// <summary>交代の時刻（分）。sub.Round の回と、その次の回の真ん中。</summary>

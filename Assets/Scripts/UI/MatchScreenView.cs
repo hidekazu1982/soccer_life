@@ -155,6 +155,79 @@ namespace SoccerClub.UI
             return daySeconds * MatchLengthScale * (weight / Mathf.Max(1, events.Count));
         }
 
+        // 場面が出てから、タップを受け付けるまで（秒）。前の場面のタップで飛ばないように。
+        const float SkipGuardSeconds = 0.2f;
+        // 飛んだ先が、計算の丸めで場面の終わりの手前に残らないように足す分（秒）。
+        const float SkipMarginSeconds = 0.005f;
+
+        /// <summary>
+        /// 画面タップで飛ばす先（T-103）。elapsed と戻り値は試合の頭からの秒。
+        /// 交代の場面はプレーの頭、ゴールのリプレイはその終わりへ。どちらでもないときは -1。
+        /// </summary>
+        public static float SkipTarget(Fixture fixture, float elapsed, float daySeconds)
+        {
+            var result = fixture != null ? fixture.Result : null;
+            var events = result != null ? result.Events : null;
+            if (events == null || events.Count == 0 || elapsed < 0f) return -1f;
+            float total = Duration(fixture, daySeconds);
+            float weight = PenaltyWeight(result);
+            for (int i = 0; i < events.Count; i++) weight += RoundWeight(events, i);
+            if (total <= 0f || weight <= 0f) return -1f;
+
+            float unitSeconds = total / weight;
+            float units = elapsed / unitSeconds;
+            float start = 0f;
+            for (int i = 0; i < events.Count; i++)
+            {
+                float length = RoundWeight(events, i);
+                if (units >= start + length)
+                {
+                    start += length;
+                    continue;
+                }
+
+                float from;
+                float to;
+                if (!SkippablePart(events, i, units - start, out from, out to)) return -1f;
+                if ((units - start - from) * unitSeconds < SkipGuardSeconds) return -1f;
+                return Mathf.Min((start + to) * unitSeconds + SkipMarginSeconds, total);
+            }
+
+            return -1f;
+        }
+
+        /// <summary>回の中の units が、飛ばせる場面（交代・リプレイ）の中なら true と、その始まりと終わり。</summary>
+        static bool SkippablePart(List<DuelEvent> events, int round, float units, out float from, out float to)
+        {
+            float play = GoalRoundWeight;
+            from = 0f;
+            to = 0f;
+            if (Use3D)
+            {
+                to = SubstitutionWeight3D(events, round);
+                if (units < to)
+                {
+                    from = SubstitutionLead3D(events, round);
+                    return true;
+                }
+
+                if (SceneId3D(events, round).Length == 0) return false;
+                play = to + SceneWeight3D(events, round);
+            }
+
+            float replay = ReplayWeightOf(events[round]);
+            from = play;
+            to = play + replay;
+            return replay > 0f && units >= from && units < to;
+        }
+
+        /// <summary>飛ばせる場面の間、下の真ん中に小さく出す文字。</summary>
+        void DrawSkipHint(float centerY, float alpha)
+        {
+            EnsureBroadcast();
+            Label(new Rect(660f, centerY - 20f, 600f, 40f), "タップでスキップ", _bcClub, new Color(1f, 1f, 1f, 0.85f * alpha));
+        }
+
         public void Draw(Fixture fixture, float progress, Club viewer, Font font)
         {
             EnsureStyles(font);

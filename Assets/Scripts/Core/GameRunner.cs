@@ -1115,6 +1115,12 @@ namespace SoccerClub.Core
                 DrawDayGauge(MatchGaugeRect, Mathf.Clamp01(_dayElapsed / AdvanceSeconds()));
                 DrawAutoButton(MatchAutoRect);
                 DrawFullAutoButton(MatchAutoRect);
+                // T-103：交代の場面とゴールのリプレイは、ボタン以外のタップで終わりへ飛ぶ。成長は Update が進んだ分だけ足す。
+                if (Event.current.type == EventType.MouseUp)
+                {
+                    float skipTo = MatchScreenView.SkipTarget(_liveFixture, _dayElapsed, PaceSeconds());
+                    if (skipTo > _dayElapsed && TakeScreenTap()) _dayElapsed = skipTo;
+                }
                 GUI.matrix = previousMatrix;
                 GUI.color = previousColor;
                 return;

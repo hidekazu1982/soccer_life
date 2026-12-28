@@ -113,6 +113,7 @@ namespace SoccerClub.UI
             }
 
             GUI.color = Color.white;
+            DrawSkipHint(GameRunner.ReferenceHeight + BcReplayBar * 0.5f - bar, bars); // 下の黒帯の中（黒帯と一緒に動く）
 
             // REPLAY の札は上の黒帯の中（右上）。黒帯が下りるのに合わせて上から出す。
             DrawReplayBadge(new Rect(BcReplayBadge.x, bar - BcReplayBar + (BcReplayBar - BcReplayBadge.height) * 0.5f, BcReplayBadge.width, BcReplayBadge.height));

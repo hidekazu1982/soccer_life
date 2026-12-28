@@ -14,6 +14,23 @@
 
 ---
 
+## 2026-12-28 T-103 交代の場面とリプレイを、画面タップで飛ばせるようにする（作業役：今回だけ Claude Code。コードと記録まで。**Unity での確認はまだ**）
+- 変えたファイル：`Assets/Scripts/UI/MatchScreenView.cs`、`MatchScreenView.Replay.cs`、`MatchScreenView.Substitution.cs`、`Assets/Scripts/Core/GameRunner.cs`（試合画面のタップの所だけ）、`CHANGES_NEXT.md`、`ai/STATUS.md`
+- したこと：
+  1. `MatchScreenView.SkipTarget`：今の時刻から飛ぶ先の時刻を返す（飛べないときは −1）。場面が出てから 0.2 秒は −1。日の終わりは越えない。
+  2. `GameRunner`：「AUTO」「フル」のボタンのあとでタップを受け、`_dayElapsed` を飛ぶ先へ進める。成長は、今までどおり Update が進んだ分を足す。
+  3. 2 つの場面の間、下の真ん中に「タップでスキップ」を出す（リプレイは下の黒帯の中）。2D はリプレイだけ。
+- 確かめたこと（Unity の外）：
+  - 全 .cs のコンパイルで、新しいエラー・警告 0（T-101 と同じやり方）。
+  - 作り物の試合 150 通りを 0.031 秒ごとに調べた（飛べる時刻 約 9.3 万か所、3D と 2D）。飛ぶ先は、いつも場面の終わりの 0.005 秒あと。プレー中・ボード・PK 戦と、出てから 0.2 秒の間は飛ばない。続けて 2 回タップしても、その先は飛ばない。
+- Unity Console のエラー：未確認（Unity を動かせないため）
+- **未確認**：本物のタップでの動き、「AUTO」「フル」を押したときに飛ばないこと、スコア・得点者・成長の合計が飛ばさないときと同じこと（どれもコードを読んだだけ）。`ai/assets/T-103/unity_replay.png` は撮っていない
+- CHANGES_NEXT.md：`- 試合の交代の場面とゴールのリプレイを、画面タップで飛ばせる機能を追加`
+- コミット：未（`ai/SOUDAN.md` で指示役に相談中）
+- 気になったこと：T-102 に書いた、成長の列との重なり
+
+---
+
 ## 2026-12-28 T-102 試合の交代を、プレーとは別の場面で見せる（作業役：今回だけ Claude Code。コードと記録まで。**Unity での確認はまだ**）
 - 変えたファイル：新しい `Assets/Scripts/UI/MatchScreenView.Substitution.cs` と .meta、`MatchScreenView.Scene3D.cs`、`MatchScreenView.Broadcast.cs`、`Assets/Scripts/Core/GameRunner.cs`（日を進める頭の 1 行だけ）、`CHANGES_NEXT.md`、`ai/STATUS.md`
 - したこと：
