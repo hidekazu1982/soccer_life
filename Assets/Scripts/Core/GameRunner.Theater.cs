@@ -213,6 +213,7 @@ namespace SoccerClub.Core
             steps.Add(new TheaterCommand(captain, "動き", "座る"));
             steps.Add(new TheaterCommand(seated, "登場", "長いす（左から）", face: "ふつう"));
             steps.Add(new TheaterCommand(seated, "動き", "座る"));
+            for (int i = 0; i < team.Length; i++) steps.Add(new TheaterCommand(team[i], "向く", manager));
 
             // AUTO のときは、作戦・げき・「おう！！」だけの短い形
             bool auto = _autoPlay;
@@ -241,17 +242,20 @@ namespace SoccerClub.Core
             steps.Add(new TheaterCommand("", "カメラ", "引く", withNext: true));
             if (!auto)
             {
-                steps.Add(new TheaterCommand(captain, "動き", "立つ"));
+                // キャプテンは立って正面を向き、ほかの 3 人はキャプテンのほうを向く
+                steps.Add(new TheaterCommand(captain, "向く", "正面", withNext: true));
+                steps.Add(new TheaterCommand(captain, "動き", "立つ", withNext: true));
+                steps.Add(new TheaterCommand(manager, "向く", captain, withNext: true));
+                steps.Add(new TheaterCommand(seated, "向く", captain, withNext: true));
+                steps.Add(new TheaterCommand(standing, "向く", captain)); // みんなの動きが終わるのを待つ
                 steps.Add(new TheaterCommand(captain, "動き", "手を振る", withNext: true));
                 steps.Add(new TheaterCommand(captain, "セリフ", "", talk.Line(MatchScreenView.LockerCaptain, null), "笑顔"));
             }
-            else
-            {
-                steps.Add(new TheaterCommand(captain, "動き", "立つ")); // 次の「立つ」と同時に始まる
-            }
 
-            steps.Add(new TheaterCommand(seated, "動き", "立つ"));
             var everyone = new[] { manager, captain, seated, standing };
+            for (int i = 0; i < everyone.Length; i++) steps.Add(new TheaterCommand(everyone[i], "向く", "正面", withNext: true));
+            if (auto) steps.Add(new TheaterCommand(captain, "動き", "立つ")); // 次の「立つ」と同時に始まる
+            steps.Add(new TheaterCommand(seated, "動き", "立つ"));
             for (int i = 0; i < everyone.Length; i++)
             {
                 steps.Add(new TheaterCommand(everyone[i], "表情", "笑顔", withNext: true));

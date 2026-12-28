@@ -132,6 +132,8 @@ namespace SoccerLife.Theater
         const float MarkBasePxPerMeter = 440f; // お花見の基本カメラでの 1m の高さ（1920×1080）
         const float RecapDisplayDuration = 2.5f;
         const float FacePartnerMaxYaw = 45f; // 「向く：相手」の最大の角度（0＝正面）
+        const float FaceRoleMaxYaw = 60f;    // 「向く：役の名前」の最大の角度
+        const float SeatedBodyMaxYaw = 35f;  // 座っている人の体の最大の角度（足が席に刺さらないように、残りは首で向く）
         const float OpeningPause = 0.5f;
 
         readonly TheaterScriptDef _script;
@@ -590,7 +592,7 @@ namespace SoccerLife.Theater
                 if (!a.Visible) continue;
                 if (a.Moving || a.Turning || a.Hopping) return true;
                 if (Mathf.Abs(a.Pos.y - a.TargetY) > 0.002f) return true;
-                if (a.Character.IsGesturePlaying || a.Character.IsPostureTransitioning) return true;
+                if (a.Character.IsGesturePlaying || a.Character.IsPostureTransitioning || a.Character.IsHeadTurning) return true;
             }
             return false;
         }
@@ -825,6 +827,7 @@ namespace SoccerLife.Theater
             actor.Character.SetVisible(true);
             actor.Seated = false;
             actor.TargetY = 0f;
+            actor.Character.SetHeadLook(0f);
             actor.Pos = new Vector3(startPos.x, 0f, startPos.z);
             if (!isSeat) ClearSeatReservation(actor);
             else actor.ReservedSeatY = seatY;
@@ -855,6 +858,7 @@ namespace SoccerLife.Theater
             actor.TargetY = 0f;
             actor.Character.SetPosture(AdvCharacter.PostureMode.Walk);
             actor.Moving = true;
+            actor.Character.SetHeadLook(0f);
             actor.MoveTarget = new Vector3(wingPos.x, 0f, wingPos.z);
             actor.DespawnOnArrive = true;
             actor.Turning = false;
@@ -872,6 +876,7 @@ namespace SoccerLife.Theater
             if (!isSeat) ClearSeatReservation(actor);
             else actor.ReservedSeatY = seatY;
 
+            actor.Character.SetHeadLook(0f);
             actor.Seated = false;
             actor.TargetY = 0f;
             actor.Character.SetPosture(AdvCharacter.PostureMode.Walk);
@@ -887,6 +892,7 @@ namespace SoccerLife.Theater
         {
             string v = s.Value.Trim();
             float targetYaw;
+            float headYaw = 0f;
             if (v == "相手")
             {
                 var other = GetOtherActor(actor);
@@ -902,6 +908,13 @@ namespace SoccerLife.Theater
             else if (v == "正面") targetYaw = 0f;
             else if (v == "左") targetYaw = 75f;
             else if (v == "右") targetYaw = -75f;
+            else if (_actors.TryGetValue(v, out var target) && target != actor)
+            {
+                Vector3 d = DestinationOf(target) - DestinationOf(actor);
+                float yaw = Mathf.Clamp(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, -FaceRoleMaxYaw, FaceRoleMaxYaw);
+                targetYaw = actor.Seated ? Mathf.Clamp(yaw, -SeatedBodyMaxYaw, SeatedBodyMaxYaw) : yaw;
+                headYaw = yaw - targetYaw;
+            }
             else
             {
                 Warn(s, "未知の向き '" + v + "'");
@@ -909,7 +922,15 @@ namespace SoccerLife.Theater
             }
             actor.Turning = true;
             actor.TurnTargetYaw = targetYaw;
+            actor.Character.SetHeadLook(headYaw);
             if (!string.IsNullOrEmpty(s.Face)) ApplyFace(actor, s.Face, s);
+        }
+
+        /// <summary>今いる所。歩いている途中や、席と手前の間を跳んでいる途中なら、その行き先。</summary>
+        static Vector3 DestinationOf(ActorSlot actor)
+        {
+            if (actor.Hopping) return actor.HopTo;
+            return actor.Moving ? actor.MoveTarget : actor.Pos;
         }
 
         void ExecuteGesture(ActorSlot actor, TheaterStepDef s)
@@ -920,6 +941,7 @@ namespace SoccerLife.Theater
                 Warn(s, "未知の動き '" + g + "'");
                 return;
             }
+            if (g == "座る" || g == "立つ") actor.Character.SetHeadLook(0f);
             if (g == "座る")
             {
                 actor.Seated = true;

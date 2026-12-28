@@ -14,6 +14,23 @@
 
 ---
 
+## 2026-12-28 T-101 試合前のロッカールームで、選手が監督のほうを向いて話を聞く（作業役：今回だけ Claude Code。コードと記録まで。**Unity での確認はまだ**）
+- 変えたファイル：`Assets/SoccerLife/Scripts/Theater/TheaterDirector.cs`、`Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs`（首の向きを足す所だけ）、`Assets/Scripts/Core/GameRunner.Theater.cs`（`StartLockerTheater` だけ）、`ai/theater-commands.md`（「向く」の行）、`CHANGES_NEXT.md`、`ai/STATUS.md`
+- したこと：
+  1. 命令「向く」の値に、役の名前（例：`監督`）を書けるようにした。正面から 60 度まで。座っている人は、体は 35 度までで、残りは首で向く。「相手・正面・左・右」は今までどおり。
+  2. 首は `AdvCharacter.SetHeadLook`（1 秒に 180 度）。うなずく・息の動きに足す。座る・立つ・登場・退場・移動・ほかの「向く」で 0 に戻す。
+  3. ロッカールーム：幕の前に 3 人が監督を向く → キャプテンが立って話す間は、キャプテンは正面、ほかの 3 人はキャプテンを向く → 「おう！！」の前に全員が正面。AUTO の短い形では、キャプテンの所だけ飛ばす。
+- 確かめたこと（Unity の外）：
+  - 全 .cs のコンパイルで、新しいエラー・警告 0（UnityEngine 2021.3 の部品を使った確かめ。Unity 6 の Console ではない）。
+  - 計算では、監督を向く角度は、キャプテンと選手 1 が −60 度（体 −35・首 −25）、選手 2 が ＋60 度。3 人とも上限の 60 度で止まる。
+- Unity Console のエラー：未確認（Unity を動かせないため）
+- **未確認**：完了条件 1〜3 の画面での確認の全部（顔が見えるか、足や腰が長いすに刺さらないか、ほかの劇の向き）。`ai/assets/T-101/` の画像は撮っていない
+- CHANGES_NEXT.md：`- 試合前のロッカールームで、選手が監督のほうを向いて話を聞くように修正`
+- コミット：未（作業役の環境に git が無い。`ai/SOUDAN.md` で指示役に相談中）
+- 気になったこと：なし
+
+---
+
 ## 2026-12-28 T-100 メイン画面を歩く人の顔も、目・眉・口を人ごとに変える（作業役：今回だけ Claude Code。コードと記録まで。**コミットと Unity での確認はまだ**）
 - 変えたファイル：`Assets/SoccerLife/Scripts/Main3DLoadTest.cs`、`Assets/SoccerLife/Scripts/Adv/AdvFaceComposer.cs`（`BakeFace` と、顔の板を持たない作り方だけ）、`CHANGES_NEXT.md`、`ai/STATUS.md`、`ai/TASKS.md`（状態だけ）
 - したこと：

@@ -844,6 +844,18 @@ namespace SoccerLife.Adv
             if (_root != null) _root.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
         }
 
+        const float HeadLookSpeedDeg = 180f;
+        float _headLook;       // 体の向きから、首だけを横へ回している角度
+        float _headLookTarget;
+
+        /// <summary>首だけを横へ向ける（体の向きからの角度。＋は SetYaw と同じ向き）。0 で元に戻る。うなずく・息の動きに足される。</summary>
+        public void SetHeadLook(float yawDeg)
+        {
+            _headLookTarget = yawDeg;
+        }
+
+        public bool IsHeadTurning => Mathf.Abs(_headLook - _headLookTarget) > 0.01f;
+
         public void SetVisible(bool visible)
         {
             if (_root != null) _root.SetActive(visible);
@@ -1512,7 +1524,8 @@ namespace SoccerLife.Adv
             float spineYaw = 6f * (1f - w) - 9f * s * w;
             float spinePitch = breath * 1.0f;
             float headPitch = breath * 0.5f;
-            float headYaw = 0f;
+            _headLook = Mathf.MoveTowards(_headLook, _headLookTarget, HeadLookSpeedDeg * dt);
+            float headYaw = _headLook;
             float headRoll = 4f * (1f - w) + headSway * 1.1f;
             float armLSpread = 28f + breath * 0.6f;
             float armRSpread = -28f - breath * 0.6f;
