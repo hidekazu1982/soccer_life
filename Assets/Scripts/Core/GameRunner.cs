@@ -140,7 +140,6 @@ namespace SoccerClub.Core
         bool _supportOpen;
         SupportSuggestion _supportOffer;
         // 版 1.82：コーチの特訓の提案（頭上の吹き出しから開く）と、潜在スキルの目覚め（終わった日に自動で開く）。開いている間は日送りを止める。
-        readonly SkillTrainingView _trainingView = new SkillTrainingView();
         bool _trainingOpen;
         bool _awakeOpen;
         // スポンサーの提案も同じ吹き出しで営業部が出てくる。タップで sponsor（契約書）を開き、開いている間は日送りを止める。
@@ -260,11 +259,13 @@ namespace SoccerClub.Core
         void OnApplicationPause(bool paused)
         {
             if (paused) TryAutoSave();
+            NoteTestAutoPlayPause(paused);
         }
 
         void OnApplicationQuit()
         {
             TryAutoSave();
+            QuitTestAutoPlay();
         }
 
         void OnDestroy()
@@ -734,7 +735,8 @@ namespace SoccerClub.Core
         }
 
         static bool AdvPreviewOpen =>
-            (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen())
+            _testResultsOpen
+            || (Main3DHook.IsAdvPreviewOpen != null && Main3DHook.IsAdvPreviewOpen())
             || (Main3DHook.IsTheaterOpen != null && Main3DHook.IsTheaterOpen())
             || (Main3DHook.IsMatchPitchOpen != null && Main3DHook.IsMatchPitchOpen());
 
@@ -896,7 +898,7 @@ namespace SoccerClub.Core
             {
                 UseUiScreen();
                 Player picked;
-                var trainingChoice = _trainingView.DrawProposal(Session, Session.CurrentTrainingProposal, _font, out picked);
+                var trainingChoice = _dialogs.DrawTrainingProposal(Session, Session.CurrentTrainingProposal, _font, out picked);
                 DrawAutoButton(SponsorAutoRect);
                 if (trainingChoice != TrainingChoice.None) ResolveTraining(trainingChoice, picked);
                 GUI.matrix = previousMatrix;
@@ -909,10 +911,10 @@ namespace SoccerClub.Core
                 UseUiScreen();
                 if (Session.PendingAwakening != null)
                 {
-                    if (_trainingView.DrawAwakening(Session, Session.PendingAwakening, _font))
+                    if (_dialogs.DrawSkillAwakening(Session, Session.PendingAwakening, _font))
                     {
                         Session.DismissAwakening();
-                        _trainingView.Clear();
+                        _dialogs.ClearSkillScreens();
                         if (Session.PendingAwakening == null && Session.PendingLearnedSkill == null) CloseAwakening();
                         TryAutoSave();
                     }
@@ -922,10 +924,10 @@ namespace SoccerClub.Core
                     var learned = Session.PendingLearnedSkill;
                     var learnedPlayer = learned != null ? Session.PlayerById(learned.PlayerId) : null;
                     var learnedSkill = learned != null ? SkillCatalog.Find(learned.SkillId) : null;
-                    if (_trainingView.DrawLearnedSkill(Session, learnedPlayer, learnedSkill, _font))
+                    if (_dialogs.DrawSkillLearned(Session, learnedPlayer, learnedSkill, _font))
                     {
                         Session.DismissLearnedSkill();
-                        _trainingView.Clear();
+                        _dialogs.ClearSkillScreens();
                         if (Session.PendingAwakening == null && Session.PendingLearnedSkill == null) CloseAwakening();
                         TryAutoSave();
                     }
@@ -1874,6 +1876,9 @@ namespace SoccerClub.Core
             // 試合（3D）：ピッチ・観客席の見た目と重さの確認。
             var match3d = new Color(0.24f, 0.55f, 0.32f, 1f);
             _debugMenu.Add("試合（3D）", "ピッチを表示", match3d, DebugToggleMatchPitch);
+
+            // テスト自動プレイ（GameRunner.TestAutoPlay.cs）。
+            SetupTestAutoPlayMenu();
         }
 
         bool DebugToggleAdvPreview()
@@ -3509,13 +3514,13 @@ namespace SoccerClub.Core
         void CloseTraining()
         {
             _trainingOpen = false;
-            _trainingView.Clear();
+            _dialogs.ClearSkillScreens();
         }
 
         void CloseAwakening()
         {
             _awakeOpen = false;
-            _trainingView.Clear();
+            _dialogs.ClearSkillScreens();
         }
 
         /// <summary>潜在スキルが目覚めた選手がいて、メイン画面で何も開いていないとき（フルオートでは出さない）。</summary>
@@ -3655,7 +3660,7 @@ namespace SoccerClub.Core
             }
         }
 
-        static int ClubYear(DateTime date)
+        internal static int ClubYear(DateTime date)
         {
             var start = GameSession.SeasonStart;
             int years = date.Year - start.Year;

@@ -159,7 +159,7 @@ namespace SoccerClub.UI
             if (fixture.Home != null) _standsKit = AvatarLibrary.Kit(fixture.Home.EmblemIndex);
             EnsureOpening();
             GUI.color = Color.white;
-            DrawField(true);
+            if (t < OpFocusEnd || !Wants3D()) DrawEmptyPitch(fixture); // 3D の入場は、画面いっぱいの絵を自分で描く
 
             bool viewerHome = fixture.Home == viewer;
             var homeSheet = viewerHome ? viewerSheet : opponentSheet;
@@ -510,6 +510,7 @@ namespace SoccerClub.UI
                 }
             }
 
+            if (Wants3D()) DrawField(true); // 3D の絵が用意できなかったとき
             _opCast.Clear();
             var home = PickFront(homeSheet, 3);
             for (int i = 0; i < home.Count; i++)

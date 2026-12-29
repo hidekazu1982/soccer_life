@@ -118,6 +118,9 @@ namespace SoccerClub.Core
 
         /// <summary>フロントとチームスタッフの上限「リーグLV＋この値」（調整用、0 で無制限）。</summary>
         public int FrontAllowance = FrontLevelCap.DefaultLeagueLevelAllowance;
+
+        /// <summary>チケット代の上限「適正価格×この値」（調整用）。</summary>
+        public double TicketMax = ClubMath.DefaultTicketMaxMultiple;
     }
 
     /// <summary>
@@ -163,6 +166,7 @@ namespace SoccerClub.Core
             GameSession.RivalStrengthScale = Settings.RivalScale > 0d ? Settings.RivalScale : GameSession.DefaultRivalStrengthScale;
             Facility.ClubhouseCostGrowthPermil = Settings.ClubhouseCostGrowthPermil > 1000
                 ? Settings.ClubhouseCostGrowthPermil : Facility.DefaultClubhouseCostGrowthPermil;
+            ClubMath.TicketMaxMultiple = Settings.TicketMax >= 1d ? Settings.TicketMax : ClubMath.DefaultTicketMaxMultiple;
             Session = GameSession.CreateNew(Settings.PlayerClubIndex, Settings.Seed);
             Session.Economy.OnLedger += NoteLedger;
         }

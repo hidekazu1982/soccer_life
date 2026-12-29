@@ -253,6 +253,12 @@ namespace SoccerClub.UI
             else DrawField(attackLeft);
         }
 
+        /// <summary>選手のいないピッチ。3D の設定なら 3D のピッチと観客席、2D の設定か用意できないときは今までの絵。</summary>
+        void DrawEmptyPitch(Fixture fixture)
+        {
+            DrawPicture3D(Wants3D() ? Main3DHook.MatchScene.RenderPitch(fixture.Home, fixture.Away) : null, true);
+        }
+
         static void DrawWhite3D(float alpha)
         {
             GUI.color = new Color(1f, 1f, 1f, alpha);

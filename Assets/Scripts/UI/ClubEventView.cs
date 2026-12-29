@@ -29,6 +29,7 @@ namespace SoccerClub.UI
 
         public bool Draw(ClubStory story, GameSession session, Font font)
         {
+            UiReview.Old("イベントの画面（ClubEventView）");
             if (story == null) return false;
             EnsureStyles(font);
             if (story.Kind == ClubStoryKind.Party)

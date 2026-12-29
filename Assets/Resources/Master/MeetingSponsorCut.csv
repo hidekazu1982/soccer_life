@@ -1,0 +1,12 @@
+﻿# スポンサー打ち切りの報告の台詞。営業部（いなければ秘書）が会議室で2つ話す。3D の劇でも同じ言葉を使う。
+# role: cut.1（切り出し）/ cut.2（終わった契約）
+# condition: any / single（1社だけ）/ multiple（2社以上）/ fallback
+# weight: 選ばれやすさ（1が標準。0で無効）
+# 使える差し込み: {speaker}（話す人）{sponsor}（1社目の名前）{others}（ほか○社。1社だけなら空）{count}（社数）{reason}（解消条件）
+# 台詞の中では半角カンマを使わない（読点「、」を使う）
+role,condition,weight,text
+cut.1,any,1,オーナー、残念なご報告があります。
+cut.1,any,1,オーナー、スポンサーの件で大事なお知らせがあります。
+cut.1,multiple,1,オーナー、残念なご報告です。契約が{count}社分、終わりました。
+cut.2,any,1,{sponsor}{others}との契約が、解消条件に当たったため終わりました。
+cut.2,single,1,{sponsor}との契約が「{reason}」の条件に当たり、終わりました。

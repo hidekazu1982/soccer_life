@@ -135,6 +135,7 @@ namespace SoccerClub.UI
         /// <summary>support_event。キャンセルかレベルアップ（契約する）を返す。</summary>
         public SupportChoice Draw(SupportSuggestion suggestion, GameSession session, Font font)
         {
+            UiReview.Old("サポートの提案");
             if (suggestion == null) return SupportChoice.None;
             EnsureStyles(font);
             EnsureTextures();

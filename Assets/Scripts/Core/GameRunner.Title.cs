@@ -76,7 +76,15 @@ namespace SoccerClub.Core
         {
             if (_bootError != null || !_title.Active)
             {
+                // テスト自動プレイの結果の一覧は、画面いっぱいに出す（開発ビルドだけ）。
+                if (_testResultsOpen)
+                {
+                    DrawTestResults();
+                    return;
+                }
+
                 DrawGameGui();
+                DrawTestAutoPlayBadge();
                 return;
             }
 

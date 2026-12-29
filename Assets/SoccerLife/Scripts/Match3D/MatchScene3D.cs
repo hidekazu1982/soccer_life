@@ -15,6 +15,7 @@ namespace SoccerLife.Match3D
     public sealed class MatchScene3D : MonoBehaviour, IMatchScene3D
     {
         const float IdleCloseSeconds = 3f;
+        const float PitchRefreshSeconds = 1f; // 選手のいないピッチは動かないので、毎コマは描かない
 
         MatchPitchStage _stage;
         int _homeEmblem;
@@ -22,6 +23,8 @@ namespace SoccerLife.Match3D
         MatchResult _result;
         int _round = -1;
         bool _inEntrance;
+        bool _inPitch;
+        float _pitchDrawn;
         int _entranceKey;
         float _lastUse;
         int _renderedFrame = -1;
@@ -82,6 +85,7 @@ namespace SoccerLife.Match3D
             _result = null;
             _round = -1;
             _inEntrance = false;
+            _inPitch = false;
             _entranceKey = 0;
         }
 
@@ -155,6 +159,7 @@ namespace SoccerLife.Match3D
                 bool homeAttacks = duel.AttackClub == result.Home;
                 if (!_stage.ShowMatchScene(id, homeAttacks, MatchSceneCast.Build(_stage, id, result, duel, homeAttacks))) return null;
                 _inEntrance = false;
+                _inPitch = false;
                 _entranceKey = 0;
                 _result = result;
                 _round = round;
@@ -187,6 +192,7 @@ namespace SoccerLife.Match3D
                 var awayLooks = BuildEntranceLooks(awayFive, out var awayKeepers);
                 _stage.ShowEntrance(homeLooks, homeKeepers, awayLooks, awayKeepers);
                 _inEntrance = true;
+                _inPitch = false;
                 _entranceKey = key;
                 _result = null;
                 _round = -1;
@@ -198,6 +204,34 @@ namespace SoccerLife.Match3D
             {
                 _renderedFrame = Time.frameCount;
                 _stage.TickAndRender(Time.deltaTime);
+            }
+
+            return _stage.Texture;
+        }
+
+        public Texture RenderPitch(Club home, Club away)
+        {
+            if (home == null || away == null) return null;
+            if (Main3DHook.IsMatchPitchOpen != null && Main3DHook.IsMatchPitchOpen()) return null;
+            Open(home, away);
+            if (_stage.Texture == null) return null;
+            if (!_inPitch)
+            {
+                _stage.SetView(MatchPitchStage.View.AttackRight); // 前の場面と入場を片づける
+                _inPitch = true;
+                _inEntrance = false;
+                _entranceKey = 0;
+                _result = null;
+                _round = -1;
+                _renderedFrame = -1;
+                _pitchDrawn = -PitchRefreshSeconds;
+            }
+
+            bool stale = !_stage.Texture.IsCreated() || Time.unscaledTime - _pitchDrawn >= PitchRefreshSeconds;
+            if (stale && (Event.current == null || Event.current.type == EventType.Repaint))
+            {
+                _pitchDrawn = Time.unscaledTime;
+                _stage.TickAndRender(0f);
             }
 
             return _stage.Texture;

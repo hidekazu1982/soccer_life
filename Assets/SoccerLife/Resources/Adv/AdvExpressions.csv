@@ -18,3 +18,4 @@ call,呼びかけ,normal,01,-20,laugh,,1,1,smile
 dive,必死,squeeze,05,0,scream_square,,1,0,normal
 closed,目をとじる,closed,06,0,wobble,,1,0,normal
 relief,ほっとする,smile,01,0,open_small,blush,1,0,smile
+regret,くやしい,normal,06,0,hen,,1,1,normal

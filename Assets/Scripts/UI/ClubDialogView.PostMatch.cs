@@ -16,7 +16,7 @@ namespace SoccerClub.UI
     /// ロッカールームの背景の上に、スタジアムダイアログと同じ枠（NcDialog）と看板を置く。
     /// 試合結果：スコアの帯と、出場選手の評価を 2 列 × 7 行。
     /// 順位表：今日の試合の帯と、スタジアムの順位タブと同じ順位表・日程（今日の試合を強調）。
-    /// 試合開催情報：今日の試合の帯と、左に観客、右に収支。
+    /// 試合開催情報は ClubDialogView.FlatMatchInfo.cs（版 2.79 からフラットデザイン）。
     /// </summary>
     public sealed partial class ClubDialogView
     {
@@ -37,20 +37,14 @@ namespace SoccerClub.UI
         const float PmColumnStep = 784f;
         const int PmRowsPerColumn = 8;
 
-        // 試合開催情報
-        static readonly Rect PmSpectators = new Rect(192f, 330f, 740f, 570f);
-        static readonly Rect PmBalance = new Rect(964f, 330f, 764f, 570f);
-
         static readonly Color PmBand = Hex(0xF6EBD0);
         static readonly Color PmWin = Hex(0x9CC8FF);
         static readonly Color PmDraw = Hex(0xFFE27A);
         static readonly Color PmLoss = Hex(0xFFA8A8);
         static readonly Color PmPlus = Hex(0x2F5E9E);
         static readonly Color PmMinus = Hex(0xB03A68);
-        static readonly Color PmNote = Hex(0x8C8073);
 
         GUIStyle _pmScore;
-        GUIStyle _pmBig;
         GUIStyle _pmRating;
         GUIStyle _pmMoney;
         GUIStyle _pmHit;
@@ -312,21 +306,7 @@ namespace SoccerClub.UI
             _stadiumPage = page;
         }
 
-        // =========================================================== 試合開催情報
-
-        public void DrawPostMatchInfo(GameSession session, Fixture fixture, Club club, int coreDelta, int lightDelta, Font font)
-        {
-            EnsurePmStyles(font);
-            DrawPmFrame("試合開催情報");
-            if (fixture == null || club == null) return;
-            bool home = fixture.Home == club;
-            DrawPmTodayStrip(session, fixture, club);
-            DrawPmStripInfo(CompetitionLabel(session, fixture, club) + "　" + fixture.Date.ToString("MM/dd", CultureInfo.InvariantCulture)
-                            + "　" + (home ? "ホームゲーム" : "アウェイゲーム"));
-            DrawPmSpectators(fixture, club, home, coreDelta, lightDelta);
-            DrawPmBalance(fixture, home);
-        }
-
+        /// <summary>見出しの帯が付いた箱（収支報告・試合準備などで使う）。</summary>
         void DrawPmPanel(Rect panel, string title)
         {
             NcBox(panel, PmBand, NcRowLine, 2f, 20f);
@@ -337,132 +317,6 @@ namespace SoccerClub.UI
             style.normal.textColor = NcCream;
             FitNcLabel(new Rect(panel.x + 24f, head.y, panel.width - 48f, head.height), title, style, 26);
             style.normal.textColor = color;
-        }
-
-        /// <summary>左の「観客」：入場者数、チケット代、収容率のバー、サポーターの増減。アウェイは入場者の欄を出さない。</summary>
-        void DrawPmSpectators(Fixture fixture, Club club, bool home, int coreDelta, int lightDelta)
-        {
-            var p = PmSpectators;
-            DrawPmPanel(p, "観客");
-            float x = p.x + 32f;
-            float inner = p.width - 64f;
-            if (home && fixture.StadiumCapacity > 0)
-            {
-                PmSmall(new Rect(x, p.y + 64f, 300f, 32f), "入場者数", NcHeadBrown, 22);
-                string attendance = fixture.Attendance.ToString("N0", CultureInfo.InvariantCulture);
-                var size = _pmBig.CalcSize(new GUIContent(attendance));
-                NcLabel(new Rect(x, p.y + 90f, size.x + 4f, 96f), attendance, _pmBig, NcDarkBrown);
-                PmSmall(new Rect(x + size.x + 12f, p.y + 128f, 60f, 44f), "人", NcDarkBrown, 30);
-
-                PmSmall(new Rect(p.x + 468f, p.y + 64f, 240f, 32f), "チケット代", NcHeadBrown, 22);
-                PmSmall(new Rect(p.x + 468f, p.y + 100f, 240f, 56f), club.TicketPrice.ToString("N0", CultureInfo.InvariantCulture) + "円", NcDarkBrown, 40);
-
-                float rate = Mathf.Clamp01(fixture.Attendance / (float)fixture.StadiumCapacity);
-                var bar = new Rect(x, p.y + 206f, inner, 28f);
-                NcBox(bar, NcListRow, NcRowLine, 2f, 14f);
-                if (rate > 0f)
-                {
-                    var fill = new Rect(bar.x, bar.y, Mathf.Max(28f, bar.width * rate), bar.height);
-                    NcBox(fill, NcYellow, NcDarkBrown, 2f, 14f);
-                }
-
-                string capacity = "収容 " + fixture.StadiumCapacity.ToString("N0", CultureInfo.InvariantCulture) + "人　収容率 "
-                                  + (rate * 100f).ToString("0", CultureInfo.InvariantCulture) + "%";
-                var right = _ncSmallRight;
-                var color = right.normal.textColor;
-                right.normal.textColor = NcText;
-                FitNcLabel(new Rect(x, p.y + 240f, inner, 32f), capacity, right, 22);
-                right.normal.textColor = color;
-            }
-            else
-            {
-                PmSmall(new Rect(x, p.y + 90f, inner, 40f), "アウェイの試合なので、入場者と入場料はありません。", NcHeadBrown, 22);
-            }
-
-            PmSmall(new Rect(x, p.y + 290f, 300f, 32f), "サポーター", NcHeadBrown, 22);
-            DrawPmSupporter(new Rect(x, p.y + 330f, inner, 96f), "コア", club.CoreSupporters + coreDelta, coreDelta);
-            DrawPmSupporter(new Rect(x, p.y + 442f, inner, 96f), "ライト", club.LightSupporters + lightDelta, lightDelta);
-        }
-
-        void DrawPmSupporter(Rect row, string label, int count, int delta)
-        {
-            NcRound(row, NcListRow, 16f);
-            NcOutline(row, NcRowLine, 2f, 16f);
-            var band = new Rect(row.x, row.y, 160f, row.height);
-            NcRound(band, NcHeadBrown, new Vector4(16f, 0f, 0f, 16f));
-            NcLabel(band, label, _ncHeadText, NcCream);
-            var right = _ncCellRight;
-            var color = right.normal.textColor;
-            right.normal.textColor = NcText;
-            FitNcLabel(new Rect(row.x + 176f, row.y, 260f, row.height), Math.Max(0, count).ToString("N0", CultureInfo.InvariantCulture), right, 34);
-            right.normal.textColor = color;
-            PmSmall(new Rect(row.x + 444f, row.y + 26f, 40f, 44f), "人", NcText, 22);
-            string diff = delta > 0 ? "▲ " + delta.ToString("N0", CultureInfo.InvariantCulture)
-                : delta < 0 ? "▼ " + (-delta).ToString("N0", CultureInfo.InvariantCulture)
-                : "± 0";
-            var tint = delta > 0 ? PmPlus : delta < 0 ? PmMinus : NcHeadBrown;
-            NcLabel(new Rect(row.x + 476f, row.y, row.width - 496f, row.height), diff, _pmMoney, tint);
-        }
-
-        /// <summary>右の「収支」：入金は青で＋、出金は赤で−。必要運営費は参考（灰色）。線の下に収支。</summary>
-        void DrawPmBalance(Fixture fixture, bool home)
-        {
-            var p = PmBalance;
-            DrawPmPanel(p, "収支");
-            var appearance = home ? fixture.HomeAppearancePaid : fixture.AwayAppearancePaid;
-            var win = home ? fixture.HomeWinPaid : fixture.AwayWinPaid;
-            float x = p.x + 32f;
-            float width = p.width - 64f;
-            float y = p.y + 64f;
-            BigInteger net;
-            if (home)
-            {
-                y = PmMoneyRow(x, y, width, "入場料", fixture.GateIncome, true);
-                y = PmMoneyRow(x, y, width, "広告費", fixture.AdvertisingSpent, false);
-                y = PmMoneyRow(x, y, width, "運営費", fixture.OperatingPaid, false);
-                y = PmMoneyRow(x, y, width, "出場給", appearance, false);
-                y = PmMoneyRow(x, y, width, "勝利給", win, false);
-                bool short_ = fixture.OperatingPaid < fixture.OperatingRequired;
-                string note = short_ ? "必要運営費（不足：サポーターが減ります）" : "必要運営費（参考）";
-                PmSmall(new Rect(x + 20f, y, width - 300f, PmRowHeight), note, short_ ? PmMinus : PmNote, 22);
-                var right = _ncCellRight;
-                var color = right.normal.textColor;
-                right.normal.textColor = short_ ? PmMinus : PmNote;
-                FitNcLabel(new Rect(x + width - 340f, y, 320f, PmRowHeight), MoneyText.Format(BigInteger.Abs(fixture.OperatingRequired)), right, 24);
-                right.normal.textColor = color;
-                y += PmRowStride;
-                net = fixture.GateIncome - fixture.AdvertisingSpent - fixture.OperatingPaid - appearance - win;
-            }
-            else
-            {
-                y = PmMoneyRow(x, y, width, "出場給", appearance, false);
-                y = PmMoneyRow(x, y, width, "勝利給", win, false);
-                net = -appearance - win;
-            }
-
-            NcRound(new Rect(x, p.y + 448f, width, 3f), NcHeadBrown, 0f);
-            var total = new Rect(x, p.y + 466f, width, 96f);
-            NcRound(total, Color.white, 16f);
-            NcOutline(total, NcYellow, 4f, 16f);
-            PmSmall(new Rect(total.x + 24f, total.y, 200f, total.height), "収支", NcDarkBrown, 30);
-            var big = _pmMoney;
-            int previous = big.fontSize;
-            big.fontSize = 48;
-            var tint = net > 0 ? PmPlus : net < 0 ? PmMinus : NcText;
-            NcLabel(new Rect(total.x + 220f, total.y, total.width - 244f, total.height), SignedMoney(net, true), big, tint);
-            big.fontSize = previous;
-        }
-
-        float PmMoneyRow(float x, float y, float width, string label, BigInteger amount, bool income)
-        {
-            var row = new Rect(x, y, width, PmRowHeight);
-            NcRound(row, NcListRow, 12f);
-            NcOutline(row, NcRowLine, 2f, 12f);
-            PmSmall(new Rect(row.x + 20f, row.y, 260f, row.height), label, NcText, 24);
-            var value = income ? amount : -amount;
-            var tint = value > 0 ? PmPlus : value < 0 ? PmMinus : NcText;
-            NcLabel(new Rect(row.x + 280f, row.y, row.width - 300f, row.height), SignedMoney(value, false), _pmMoney, tint);
-            return y + PmRowStride;
         }
 
         static string SignedMoney(BigInteger value, bool zeroPlain)
@@ -577,10 +431,10 @@ namespace SoccerClub.UI
         {
             if (font != null) _font = font;
             EnsureNcStyles();
+            if (_hit == null) _hit = new GUIStyle(); // ダイアログを 1 度も開いていないうちに使う画面のため
             if (_pmScore != null && _pmFont == _font) return;
             _pmFont = _font;
             _pmScore = new GUIStyle(_ncBold) { fontSize = 96, alignment = TextAnchor.MiddleCenter };
-            _pmBig = new GUIStyle(_ncBold) { fontSize = 72, alignment = TextAnchor.MiddleLeft };
             _pmRating = new GUIStyle(_ncBold) { fontSize = 32, alignment = TextAnchor.MiddleRight };
             _pmMoney = new GUIStyle(_ncBold) { fontSize = 28, alignment = TextAnchor.MiddleRight };
             _pmHit = new GUIStyle(GUIStyle.none);

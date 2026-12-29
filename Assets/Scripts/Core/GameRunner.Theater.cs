@@ -402,22 +402,24 @@ namespace SoccerClub.Core
             return PlayBuilt(request, BuiltTheater.SponsorOffer);
         }
 
-        /// <summary>クラブ会議室の劇の形。A（報告する人）は「左」に正面を向いて立ち、秘書がいれば B として長机の左の席に座る。2 人ともスーツ。</summary>
+        /// <summary>クラブ会議室の劇の形。秘書がいれば B として長机の左の席に座り、A（報告する人）は机の前に立って、2 人で向き合う。いなければ A が「左」に正面を向いて立つ。2 人ともスーツ。</summary>
         static BuiltTheaterRequest MeetingTheater(string id, Club club, StaffMember speaker, string title)
         {
             int emblem = club.EmblemIndex;
             var request = new BuiltTheaterRequest { Id = id, SetName = "クラブ会議室", EmblemIndex = emblem };
             request.Roles.Add(TheaterRole.Of("A", speaker, title, emblem, AvatarOutfit.Suit));
             var secretary = club.Front != null ? club.Front.Secretary : null;
-            if (secretary != null && secretary != speaker)
+            bool pair = secretary != null && secretary != speaker;
+            if (pair)
             {
                 request.Roles.Add(TheaterRole.Of("B", secretary, "秘書", emblem, AvatarOutfit.Suit));
                 request.Commands.Add(new TheaterCommand("B", "登場", "長机（左から）", face: "ふつう"));
                 request.Commands.Add(new TheaterCommand("B", "動き", "座る"));
             }
 
-            request.Commands.Add(new TheaterCommand("A", "登場", "左（左から）", face: "ふつう"));
-            request.Commands.Add(new TheaterCommand("A", "向く", "正面"));
+            request.Commands.Add(new TheaterCommand("A", "登場", pair ? "机の前（右から）" : "左（左から）", face: "ふつう"));
+            request.Commands.Add(new TheaterCommand("A", "向く", pair ? "B" : "正面"));
+            if (pair) request.Commands.Add(new TheaterCommand("B", "向く", "A"));
             return request;
         }
 

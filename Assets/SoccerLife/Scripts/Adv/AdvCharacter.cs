@@ -177,6 +177,7 @@ namespace SoccerLife.Adv
         bool _pauseAtPunctuation;
         float _sayMouthTimer;
         int _sayMouthStep;
+        string _photoMouth; // 写真を撮る間だけ使う口（PoseForPhoto）
         int _sayMouthPrev = -1;
         int _sayMouthSinceClosed; // 段階 0 が続けて出ていない回数
         bool _saying;
@@ -377,8 +378,108 @@ namespace SoccerLife.Adv
                     ApplyHair(MeshOf(r), hairTex);
                 }
                 else if (r.name.StartsWith("adv_face") && _faceMat != null) r.sharedMaterial = _faceMat;
-                else if (r.name.StartsWith("adv_brow") && _browMat != null) r.sharedMaterial = _browMat;
+                else if (r.name.StartsWith("adv_brow") && _browMat != null)
+                {
+                    r.sharedMaterial = _browMat;
+                    var filled = FillBrowBoard(MeshOf(r));
+                    var filter = r.GetComponent<MeshFilter>();
+                    if (filter != null) filter.sharedMesh = filled;
+                    else if (r is SkinnedMeshRenderer board) board.sharedMesh = filled;
+                }
             }
+        }
+
+        static readonly Dictionary<Mesh, Mesh> FilledBrowBoards = new Dictionary<Mesh, Mesh>();
+
+        /// <summary>
+        /// 眉の板には左右とも、眉にかかる穴と切れ込みがあり、眉が欠けて見えていた。ふちの頂点どうしをつないでふさぐ。
+        /// 頂点は増やさないので、骨の重みはそのまま使える。直した形はモデルごとに 1 つだけ作る。
+        /// </summary>
+        static Mesh FillBrowBoard(Mesh src)
+        {
+            const float longestUv = 0.05f; // これより長い辺は作らない（おでこの丸みの中へ沈まないように）
+            if (src == null) return null;
+            if (FilledBrowBoards.TryGetValue(src, out var done) && done != null) return done;
+            if (!src.isReadable)
+            {
+                Debug.LogWarning("[Adv] 眉の板のメッシュが読み取り不可のため、穴をふさげません（FBX の Read/Write を有効にしてください）");
+                return src;
+            }
+
+            var uv = src.uv;
+            var tris = new List<int>(src.triangles);
+            if (uv.Length != src.vertexCount || tris.Count == 0) return src;
+
+            // 法線や UV の都合で分かれた頂点を、絵の上の同じ点としてまとめる
+            var first = new Dictionary<Vector2Int, int>();
+            var point = new int[uv.Length];
+            for (int i = 0; i < uv.Length; i++)
+            {
+                var key = new Vector2Int(Mathf.RoundToInt(uv[i].x * 100000f), Mathf.RoundToInt(uv[i].y * 100000f));
+                if (!first.TryGetValue(key, out point[i])) first[key] = point[i] = i;
+            }
+
+            float Cross(int a, int b, int c)
+            {
+                return (uv[b].x - uv[a].x) * (uv[c].y - uv[a].y) - (uv[b].y - uv[a].y) * (uv[c].x - uv[a].x);
+            }
+
+            float area = 0f;
+            var edges = new HashSet<Vector2Int>();
+            for (int t = 0; t < tris.Count; t += 3)
+            {
+                int a = point[tris[t]], b = point[tris[t + 1]], c = point[tris[t + 2]];
+                area += Cross(a, b, c);
+                edges.Add(new Vector2Int(a, b));
+                edges.Add(new Vector2Int(b, c));
+                edges.Add(new Vector2Int(c, a));
+            }
+            float side = Mathf.Sign(area);
+
+            var border = new List<Vector2Int>();
+            for (int step = 0; step < 64; step++)
+            {
+                border.Clear();
+                foreach (var e in edges)
+                    if (!edges.Contains(new Vector2Int(e.y, e.x))) border.Add(e);
+
+                // へこんだ角のうち、いちばん狭い所からふさぐ
+                float best = longestUv;
+                int p = -1, q = -1, r = -1;
+                foreach (var e in border)
+                    foreach (var f in border)
+                    {
+                        if (f.x != e.y || f.y == e.x || Cross(e.x, e.y, f.y) * side >= -1e-7f) continue;
+                        float width = Vector2.Distance(uv[e.x], uv[f.y]);
+                        if (width >= best) continue;
+                        bool blocked = false;
+                        foreach (var g in border)
+                        {
+                            int o = g.x;
+                            if (o == e.x || o == e.y || o == f.y) continue;
+                            if (Cross(e.x, f.y, o) * side > 1e-9f && Cross(f.y, e.y, o) * side > 1e-9f && Cross(e.y, e.x, o) * side > 1e-9f) blocked = true;
+                        }
+                        if (blocked) continue;
+                        best = width;
+                        p = e.x;
+                        q = f.y;
+                        r = e.y;
+                    }
+                if (p < 0) break;
+                tris.Add(p);
+                tris.Add(q);
+                tris.Add(r);
+                edges.Add(new Vector2Int(p, q));
+                edges.Add(new Vector2Int(q, r));
+                edges.Add(new Vector2Int(r, p));
+            }
+
+            var mesh = UnityEngine.Object.Instantiate(src);
+            mesh.name = src.name + "_filled";
+            mesh.hideFlags = HideFlags.DontSave;
+            mesh.SetTriangles(tris, 0);
+            FilledBrowBoards[src] = mesh;
+            return mesh;
         }
 
         /// <summary>
@@ -513,7 +614,8 @@ namespace SoccerLife.Adv
         }
 
         /// <summary>写真用の決まった姿：立って正面を向き、ふつうの顔。mouthOpen なら「話しているほうの顔」（ふだん口を閉じている人は開いた口、ふだん開いている人は閉じた口。ふだんの顔と交互に出すと口が動いて見える）、eyesClosed なら目を閉じた顔にする。</summary>
-        public void PoseForPhoto(bool mouthOpen, bool eyesClosed = false)
+        /// <returns>撮ってよければ true。目を閉じた絵を頼まれても、まばたきしない表情（笑顔など）なら false。</returns>
+        public bool PoseForPhoto(bool mouthOpen, bool eyesClosed = false, string expression = null)
         {
             _posture = PostureMode.Stand;
             _walkBlend = 0f;
@@ -523,13 +625,26 @@ namespace SoccerLife.Adv
             _talkBounceAmp = 0f;
             _sayText = "";
             SetExpression("normal");
+            if (!string.IsNullOrEmpty(expression)) SetExpression(expression); // 知らない id なら、ふだんの顔のまま
+            var shown = CurrentExpression;
+            bool canShoot = !eyesClosed || shown == null || shown.CanBlink;
             _blinking = eyesClosed;
             _saying = mouthOpen;
-            if (mouthOpen) _sayMouthStep = OwnMouthIsOpen ? 0 : 3;
+            _photoMouth = null;
+            if (mouthOpen)
+            {
+                // 本人の口：閉じた口なら大きく開いた口、もともと開いた口なら閉じた口。笑顔（開いた口）は閉じたほほえみ
+                _sayMouthStep = UsesOwnMouth && !OwnMouthIsOpen ? 3 : 0;
+                // 真剣・くやしい・涙：ふだんの口パクの絵は口の端が上がって笑って見えるので、笑わない口と入れ替える
+                if (!UsesOwnMouth && shown != null && shown.Talk != "smile")
+                    _photoMouth = shown.Mouth == "hen" ? "mouth_o_small" : "mouth_hen";
+            }
             RefreshFace();
+            _photoMouth = null;
             _saying = false;
             _blinking = false;
             ApplyPose(0f);
+            return canShoot;
         }
 
         static Vector3 SafeNormalize(Vector3 v)
@@ -1398,6 +1513,7 @@ namespace SoccerLife.Adv
             {
                 mouthId = "mouth_" + exp.Mouth;
             }
+            if (_photoMouth != null) mouthId = _photoMouth;
             string markId = string.IsNullOrEmpty(exp.Mark) ? "" : ("mark_" + exp.Mark);
             // 怒り（05）と困り（06）の眉は表情のもの。ふだんの眉（01）のときだけ本人の眉にする
             string browId = string.IsNullOrEmpty(exp.Brow) ? "" : ("brow_" + (exp.Brow == "01" ? _face.Brow : exp.Brow));
@@ -1526,7 +1642,7 @@ namespace SoccerLife.Adv
             float headPitch = breath * 0.5f;
             _headLook = Mathf.MoveTowards(_headLook, _headLookTarget, HeadLookSpeedDeg * dt);
             float headYaw = _headLook;
-            float headRoll = 4f * (1f - w) + headSway * 1.1f;
+            float headRoll = headSway * 1.1f; // 立っているときの頭はまっすぐ（前は 4 度かたむけていた。ユーザー指摘でやめた）
             float armLSpread = 28f + breath * 0.6f;
             float armRSpread = -28f - breath * 0.6f;
             float armLPitch = 28f * s * w;

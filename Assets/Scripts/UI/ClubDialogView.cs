@@ -118,7 +118,7 @@ namespace SoccerClub.UI
 
         public Kind Current => _kind;
         public bool IsOpen => _kind != Kind.None;
-        public Rect ActiveBounds => UsesFullScreenFlat ? FlatScreenRect() : _kind == Kind.Stadium || _kind == Kind.Training ? NcDialog : Bounds;
+        public Rect ActiveBounds => UsesFullScreenFlat ? FlatScreenRect() : _kind == Kind.Training ? NcDialog : Bounds;
 
         public void Load()
         {
@@ -188,7 +188,7 @@ namespace SoccerClub.UI
                 return;
             }
 
-            // スタジアムは Figma の main_stadium_dialog（ClubDialogView.NewStadium.cs）。
+            // スタジアムはフラットデザイン（ClubDialogView.FlatStadium.cs、T-112）。
             if (_kind == Kind.Stadium)
             {
                 DrawNewStadium(session, session.PlayerClub);

@@ -2,7 +2,7 @@
 $ErrorActionPreference = "Continue"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $outFile = Join-Path (Join-Path $root "Builds") "power-diag.txt"
-$from = (Get-Date).AddHours(-3)
+$from = (Get-Date).AddHours(-12)
 $out = @("now " + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
 $out += "boot " + (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
 $out += Get-CimInstance Win32_Battery | ForEach-Object { "battery status=$($_.BatteryStatus) charge=$($_.EstimatedChargeRemaining)" }

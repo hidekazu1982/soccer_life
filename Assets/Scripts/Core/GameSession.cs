@@ -779,6 +779,17 @@ namespace SoccerClub.Core
 
         public MonthLedger PendingMonthReport => _pendingReport;
 
+        /// <summary>見た目レビュー用（開発ビルドだけ）。今月の途中までの収支で、報告の画面を開けるようにする。</summary>
+        public bool DebugCreateMonthReport()
+        {
+            if (!UnityEngine.Debug.isDebugBuild || _pendingReport != null) return false;
+            _pendingReport = _month.Copy();
+            _pendingReport.Year = Time.CurrentDate.Year;
+            _pendingReport.Month = Time.CurrentDate.Month;
+            _pendingReport.Coins = PlayerClub != null ? PlayerClub.Coins : 0;
+            return true;
+        }
+
         public bool HasSponsorOffer => _pendingOffer != null;
 
         public SponsorOffer PendingSponsorOffer => _pendingOffer;

@@ -1332,7 +1332,10 @@ namespace SoccerClub.UI
 
         void KeepInZone(Walker walker)
         {
-            if (walker == null || InZone(walker.Zone, walker.Feet)) return;
+            if (walker == null) return;
+            // 画面の大きさが変わって行き先が歩ける範囲の外になると、区画のつなぎ目に集まったまま動けなくなる。行き先も中へ戻す。
+            if (!walker.Direct && !InZone(walker.Zone, walker.Target)) walker.Target = ClampToZone(walker.Zone, walker.Target);
+            if (InZone(walker.Zone, walker.Feet)) return;
             walker.Feet = ClampToZone(walker.Zone, walker.Feet);
         }
 

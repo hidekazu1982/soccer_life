@@ -105,7 +105,7 @@ namespace SoccerClub.UI
             new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>(4);
 
         /// <summary>画面いっぱいのフラット枠を表示しているか（メイン画面の札・ボタンを隠す判定に使う）。</summary>
-        public bool UsesFullScreenFlat => _kind == Kind.Clubhouse || _kind == Kind.Menu;
+        public bool UsesFullScreenFlat => _kind == Kind.Clubhouse || _kind == Kind.Menu || _kind == Kind.Stadium || _kind == Kind.Training;
 
         void ResetFlatTabs()
         {
@@ -391,6 +391,7 @@ namespace SoccerClub.UI
         void DrawFlatText(Rect rect, string text, int maxSize, bool bold, Color color, TextAnchor anchor, int minSize = 12)
         {
             int size = MeasureFitSize(text, Math.Max(8f, rect.width), maxSize, minSize, bold);
+            if (UiReview.Enabled) UiReview.Fitted(text, maxSize, size, MeasureFlatWidth(text, size, bold), rect.width);
             DrawFlatTextRaw(rect, text, size, bold, color, anchor);
         }
 

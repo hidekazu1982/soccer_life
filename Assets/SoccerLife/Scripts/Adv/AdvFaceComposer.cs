@@ -13,6 +13,7 @@ namespace SoccerLife.Adv
     public sealed class AdvFaceComposer : IDisposable
     {
         public const int CanvasSize = 1024;
+        const int BrowTopLimit = 385; // 眉の板の上のふち。これより上へ上げると、太い眉の上が切れる
         const string PartsCsvPath = "Adv/AdvFaceParts";
         const string FaceTexPrefix = "Adv/Face/";
         const string FaceShaderName = "SoccerLife/AdvFace";
@@ -188,6 +189,8 @@ namespace SoccerLife.Adv
             GL.LoadPixelMatrix(0f, CanvasSize, CanvasSize, 0f);
             GL.Clear(false, true, new Color(0f, 0f, 0f, 0f));
 
+            if (browDy < 0 && _parts.TryGetValue(browId, out var part))
+                browDy = Mathf.Max(browDy, Mathf.Min(0, BrowTopLimit - part.Y));
             if (browId.Length > 0) DrawPart(browId, browDy);
 
             GL.PopMatrix();

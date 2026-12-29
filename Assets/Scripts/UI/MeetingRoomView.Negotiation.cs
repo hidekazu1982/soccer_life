@@ -17,30 +17,16 @@ namespace SoccerClub.UI
         /// <summary>「選手詳細」を押したときに DrawNegotiation が返す id（版 1.98）。</summary>
         public const string NegotiationDetailId = "__detail";
 
-        // 版 1.98：交渉の枠は右（GM 側）に出し、左の選手にかぶらないようにする。
-        static readonly Rect NegPanel = new Rect(1000f, 190f, 880f, 600f);
-        static readonly Rect NegGaugePanel = new Rect(1000f, 200f, 880f, 190f);
-        const float NegBarX = 1040f;
-        const float NegBarWidth = 800f;
-        const float NegBarHeight = 48f;
-        const float NegOptionHeight = 64f;
-        const float NegOptionStride = 74f;
+        // 選択肢の枠は右（GM 側）に出し、左の選手にかぶらないようにする。
+        static readonly Rect NegPanel = new Rect(960f, 118f, 912f, 668f);
+        // 結果を待つ間のゲージの札は、2 人の頭にかからないように画面の上へ寄せる。
+        static readonly Rect NegResultPanel = new Rect(440f, 10f, 1040f, 168f);
 
-        static readonly Color NegLeave = ClubDialogView.Hex(0xD9534F);
-        static readonly Color NegStay = ClubDialogView.Hex(0x2F5E9E);
-        static readonly Color NegSign = ClubDialogView.Hex(0x5BAA45);
-        static readonly Color NegFail = ClubDialogView.Hex(0x8E8E93);
-        static readonly Color NegCream = ClubDialogView.Hex(0xFFF8E7);
-        static readonly Color NegDark = ClubDialogView.Hex(0x4A2E14);
-        static readonly Color NegHead = ClubDialogView.Hex(0x6B4423);
-        static readonly Color NegLine = ClubDialogView.Hex(0xE2CFA5);
-        static readonly Color NegRow = ClubDialogView.Hex(0xFFFDF6);
-        static readonly Color NegYellow = ClubDialogView.Hex(0xF5C542);
-        static readonly Color NegDisabled = ClubDialogView.Hex(0xEFE3C8);
-        static readonly Color NegText = ClubDialogView.Hex(0x3B2A1A);
-
-        GUIStyle _negText;
-        GUIStyle _negHit;
+        static readonly Color NegLeave = ClubDialogView.FlatPosGk;
+        static readonly Color NegStay = ClubDialogView.FlatPosDf;
+        static readonly Color NegSign = ClubDialogView.FlatPosFw;
+        static readonly Color NegFail = ClubDialogView.Hex(0x8A97AD);
+        static readonly Color NegDisabled = ClubDialogView.Hex(0xF4F7F9);
 
         /// <summary>選択肢を出す時刻（移籍は GM のあいさつのあと、補強は選手のあいさつのあと）。</summary>
         public static float ChoiceAt(bool transfer)
@@ -53,118 +39,106 @@ namespace SoccerClub.UI
         {
             if (story == null || session == null) return null;
             EnsureStyles(font);
-            EnsureNegStyles();
             bool transfer = story.Kind == ClubStoryKind.Transfer;
             string picked = null;
+            var ink = ClubDialogView.FlatInk;
+            var sub = ClubDialogView.FlatSub;
 
-            ClubDialogView.NcRound(new Rect(NegPanel.x, NegPanel.y + 8f, NegPanel.width, NegPanel.height), new Color(0f, 0f, 0f, 0.25f), 28f);
-            ClubDialogView.NcBox(NegPanel, NegCream, NegDark, 6f, 28f);
-            float x = NegPanel.x;
-            float y = NegPanel.y;
+            FlatParts.Fill(NegPanel, Color.white, 44f);
+            float x = NegPanel.x + 36f;
+            float width = NegPanel.width - 72f;
+            float y = NegPanel.y + 28f;
             int round = Mathf.Min(story.Round + 1, GameSession.NegotiationRounds);
-            NegLabel(new Rect(x + 40f, y + 18f, 300f, 48f),
-                "交渉　" + round.ToString(CultureInfo.InvariantCulture) + " / " + GameSession.NegotiationRounds.ToString(CultureInfo.InvariantCulture) + " 回目",
-                34, NegDark, TextAnchor.MiddleLeft, true);
+            var head = new Rect(x, y, 330f, 60f);
+            FlatParts.Fill(head, ink, 30f);
+            FlatParts.Text(new Rect(head.x + 24f, head.y, head.width - 48f, head.height),
+                "交渉 " + round.ToString(CultureInfo.InvariantCulture) + " / " + GameSession.NegotiationRounds.ToString(CultureInfo.InvariantCulture) + " 回目",
+                30, ClubDialogView.FlatYellow, TextAnchor.MiddleCenter);
             if (autoLeft >= 0f)
-                NegLabel(new Rect(x + 330f, y + 18f, 300f, 48f),
-                    "AUTO：あと " + Mathf.CeilToInt(autoLeft).ToString(CultureInfo.InvariantCulture) + " 秒", 22, NegHead, TextAnchor.MiddleRight, false);
+                FlatParts.Text(new Rect(x + 346f, y, 236f, 60f), "AUTO あと" + Mathf.CeilToInt(autoLeft).ToString(CultureInfo.InvariantCulture) + "秒", 24, sub, TextAnchor.MiddleLeft);
 
             // 選手詳細（左に出す）。開いているときは押した色のまま。
-            var detail = new Rect(NegPanel.xMax - 40f - 180f, y + 18f, 180f, 48f);
-            bool detailOver = detail.Contains(Event.current.mousePosition);
-            ClubDialogView.NcBox(detail, detailOpen || detailOver ? NegYellow : Color.white, NegDark, 3f, 24f);
-            NegLabel(detail, detailOpen ? "詳細を閉じる" : "選手詳細", 24, NegDark, TextAnchor.MiddleCenter, true);
-            if (GUI.Button(detail, GUIContent.none, _negHit))
+            if (FlatParts.Button(new Rect(x + width - 240f, y, 240f, 60f), detailOpen ? "詳細を閉じる" : "選手の詳細", 26,
+                    detailOpen ? ClubDialogView.FlatYellow : ClubDialogView.FlatRightBg, ink))
                 picked = NegotiationDetailId;
 
-            DrawNegGauge(story, y + 76f, -1f);
+            DrawNegGauge(story, new Rect(x, y + 78f, width, 100f), -1f, ink);
 
-            // 選択肢。
+            // 選択肢
             var options = session.NegotiationChoices();
-            float oy = y + 214f;
+            float oy = y + 196f;
             for (int i = 0; i < options.Count && i < 4; i++)
             {
                 var option = options[i];
                 string reason;
                 bool usable = session.NegotiationUsable(option, out reason);
-                var row = new Rect(NegBarX, oy, NegBarWidth, NegOptionHeight);
-                bool over = usable && row.Contains(Event.current.mousePosition);
-                ClubDialogView.NcBox(row, usable ? (over ? Color.white : NegRow) : NegDisabled, usable ? (over ? NegYellow : NegLine) : NegLine, usable && over ? 4f : 2f, 16f);
-                NegLabel(new Rect(row.x + 24f, row.y, 360f, row.height), option.Label, 28, usable ? NegText : NegFail, TextAnchor.MiddleLeft, true);
+                var row = new Rect(x, oy, width, 72f);
+                FlatParts.Fill(row, usable ? ClubDialogView.FlatRightBg : NegDisabled, 36f);
+                FlatParts.Text(new Rect(row.x + 32f, row.y, 262f, row.height), option.Label, 30, usable ? ink : NegFail, TextAnchor.MiddleLeft);
                 string effect = EffectText(option, session.NegotiationEffect(option), transfer);
                 string note = usable ? option.Note : reason;
-                NegLabel(new Rect(row.x + 380f, row.y + 6f, row.width - 404f, 30f), effect, 24, usable ? NegHead : NegFail, TextAnchor.MiddleRight, true);
-                NegLabel(new Rect(row.x + 380f, row.y + 34f, row.width - 404f, 26f), note, 18, usable ? NegHead : NegFail, TextAnchor.MiddleRight, false);
-                if (usable && GUI.Button(row, GUIContent.none, _negHit))
+                if (note == effect) note = null;
+                bool two = !string.IsNullOrEmpty(effect) && !string.IsNullOrEmpty(note);
+                if (!string.IsNullOrEmpty(effect))
+                    FlatParts.Text(new Rect(row.x + 300f, row.y + (two ? 4f : 0f), row.width - 332f, two ? 38f : row.height), effect, 26, usable ? ink : NegFail, TextAnchor.MiddleRight);
+                if (!string.IsNullOrEmpty(note))
+                    FlatParts.Text(new Rect(row.x + 300f, row.y + (two ? 38f : 0f), row.width - 332f, two ? 28f : row.height), note, 20, usable ? sub : NegFail, TextAnchor.MiddleRight);
+                if (usable && GUI.Button(row, GUIContent.none, FlatParts.Hit))
                     picked = option.Id;
-                oy += NegOptionStride;
+                oy += 82f;
             }
 
-            // このまま結果へ。
-            var end = new Rect(NegPanel.center.x - 200f, NegPanel.yMax - 84f, 400f, 64f);
-            bool endOver = end.Contains(Event.current.mousePosition);
-            ClubDialogView.NcBox(end, endOver ? NegYellow : NegCream, NegDark, 4f, 32f);
-            NegLabel(end, story.Round > 0 ? "これで結果を待つ" : "交渉せずに結果を待つ", 28, NegDark, TextAnchor.MiddleCenter, true);
-            if (GUI.Button(end, GUIContent.none, _negHit))
+            // このまま結果へ
+            if (FlatParts.Button(new Rect(NegPanel.center.x - 230f, NegPanel.yMax - 92f, 460f, 68f),
+                    story.Round > 0 ? "これで結果を待つ" : "交渉せずに結果を待つ", 30, ClubDialogView.FlatYellow, ink))
                 picked = NegotiationEndId;
             return picked;
         }
 
-        /// <summary>「交渉中...」から結果までの、針が走るゲージ。</summary>
+        /// <summary>「交渉中...」から結果までの、針が走るゲージ。題字も同じ札の中に出す。</summary>
         void DrawNegotiationResult(ClubStory story, float time, float start, float stop)
         {
             if (story == null || !story.NegotiationDone) return;
-            EnsureNegStyles();
-            ClubDialogView.NcRound(new Rect(NegGaugePanel.x, NegGaugePanel.y + 8f, NegGaugePanel.width, NegGaugePanel.height), new Color(0f, 0f, 0f, 0.25f), 28f);
-            ClubDialogView.NcBox(NegGaugePanel, NegCream, NegDark, 6f, 28f);
+            FlatParts.Fill(NegResultPanel, ClubDialogView.FlatInk, 48f);
+            FlatParts.Text(new Rect(NegResultPanel.x + 40f, NegResultPanel.y + 6f, NegResultPanel.width - 80f, 56f),
+                string.IsNullOrEmpty(_gaugeTitle) ? "交渉中..." : _gaugeTitle, 42, ClubDialogView.FlatYellow, TextAnchor.MiddleCenter);
             float t = Mathf.Clamp01((time - start) / Mathf.Max(0.01f, stop - start));
             float swing = (1f - t) * (1f - t) * 0.5f * Mathf.Sin(t * 22f);
             float needle = Mathf.Clamp01((float)story.Roll + swing);
-            DrawNegGauge(story, NegGaugePanel.y + 20f, needle);
+            DrawNegGauge(story, new Rect(NegResultPanel.x + 48f, NegResultPanel.y + 60f, NegResultPanel.width - 96f, 94f), needle, Color.white);
         }
 
-        /// <summary>ゲージ。左が移籍／獲得、右が残留／失敗。needle が 0 以上なら針を出す。</summary>
-        void DrawNegGauge(ClubStory story, float y, float needle)
+        /// <summary>
+        /// ゲージ。左が移籍／獲得、右が残留／失敗。上の段に見込み、下の段に帯。最初の見込みは帯の細い線で示す。
+        /// needle が 0 以上なら針を出す（文には重ならない）。
+        /// </summary>
+        void DrawNegGauge(ClubStory story, Rect area, float needle, Color text)
         {
             bool transfer = story.Kind == ClubStoryKind.Transfer;
             float chance = Mathf.Clamp01((float)story.Chance);
             int left = Mathf.RoundToInt(chance * 100f);
-            int right = 100 - left;
             var leftColor = transfer ? NegLeave : NegSign;
             var rightColor = transfer ? NegStay : NegFail;
             string leftName = transfer ? "移籍" : "獲得";
             string rightName = transfer ? "残留" : "失敗";
-            NegLabel(new Rect(NegBarX, y, 250f, 44f), leftName + " " + left.ToString(CultureInfo.InvariantCulture) + "%", 30, leftColor, TextAnchor.MiddleLeft, true);
-            NegLabel(new Rect(NegBarX + NegBarWidth - 250f, y, 250f, 44f), rightName + " " + right.ToString(CultureInfo.InvariantCulture) + "%", 30, rightColor, TextAnchor.MiddleRight, true);
+            FlatParts.Text(new Rect(area.x + 6f, area.y, 260f, 44f), leftName + " " + left.ToString(CultureInfo.InvariantCulture) + "%", 32, text, TextAnchor.MiddleLeft);
+            FlatParts.Text(new Rect(area.xMax - 266f, area.y, 260f, 44f), rightName + " " + (100 - left).ToString(CultureInfo.InvariantCulture) + "%", 32, text, TextAnchor.MiddleRight);
             int baseLeft = Mathf.RoundToInt(Mathf.Clamp01((float)story.BaseChance) * 100f);
+            if (baseLeft != left && needle < 0f)
+                FlatParts.Text(new Rect(area.x + 270f, area.y, area.width - 540f, 44f), "最初は " + leftName + " " + baseLeft.ToString(CultureInfo.InvariantCulture) + "%", 22, text, TextAnchor.MiddleCenter);
+
+            const float height = 36f;
+            var bar = new Rect(area.x, area.y + 52f, area.width, height);
+            FlatParts.Fill(bar, chance >= 1f ? leftColor : rightColor, height * 0.5f);
+            if (chance > 0f && chance < 1f)
+                ClubDialogView.NcRound(new Rect(bar.x, bar.y, Mathf.Max(height, bar.width * chance), bar.height), leftColor, new Vector4(height * 0.5f, 0f, 0f, height * 0.5f));
             if (baseLeft != left)
-                NegLabel(new Rect(NegBarX + 250f, y, NegBarWidth - 500f, 44f), "（最初は " + leftName + " " + baseLeft.ToString(CultureInfo.InvariantCulture) + "%）", 22, NegHead, TextAnchor.MiddleCenter, false);
+                FlatParts.Fill(new Rect(bar.x + bar.width * Mathf.Clamp01((float)story.BaseChance) - 2f, bar.y, 4f, bar.height), new Color(1f, 1f, 1f, 0.9f), 0f);
 
-            var bar = new Rect(NegBarX, y + 52f, NegBarWidth, NegBarHeight);
-            ClubDialogView.NcRound(bar, rightColor, NegBarHeight * 0.5f);
-            if (chance > 0f)
-            {
-                float w = bar.width * chance;
-                var leftRect = new Rect(bar.x, bar.y, Mathf.Max(NegBarHeight, w), bar.height);
-                if (chance >= 1f) ClubDialogView.NcRound(bar, leftColor, NegBarHeight * 0.5f);
-                else ClubDialogView.NcRound(leftRect, leftColor, new Vector4(NegBarHeight * 0.5f, 0f, 0f, NegBarHeight * 0.5f));
-            }
-
-            // 最初の見込みの位置に細い線。
-            if (baseLeft != left)
-            {
-                float bx = bar.x + bar.width * Mathf.Clamp01((float)story.BaseChance);
-                ClubDialogView.NcRound(new Rect(bx - 2f, bar.y - 6f, 4f, bar.height + 12f), new Color(1f, 1f, 1f, 0.9f), 0f);
-            }
-
-            ClubDialogView.NcOutline(bar, NegDark, 3f, NegBarHeight * 0.5f);
-
-            if (needle >= 0f)
-            {
-                float nx = bar.x + bar.width * needle;
-                ClubDialogView.NcRound(new Rect(nx - 4f, bar.y - 18f, 8f, bar.height + 36f), NegDark, 4f);
-                ClubDialogView.NcRound(new Rect(nx - 14f, bar.y - 30f, 28f, 20f), NegYellow, 6f);
-            }
+            if (needle < 0f) return;
+            float nx = Mathf.Clamp(bar.x + bar.width * needle, bar.x + 6f, bar.xMax - 6f);
+            FlatParts.Fill(new Rect(nx - 9f, bar.y - 9f, 18f, bar.height + 18f), Color.white, 9f);
+            FlatParts.Fill(new Rect(nx - 5f, bar.y - 5f, 10f, bar.height + 10f), ClubDialogView.FlatYellow, 5f);
         }
 
         /// <summary>不満の知らせの選手名。</summary>
@@ -181,33 +155,6 @@ namespace SoccerClub.UI
             if (option.Cost == "quit") return "獲得しない";
             if (effect == 0) return "";
             return (transfer ? "残留 +" : "獲得 +") + effect.ToString(CultureInfo.InvariantCulture) + "%";
-        }
-
-        void NegLabel(Rect rect, string text, int size, Color color, TextAnchor anchor, bool bold)
-        {
-            _negText.fontSize = size;
-            _negText.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
-            _negText.alignment = anchor;
-            _negText.normal.textColor = color;
-            var content = new GUIContent(text ?? "");
-            while (_negText.fontSize > 12 && _negText.CalcSize(content).x > rect.width)
-                _negText.fontSize -= 2;
-            GUI.Label(rect, content, _negText);
-        }
-
-        void EnsureNegStyles()
-        {
-            if (_negText != null && _negText.font == _font) return;
-            _negText = new GUIStyle(GUI.skin.label)
-            {
-                font = _font,
-                clipping = TextClipping.Overflow,
-                wordWrap = false,
-                padding = new RectOffset(0, 0, 0, 0),
-                margin = new RectOffset(0, 0, 0, 0)
-            };
-            var empty = new RectOffset(0, 0, 0, 0);
-            _negHit = new GUIStyle { margin = empty, padding = empty, border = empty };
         }
     }
 }

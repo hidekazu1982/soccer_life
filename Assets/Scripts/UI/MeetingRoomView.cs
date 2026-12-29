@@ -27,49 +27,15 @@ namespace SoccerClub.UI
         const float OffXBase = -1220f;
         static float OffX => OffXBase - GameRunner.HorizontalEdgeInset;
 
-        // character_message_l / character_message_r（203:2 / 184:40）。枠 800×200（白 90%・角丸 10）、
-        // 上辺に部署 200×60（黒）と名前 400×60（#D1D1D6）を重ね、本文は 720×120 の左寄せ。
-        static readonly Rect LeftBubble = new Rect(112f, 848f, 800f, 200f);
-        static readonly Rect RightBubble = new Rect(1029f, 848f, 800f, 200f);
-        const float PlateY = 818f;
-        const float PlateHeight = 60f;
-        const float DepartmentPlateOffset = 121f;
-        const float DepartmentPlateWidth = 200f;
-        const float DepartmentTextOffset = 150f;
-        const float DepartmentTextWidth = 160f;
-        const float NamePlateOffset = 279f;
-        const float NamePlateWidth = 400f;
-        const float NameTextOffset = 329f;
-        const float NameTextWidth = 300f;
-        const float LineOffsetX = 40f;
-        const float LineOffsetY = 48f;
-        const float LineWidth = 720f;
-        const float LineHeight = 120f;
-        const float BoxRadius = 10f;
-        const float BoxAlpha = 0.9f;
-        static readonly Color NamePlateColor = new Color(0xD1 / 255f, 0xD1 / 255f, 0xD6 / 255f, 1f);
+        // 会話の窓（版 2.81 からフラット。3D の劇と同じ白い窓と、性別の色の名前の札）。AUTO とゲージにかからない高さにする。
+        static readonly Rect LeftBubble = new Rect(112f, 836f, 800f, 172f);
+        static readonly Rect RightBubble = new Rect(944f, 836f, 800f, 172f);
         const string ScoutDepartment = "強化部";
         const string GmDepartment = "GM";
         const string PlayerDepartment = "選手";
 
-        // text（127:143）。上の中央、128px。
-        static readonly Rect Banner = new Rect(640f, 32f, 640f, 155f);
-        // contract_payment（203:40）。枠 1200×280、文は上から 2 行、金額は 2 段（ラベル 200×60 黒、金額 400×60 灰）。
-        static readonly Rect ResultPanel = new Rect(360f, 767f, 1200f, 280f);
-        static readonly Rect ResultMessage = new Rect(360f, 788f, 1200f, 78f);
-        const float AmountLabelX = 681f;
-        const float AmountLabelWidth = 200f;
-        const float AmountLabelTextX = 710f;
-        const float AmountLabelTextWidth = 160f;
-        const float AmountValueX = 839f;
-        const float AmountValueWidth = 400f;
-        const float AmountValueTextX = 909f;
-        const float AmountValueTextWidth = 320f;
-        const float AmountHeight = 60f;
-        const float FirstAmountY = 882f;
-        const float SecondAmountY = 958f;
-        // 移籍金は 1 段だけなので、2 段の真ん中に置く。
-        const float SingleAmountY = 920f;
+        static readonly Rect ResultPanel = new Rect(360f, 700f, 1200f, 300f);
+        static readonly Rect ResultMessage = new Rect(400f, 716f, 1120f, 96f);
 
         public struct Marks
         {
@@ -108,10 +74,6 @@ namespace SoccerClub.UI
         bool _libraryLoaded;
 
         GUIStyle _line;
-        GUIStyle _plateText;
-        GUIStyle _department;
-        GUIStyle _banner;
-        GUIStyle _message;
         Font _font;
 
         public static Marks Timeline(bool success)
@@ -230,6 +192,8 @@ namespace SoccerClub.UI
         public static float ExpiryDuration => ExpiryTimeline().End;
 
         string[] _expiryLines;
+        bool _gaugeShown;      // 交渉のゲージを出している間は、題字もその札の中に出す
+        string _gaugeTitle;
 
         /// <summary>新年あいさつ。秘書が左から入り、あいさつ・チームの話・抱負を話す。</summary>
         public static Marks NewYearTimeline()
@@ -476,14 +440,10 @@ namespace SoccerClub.UI
             return result;
         }
 
-        /// <summary>金額の 1 段を任意の位置に出す（ラベル 200×60 黒、金額 400×60 灰）。</summary>
-        void DrawAmountAt(float x, float y, string caption, System.Numerics.BigInteger amount)
+        /// <summary>金額の 1 段を任意の位置に出す。</summary>
+        static void DrawAmountAt(float x, float y, string caption, System.Numerics.BigInteger amount)
         {
-            float valueX = x + (AmountValueX - AmountLabelX);
-            Fill(new Rect(valueX, y, AmountValueWidth, AmountHeight), NamePlateColor, AmountHeight * 0.5f);
-            GUI.Label(new Rect(valueX + (AmountValueTextX - AmountValueX), y, AmountValueTextWidth, AmountHeight), MoneyText.Format(amount), _plateText);
-            Fill(new Rect(x, y, AmountLabelWidth, AmountHeight), Color.black, AmountHeight * 0.5f);
-            GUI.Label(new Rect(x + (AmountLabelTextX - AmountLabelX), y, AmountLabelTextWidth, AmountHeight), caption, _department);
+            FlatParts.Amount(new Rect(x, y, 600f, 80f), caption, MoneyText.Format(amount));
         }
 
         Player _partner;
@@ -582,7 +542,7 @@ namespace SoccerClub.UI
             float height = 40f + rows * CutRowHeight + (count > CutRowsMax ? 44f : 0f);
             var panel = new Rect(CutPanel.x, CutPanel.y, CutPanel.width, Mathf.Min(CutPanel.height, height));
             GUI.color = Color.white;
-            Fill(panel, new Color(1f, 1f, 1f, BoxAlpha), BoxRadius);
+            FlatParts.Fill(panel, ClubDialogView.FlatInk, 36f);
             float y = panel.y + 20f;
             int shown = 0;
             for (int i = 0; i < notice.Contracts.Count && shown < CutRowsMax; i++)
@@ -682,8 +642,8 @@ namespace SoccerClub.UI
         void EnsureCutStyles()
         {
             if (_cutName != null && _cutName.font == _line.font) return;
-            _cutName = new GUIStyle(_line) { fontSize = 36, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip };
-            _cutNote = new GUIStyle(_line) { fontSize = 26, alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip };
+            _cutName = new GUIStyle(_line) { normal = { textColor = Color.white }, fontSize = 36, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip };
+            _cutNote = new GUIStyle(_line) { normal = { textColor = ClubDialogView.FlatNavSub }, fontSize = 26, alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip };
         }
 
         public void Clear()
@@ -770,6 +730,8 @@ namespace SoccerClub.UI
             // 版 1.98：交渉の選択肢を出している間は、GM が問いかける（台詞の時計は ChoiceAt で止まっている）。
             float choiceAt = ChoiceAt(transfer);
             bool negotiating = session != null && session.NegotiationOpen && time >= choiceAt - 0.01f;
+            _gaugeShown = !negotiating && story.NegotiationDone && time >= choiceAt && time < marks.ResultEnd + LineSeconds;
+            _gaugeTitle = null;
             if (negotiating)
             {
                 string gmName = _gm != null && !string.IsNullOrEmpty(_gm.Name) ? _gm.Name : "GM";
@@ -783,6 +745,7 @@ namespace SoccerClub.UI
             // 版 1.98：「交渉中...」から結果まで、ゲージの上を針が走って止まる。
             if (!negotiating && time >= choiceAt && time < marks.ResultEnd + LineSeconds)
                 DrawNegotiationResult(story, time, choiceAt, marks.NegotiateEnd);
+            _gaugeShown = false;
             if (transfer && outcome && time >= marks.PlayerReactEnd)
             {
                 DrawBanner("移籍決定");
@@ -1190,14 +1153,22 @@ namespace SoccerClub.UI
             if (bubble == LeftBubble) _leftTalkingNext = true;
             else if (bubble == RightBubble) _rightTalkingNext = true;
             GUI.color = Color.white;
-            Fill(bubble, new Color(1f, 1f, 1f, BoxAlpha), BoxRadius);
-            if (!string.IsNullOrEmpty(line))
-                GUI.Label(new Rect(bubble.x + LineOffsetX, bubble.y + LineOffsetY, LineWidth, LineHeight), line, _line);
+            FlatParts.Speech(bubble, department, name, SpeakerColor(department, name), line);
+        }
 
-            Fill(new Rect(bubble.x + NamePlateOffset, PlateY, NamePlateWidth, PlateHeight), NamePlateColor, PlateHeight * 0.5f);
-            GUI.Label(new Rect(bubble.x + NameTextOffset, PlateY, NameTextWidth, PlateHeight), name ?? "", _plateText);
-            Fill(new Rect(bubble.x + DepartmentPlateOffset, PlateY, DepartmentPlateWidth, PlateHeight), Color.black, PlateHeight * 0.5f);
-            GUI.Label(new Rect(bubble.x + DepartmentTextOffset, PlateY, DepartmentTextWidth, PlateHeight), department ?? "", _department);
+        /// <summary>名前の札の色。話す人の性別で決める（結果のお知らせは紺）。</summary>
+        Color SpeakerColor(string department, string name)
+        {
+            if (department == "結果") return ClubDialogView.FlatInk;
+            if (department == PlayerDepartment)
+            {
+                var player = _partner != null && _partner.Name == name ? _partner : _focus;
+                return player != null ? FlatParts.Of(player.Gender) : ClubDialogView.FlatInk;
+            }
+
+            foreach (var staff in new[] { _scout, _gm, _secretary, _noticeSpeaker, _cutSpeaker })
+                if (staff != null && staff.Name == name) return FlatParts.Of(staff.Gender);
+            return ClubDialogView.FlatInk;
         }
 
         /// <summary>UiFitMatrix の基準座標で、実際の画面全体を表す矩形。16:9 ちょうどなら 0,0,1920,1080。</summary>
@@ -1215,37 +1186,29 @@ namespace SoccerClub.UI
 
         void DrawBanner(string text)
         {
-            GUI.Label(Banner, text ?? "", _banner);
+            if (_gaugeShown) _gaugeTitle = text; // ゲージの札の中に出す
+            else FlatParts.Title(text);
         }
 
         void DrawResultPanel(string message)
         {
             GUI.color = Color.white;
-            Fill(ResultPanel, new Color(1f, 1f, 1f, BoxAlpha), BoxRadius);
-            GUI.Label(ResultMessage, message, _message);
+            FlatParts.Fill(ResultPanel, Color.white, 40f);
+            FlatParts.Wrapped(ResultMessage, message, 32, 22, ClubDialogView.FlatInk, TextAnchor.MiddleCenter);
         }
 
         void DrawSuccess(ClubStory story)
         {
             var total = story.Fee + story.Salary;
             DrawResultPanel("獲得成功です！\n契約金と年俸、合わせて" + MoneyText.Format(total) + "を強化費から支払います。");
-            DrawAmount(FirstAmountY, "契約金", story.Fee);
-            DrawAmount(SecondAmountY, "年俸", story.Salary);
+            FlatParts.Amount(new Rect(560f, 824f, 800f, 72f), "契約金", MoneyText.Format(story.Fee));
+            FlatParts.Amount(new Rect(560f, 908f, 800f, 72f), "年俸", MoneyText.Format(story.Salary));
         }
 
         void DrawTransferDialog(ClubStory story)
         {
             DrawResultPanel("移籍が決定しました。\n移籍金が支払われます。");
-            DrawAmount(SingleAmountY, "移籍金", story.Fee);
-        }
-
-        /// <summary>金額の 1 段。灰色の金額の帯の左端に、黒いラベルの帯を重ねる。</summary>
-        void DrawAmount(float y, string caption, System.Numerics.BigInteger amount)
-        {
-            Fill(new Rect(AmountValueX, y, AmountValueWidth, AmountHeight), NamePlateColor, AmountHeight * 0.5f);
-            GUI.Label(new Rect(AmountValueTextX, y, AmountValueTextWidth, AmountHeight), MoneyText.Format(amount), _plateText);
-            Fill(new Rect(AmountLabelX, y, AmountLabelWidth, AmountHeight), Color.black, AmountHeight * 0.5f);
-            GUI.Label(new Rect(AmountLabelTextX, y, AmountLabelTextWidth, AmountHeight), caption, _department);
+            FlatParts.Amount(new Rect(560f, 860f, 800f, 80f), "移籍金", MoneyText.Format(story.Fee));
         }
 
         void EnsureCast(ClubStory story, GameSession session)
@@ -1378,6 +1341,7 @@ namespace SoccerClub.UI
 
         void EnsureStyles(Font font)
         {
+            FlatParts.Prepare(font);
             if (_line != null && _font == font) return;
             _font = font;
             var label = new GUIStyle(GUI.skin.label)
@@ -1392,10 +1356,6 @@ namespace SoccerClub.UI
                 normal = { textColor = Color.black }
             };
             _line = new GUIStyle(label) { alignment = TextAnchor.MiddleLeft, wordWrap = true };
-            _plateText = new GUIStyle(label);
-            _department = new GUIStyle(label) { normal = { textColor = Color.white } };
-            _banner = new GUIStyle(label) { fontSize = 128, fontStyle = FontStyle.Bold };
-            _message = new GUIStyle(label) { alignment = TextAnchor.UpperCenter };
         }
 
         static float Move(float from, float to, float start, float time)

@@ -96,6 +96,7 @@ namespace SoccerLife.Adv
         static readonly int[] MaleBrowWeights = { 26, 14, 12, 24, 6, 18 };
         static readonly int[] FemaleBrowWeights = { 32, 5, 32, 16, 12, 3 };
         static readonly int[] MouthWeights = { 26, 20, 16, 4, 12, 6, 12, 4 };                // 01〜08
+        const int SmirkMouth = 6; // 07（ニヤリ）は使わない（ユーザー決定）。当たった人は 01 にする。重みを変えると、ほかの人の口まで変わる
 
         // 黒・茶・ヘーゼル・緑・青・灰・紫・金
         static readonly Color[] EyeColors =
@@ -113,12 +114,14 @@ namespace SoccerLife.Adv
         {
             string name = displayName ?? "";
             string sex = male ? "m" : "w";
+            int mouth = PickWeighted("口" + name, MouthWeights);
+            if (mouth == SmirkMouth) mouth = 0;
             return new AdvFace
             {
                 Eye = sex + (PickWeighted("目" + name, male ? MaleEyeWeights : FemaleEyeWeights) + 1).ToString("00"),
                 EyeColor = PickWeighted("目の色" + name, EyeColorWeights),
                 Brow = BrowIds[PickWeighted("眉" + name, male ? MaleBrowWeights : FemaleBrowWeights)],
-                Mouth = sex + (PickWeighted("口" + name, MouthWeights) + 1).ToString("00"),
+                Mouth = sex + (mouth + 1).ToString("00"),
             };
         }
 

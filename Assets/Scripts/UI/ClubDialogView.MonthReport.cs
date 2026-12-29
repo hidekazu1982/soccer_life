@@ -4,48 +4,49 @@ using SoccerClub.Core;
 using SoccerClub.Data;
 using SoccerClub.Economy;
 using UnityEngine;
-using Vector4 = UnityEngine.Vector4;
 
 namespace SoccerClub.UI
 {
     /// <summary>
-    /// 月初の収支報告（版 1.65。Figma の month_report）。試合開催情報と同じ枠（ロッカールームの背景、ダイアログ、看板）。
-    /// 左上に「YYYY年 M月の収支」、右に「毎月1日に前の月をお知らせ　リーグLV n」。
-    /// 左の「収入」（スポンサー料・グッズ売上・入場料・放映権料・賞金・その他）と右の「支出」（7 項目）を並べ、
-    /// それぞれ下に合計（黄色の縁）。いちばん下に「今月の収支」（黄色の縁）と「資金」（クリームの縁）。
+    /// 月初の収支報告（版 2.81 からフラットデザイン。枠は試合開催情報と同じ）。
+    /// 左：何月の収支か、収支の合計、収入と支出の大きさ比べ、資金。右：収入 6 項目と支出 7 項目、いちばん下にそれぞれの合計。
+    /// 右下の「次へ」・ゲージ・AUTO は GameRunner.DrawMonthReportChrome が描く。
     /// </summary>
     public sealed partial class ClubDialogView
     {
-        static readonly Rect MrIncome = new Rect(192f, 326f, 740f, 500f);
-        static readonly Rect MrExpense = new Rect(964f, 326f, 764f, 500f);
-        const float MrRowsTop = 62f;
-        const float MrRowHeight = 44f;
-        const float MrRowStride = 48f;
-        const float MrTotalHeight = 72f;
-        const float MrFootY = 840f;
-        const float MrFootHeight = 84f;
+        const float MrRowHeight = 78f;
+        const float MrRowStride = 88f;
+        const float MrColumnWidth = 480f;
 
         public void DrawMonthReport(GameSession session, MonthLedger report, Font font)
         {
             EnsurePmStyles(font);
-            DrawPmFrame("収支報告");
+            DrawFlatBackdrop(FlatFrontSlab, FlatFrontBand);
+            DrawFlatPlainBar("収支報告", session != null ? "リーグLV" + session.LeagueLevel.ToString(CultureInfo.InvariantCulture) : "");
             if (report == null) return;
 
-            // 左上の帯：「YYYY年 M月の収支」
-            string month = report.Year.ToString(CultureInfo.InvariantCulture) + "年 " + report.Month.ToString(CultureInfo.InvariantCulture) + "月の収支";
-            var bold = _ncCellLeft;
-            int previousSize = bold.fontSize;
-            bold.fontSize = 22;
-            float w = bold.CalcSize(new GUIContent(month)).x;
-            bold.fontSize = previousSize;
-            var strip = new Rect(PmStrip.x, PmStrip.y, w + 44f, PmStrip.height);
-            NcBox(strip, PmBand, NcRowLine, 2f, 24f);
-            PmSmall(new Rect(strip.x + 22f, strip.y, w + 4f, strip.height), month, NcHeadBrown, 22);
-            string info = "毎月1日に前の月をお知らせ";
-            if (session != null) info += "　リーグLV " + session.LeagueLevel.ToString(CultureInfo.InvariantCulture);
-            DrawPmStripInfo(info);
+            DrawFlatText(new Rect(56f, 112f, 700f, 76f),
+                report.Year.ToString(CultureInfo.InvariantCulture) + "年 " + report.Month.ToString(CultureInfo.InvariantCulture) + "月", 54, true, Color.white, TextAnchor.MiddleLeft);
 
-            DrawMrPanel(MrIncome, "収入", true, new[]
+            var balance = new Rect(48f, 208f, 756f, 196f);
+            NcRound(balance, Color.white, 48f);
+            DrawFlatText(new Rect(balance.x + 40f, balance.y + 20f, 400f, 44f), "この月の収支", 28, true, FlatSub, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(balance.x + 40f, balance.y + 66f, balance.width - 80f, 110f), SignedMoney(report.Balance, true), 80, true,
+                report.Balance < 0 ? FmMinus : report.Balance > 0 ? FmPlus : FlatInk, TextAnchor.MiddleRight);
+
+            var compare = new Rect(48f, 428f, 716f, 256f);
+            NcRound(compare, Color.white, 48f);
+            var most = BigInteger.Max(BigInteger.One, BigInteger.Max(report.Income, report.Expense));
+            DrawMrBar(new Rect(compare.x + 40f, compare.y + 24f, compare.width - 80f, 96f), "収入", report.Income, most, FmPlus);
+            DrawMrBar(new Rect(compare.x + 40f, compare.y + 134f, compare.width - 80f, 96f), "支出", report.Expense, most, FmMinus);
+
+            var coins = new Rect(48f, 708f, 670f, 124f);
+            NcRound(coins, FlatInk, 62f);
+            DrawFlatText(new Rect(coins.x + 48f, coins.y, 140f, coins.height), "資金", 34, true, FlatYellow, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(coins.x + 190f, coins.y, coins.width - 238f, coins.height), MoneyText.Format(report.Coins), 52, true, Color.white, TextAnchor.MiddleRight);
+            DrawFlatText(new Rect(60f, 852f, 640f, 44f), "毎月1日に、前の月をお知らせします", 24, true, Color.white, TextAnchor.MiddleLeft);
+
+            DrawMrColumn(892f, "収入", FmPlus, report.Income, new[]
             {
                 new MrLine("スポンサー料", report.Sponsor),
                 new MrLine("グッズ売上", report.Goods),
@@ -53,9 +54,8 @@ namespace SoccerClub.UI
                 new MrLine("放映権料", report.Broadcast),
                 new MrLine("賞金", report.Prize),
                 new MrLine("その他", report.Other)
-            }, "収入合計", report.Income);
-
-            DrawMrPanel(MrExpense, "支出", false, new[]
+            }, 1);
+            DrawMrColumn(1392f, "支出", FmMinus, report.Expense, new[]
             {
                 new MrLine("運営費", report.Operating),
                 new MrLine("広告費", report.Advertising),
@@ -64,20 +64,7 @@ namespace SoccerClub.UI
                 new MrLine("年俸", report.SquadWages),
                 new MrLine("フロント年俸", report.FrontWages),
                 new MrLine("強化費", report.Reinforcement)
-            }, "支出合計", report.Expense);
-
-            var balance = new Rect(MrIncome.x, MrFootY, MrIncome.width, MrFootHeight);
-            DrawMrTotal(balance, "今月の収支", report.Balance, NcYellow, true);
-            var coins = new Rect(MrExpense.x, MrFootY, MrExpense.width, MrFootHeight);
-            NcRound(new Rect(coins.x, coins.y + 4f, coins.width, coins.height), NcShade(0.15f), 16f);
-            NcRound(coins, Color.white, 16f);
-            NcOutline(coins, NcRowLine, 4f, 16f);
-            PmSmall(new Rect(coins.x + 24f, coins.y, 200f, coins.height), "資金", NcDarkBrown, 30);
-            var big = _pmMoney;
-            int previous = big.fontSize;
-            big.fontSize = 44;
-            NcLabel(new Rect(coins.x + 200f, coins.y, coins.width - 224f, coins.height), MoneyText.Format(report.Coins), big, NcDarkBrown);
-            big.fontSize = previous;
+            }, -1);
         }
 
         struct MrLine
@@ -92,44 +79,35 @@ namespace SoccerClub.UI
             }
         }
 
-        void DrawMrPanel(Rect panel, string title, bool income, MrLine[] lines, string totalLabel, BigInteger total)
+        void DrawMrBar(Rect area, string label, BigInteger value, BigInteger most, Color color)
         {
-            DrawPmPanel(panel, title);
-            float x = panel.x + 32f;
-            float width = panel.width - 64f;
-            float y = panel.y + MrRowsTop;
-            for (int i = 0; i < lines.Length; i++)
-            {
-                var row = new Rect(x, y, width, MrRowHeight);
-                NcRound(row, NcListRow, 12f);
-                NcOutline(row, NcRowLine, 2f, 12f);
-                PmSmall(new Rect(row.x + 20f, row.y, 260f, row.height), lines[i].Label, NcText, 22);
-                var value = income ? lines[i].Amount : -lines[i].Amount;
-                var tint = value > 0 ? PmPlus : value < 0 ? PmMinus : NcText;
-                var money = _pmMoney;
-                int previous = money.fontSize;
-                money.fontSize = 26;
-                NcLabel(new Rect(row.x + 280f, row.y, row.width - 300f, row.height), SignedMoney(value, true), money, tint);
-                money.fontSize = previous;
-                y += MrRowStride;
-            }
-
-            var box = new Rect(x, panel.yMax - 16f - MrTotalHeight, width, MrTotalHeight);
-            DrawMrTotal(box, totalLabel, income ? total : -total, NcYellow, false);
+            DrawFlatText(new Rect(area.x, area.y, 160f, 50f), label, 28, true, FlatSub, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(area.x + 160f, area.y, area.width - 160f, 50f), MoneyText.Format(value), 36, true, FlatInk, TextAnchor.MiddleRight);
+            var bar = new Rect(area.x, area.y + 58f, area.width, 24f);
+            NcRound(bar, FlatTrack, 12f);
+            float rate = Mathf.Clamp01((float)((double)value / (double)most));
+            if (rate > 0f) NcRound(new Rect(bar.x, bar.y, Mathf.Max(24f, bar.width * rate), bar.height), color, 12f);
         }
 
-        void DrawMrTotal(Rect box, string label, BigInteger value, Color line, bool shadow)
+        void DrawMrColumn(float x, string title, Color color, BigInteger total, MrLine[] lines, int sign)
         {
-            if (shadow) NcRound(new Rect(box.x, box.y + 4f, box.width, box.height), NcShade(0.15f), 16f);
-            NcRound(box, Color.white, 16f);
-            NcOutline(box, line, 4f, 16f);
-            PmSmall(new Rect(box.x + 24f, box.y, 240f, box.height), label, NcDarkBrown, 28);
-            var big = _pmMoney;
-            int previous = big.fontSize;
-            big.fontSize = box.height >= 80f ? 44 : 38;
-            var tint = value > 0 ? PmPlus : value < 0 ? PmMinus : NcText;
-            NcLabel(new Rect(box.x + 240f, box.y, box.width - 264f, box.height), SignedMoney(value, true), big, tint);
-            big.fontSize = previous;
+            var head = new Rect(x, 108f, 150f, 52f);
+            NcRound(head, color, 26f);
+            DrawFlatText(head, title, 28, true, Color.white, TextAnchor.MiddleCenter);
+            float y = 176f;
+            for (int i = 0; i < lines.Length; i++, y += MrRowStride)
+            {
+                var row = new Rect(x, y, MrColumnWidth, MrRowHeight);
+                NcRound(row, Color.white, MrRowHeight * 0.5f);
+                DrawFlatText(new Rect(row.x + 32f, row.y, 176f, row.height), lines[i].Label, 26, true, FlatInk, TextAnchor.MiddleLeft);
+                DrawFlatText(new Rect(row.x + 212f, row.y, row.width - 244f, row.height), SignedMoney(lines[i].Amount * sign, true), 30, true,
+                    lines[i].Amount == 0 ? FlatSub : color, TextAnchor.MiddleRight);
+            }
+
+            var sum = new Rect(x, 806f, MrColumnWidth, 104f);
+            NcRound(sum, FlatInk, 52f);
+            DrawFlatText(new Rect(sum.x + 36f, sum.y, 120f, sum.height), "合計", 30, true, FlatYellow, TextAnchor.MiddleLeft);
+            DrawFlatText(new Rect(sum.x + 156f, sum.y, sum.width - 192f, sum.height), SignedMoney(total * sign, true), 42, true, Color.white, TextAnchor.MiddleRight);
         }
     }
 }

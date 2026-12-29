@@ -593,8 +593,14 @@ namespace SoccerClub.Data
         /// <summary>チケットの下限。円。</summary>
         public const int TicketMinYen = 500;
 
-        /// <summary>チケットの上限は、適正価格のこの倍数。</summary>
-        public const double TicketMaxMultiple = 5d;
+        /// <summary>
+        /// チケットの上限は、適正価格のこの倍数。版 2.79 で 5 → 3（広告の客が多いと上限に張り付き、高いのに席が空いたため。
+        /// 300 年 × 3 本のシミュレーターで 5・3.5・3・2.5 を比べて決めた）。
+        /// </summary>
+        public const double DefaultTicketMaxMultiple = 3d;
+
+        /// <summary>シミュレーターが比べるときだけ変える（終わったら Default に戻す）。</summary>
+        public static double TicketMaxMultiple = DefaultTicketMaxMultiple;
 
         /// <summary>チケット価格の丸め単位。円。</summary>
         public const int TicketUnitYen = 100;

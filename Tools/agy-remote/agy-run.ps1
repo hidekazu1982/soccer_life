@@ -39,6 +39,28 @@ if ($text -eq "diag") {
     exit 0
 }
 
+if ($text -eq "hibernate-test") {
+    & (Join-Path $PSScriptRoot "hibernate-test.ps1")
+    Write-Status "HIBERNATE 試しが終わった（hibernate-test.txt を見る）"
+    exit 0
+}
+
+if ($text -eq "power-set") {
+    & (Join-Path (Split-Path $PSScriptRoot -Parent) "pc-wake\power-set.ps1")
+    Write-Status "POWER 電源の設定を変えた（pc-wake-status.txt を見る）"
+    exit 0
+}
+
+# stay なら、今から起こしておく（作業が1時間無ければ休止状態に戻る）。起きているあいだに Claude が作業を始めるとき用
+if ($text -eq "stay") {
+    try {
+        Set-Content -LiteralPath "G:\マイドライブ\game\soccer_life\PC起動\wake-request.txt" -Value "1" -Encoding ASCII
+        Start-ScheduledTask -TaskName "soccer_life PC 起床確認"
+        Write-Status "STAY 起こしておくのを始めた"
+    } catch { Write-Status "STAY FAILED $($_.Exception.Message)" }
+    exit 0
+}
+
 if ($text -eq "unity") {
     try { Write-Status ("UNITY " + (& (Join-Path $PSScriptRoot "start-unity.ps1"))) }
     catch { Write-Status "UNITY FAILED $($_.Exception.Message)" }

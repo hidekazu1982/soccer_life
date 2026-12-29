@@ -20,6 +20,7 @@ namespace SoccerClub.Core
     /// <summary>
     /// メイン画面の拾えるアイコン（版 1.65）。お金はリーグの放映権料（月額）の 1 日分（最低 1 万円、万円で丸め）。
     /// OFF・DEF・STA は、その選手の練習 1 回分（基礎 10 × 練習効果）を足す。調子と乱数はかけない。
+    /// 足す量は四捨五入した整数（最低 1。版 2.79）。画面に出る数と、詳細で増える数が同じになる。
     /// 1 日に出るのは PickupsPerDay 個まで（日が進まないまま待っても増えない）。
     /// </summary>
     public sealed partial class GameSession
@@ -59,10 +60,11 @@ namespace SoccerClub.Core
             double stamina;
             ClubMath.PracticeMultiplier(PlayerClub, player, out offenseDefense, out stamina);
             double multiplier = kind == PickupKind.Stamina ? stamina : offenseDefense;
-            gain = Math.Round(ClubMath.TrainingBaseAdd * Math.Max(0d, multiplier), 1, MidpointRounding.AwayFromZero);
-            if (gain <= 0d) gain = 0.1d;
+            gain = ClubMath.TrainingBaseAdd * Math.Max(0d, multiplier);
             // 版 1.81：攻撃は 1 つの能力にまとめて入れるので 3 倍。
             if (Player.IsAttackStat(PickupStat(kind))) gain *= Player.AttackSplitFactor;
+            // 版 2.79：3 倍したあとで整数にする（小数を出さない）。
+            gain = Math.Max(1d, Math.Round(gain, MidpointRounding.AwayFromZero));
             player.ApplyStatGrowth(PickupStat(kind), gain);
             playerName = player.Name;
             return true;

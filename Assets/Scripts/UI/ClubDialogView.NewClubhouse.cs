@@ -545,6 +545,7 @@ namespace SoccerClub.UI
         /// <summary>枠：影、ダイアログ、ステッチ、看板の見出し。</summary>
         void DrawNcFrame(string title = "クラブハウス")
         {
+            UiReview.Old("木の枠の画面「" + title + "」");
             NcRound(new Rect(NcDialog.x, NcDialog.y + 10f, NcDialog.width, NcDialog.height), NcShade(0.3f), 36f);
             NcBox(NcDialog, NcCream, NcDarkBrown, 6f, 36f);
             NcDashedRect(NcStitch, NcStitchColor, 3f, 24f, 14f, 10f);
@@ -675,6 +676,7 @@ namespace SoccerClub.UI
             var content = new GUIContent(text);
             while (style.fontSize > 12 && style.CalcSize(content).x > rect.width)
                 style.fontSize -= 2;
+            if (UiReview.Enabled) UiReview.Fitted(text, size, style.fontSize, style.CalcSize(content).x, rect.width);
             GUI.Label(rect, content, style);
             style.fontSize = previous;
         }

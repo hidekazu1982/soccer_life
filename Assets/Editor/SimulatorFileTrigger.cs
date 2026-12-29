@@ -16,6 +16,7 @@ namespace SoccerClub.EditorTools
     /// / steps=1.15,1.08（優勝時の相手強化倍率。並べると、倍率ごとに seed から runs 本ずつ回す）
     /// / train=1.08,1.1（練習施設の費用の伸び。steps と組み合わせた全通りを回す）
     /// / front=5,10,20（フロントとチームスタッフの上限「リーグLV＋値」。0 で無制限）
+    /// / ticket=5,3（チケット代の上限「適正価格×値」）
     /// </summary>
     [InitializeOnLoad]
     static class SimulatorFileTrigger
@@ -44,6 +45,7 @@ namespace SoccerClub.EditorTools
         static readonly List<double> _supports = new List<double>();
         static readonly List<double> _firsts = new List<double>();
         static readonly List<double> _fronts = new List<double>();
+        static readonly List<double> _tickets = new List<double>();
         static readonly List<double[]> _combos = new List<double[]>();
         static int _stepIndex;
         static readonly System.Text.StringBuilder _log = new System.Text.StringBuilder();
@@ -86,6 +88,7 @@ namespace SoccerClub.EditorTools
             _supports.Clear();
             _firsts.Clear();
             _fronts.Clear();
+            _tickets.Clear();
             try
             {
                 foreach (var raw in File.ReadAllLines(RequestPath))
@@ -94,9 +97,9 @@ namespace SoccerClub.EditorTools
                     int eq = line.IndexOf('=');
                     if (eq <= 0) continue;
                     var key = line.Substring(0, eq).Trim().ToLowerInvariant();
-                    if (key == "steps" || key == "train" || key == "house" || key == "rival" || key == "base" || key == "relief" || key == "allow" || key == "support" || key == "first" || key == "front")
+                    if (key == "steps" || key == "train" || key == "house" || key == "rival" || key == "base" || key == "relief" || key == "allow" || key == "support" || key == "first" || key == "front" || key == "ticket")
                     {
-                        var list = key == "steps" ? _steps : key == "train" ? _trains : key == "house" ? _houses : key == "rival" ? _rivals : key == "base" ? _bases : key == "relief" ? _reliefs : key == "allow" ? _allows : key == "support" ? _supports : key == "first" ? _firsts : _fronts;
+                        var list = key == "steps" ? _steps : key == "train" ? _trains : key == "house" ? _houses : key == "rival" ? _rivals : key == "base" ? _bases : key == "relief" ? _reliefs : key == "allow" ? _allows : key == "support" ? _supports : key == "first" ? _firsts : key == "ticket" ? _tickets : _fronts;
                         foreach (var part in line.Substring(eq + 1).Split(','))
                         {
                             double step;
@@ -131,7 +134,9 @@ namespace SoccerClub.EditorTools
                 if (_supports.Count == 0) _supports.Add(0d);
                 if (_firsts.Count == 0) _firsts.Add(GameSession.DefaultFirstSeasonRivalScale);
                 if (_fronts.Count == 0) _fronts.Add(SoccerClub.Data.FrontLevelCap.DefaultLeagueLevelAllowance);
+                if (_tickets.Count == 0) _tickets.Add(SoccerClub.Data.ClubMath.DefaultTicketMaxMultiple);
                 _combos.Clear();
+                foreach (var tk in _tickets)
                 foreach (var st in _steps)
                     foreach (var tr in _trains)
                         foreach (var ho in _houses)
@@ -142,7 +147,7 @@ namespace SoccerClub.EditorTools
                                             foreach (var sp in _supports)
                                                 foreach (var fs in _firsts)
                                                     foreach (var fr in _fronts)
-                                                        _combos.Add(new[] { st, Math.Round(tr * 1000d), Math.Round(ho * 1000d), rv, bs, rl, al, sp, fs, fr });
+                                                        _combos.Add(new[] { st, Math.Round(tr * 1000d), Math.Round(ho * 1000d), rv, bs, rl, al, sp, fs, fr, tk });
                 _stepIndex = 0;
                 _firstSeed = seed;
                 _nextSeed = seed;
@@ -180,6 +185,7 @@ namespace SoccerClub.EditorTools
             settings.FollowSupport = _combos[_stepIndex][7] > 0.5d;
             settings.FirstSeasonRivalScale = _combos[_stepIndex][8];
             settings.FrontAllowance = (int)Math.Round(_combos[_stepIndex][9]);
+            settings.TicketMax = _combos[_stepIndex][10];
             _sim = new HeadlessSimulator(settings);
             if (_nextSeed.HasValue) _nextSeed = _nextSeed.Value + 1;
             _watch = Stopwatch.StartNew();
@@ -205,6 +211,7 @@ namespace SoccerClub.EditorTools
             GameSession.RivalDroughtRelief = GameSession.DefaultRivalDroughtRelief;
             SoccerClub.Data.Facility.LeagueLevelAllowance = SoccerClub.Data.Facility.DefaultLeagueLevelAllowance;
             SoccerClub.Data.FrontLevelCap.LeagueLevelAllowance = SoccerClub.Data.FrontLevelCap.DefaultLeagueLevelAllowance;
+            SoccerClub.Data.ClubMath.TicketMaxMultiple = SoccerClub.Data.ClubMath.DefaultTicketMaxMultiple;
             WriteStatus(_log + "all done");
         }
 
@@ -239,6 +246,7 @@ namespace SoccerClub.EditorTools
                     + (_sim.Settings.FollowSupport ? " support" : "")
                     + " first=" + _sim.Settings.FirstSeasonRivalScale.ToString("0.###", CultureInfo.InvariantCulture)
                     + " front=" + _sim.Settings.FrontAllowance.ToString(CultureInfo.InvariantCulture)
+                    + " ticket=" + _sim.Settings.TicketMax.ToString("0.##", CultureInfo.InvariantCulture)
                     + " seed=" + _sim.Settings.Seed + " " + _watch.Elapsed.TotalSeconds.ToString("0.0") + "s\n" + _sim.BuildSummary() + "csv: " + path);
                 return;
             }
@@ -256,6 +264,7 @@ namespace SoccerClub.EditorTools
                     + (_sim.Settings.FollowSupport ? " support" : "")
                     + " first=" + _sim.Settings.FirstSeasonRivalScale.ToString("0.###", CultureInfo.InvariantCulture)
                     + " front=" + _sim.Settings.FrontAllowance.ToString(CultureInfo.InvariantCulture)
+                    + " ticket=" + _sim.Settings.TicketMax.ToString("0.##", CultureInfo.InvariantCulture)
                     + " seed=" + _sim.Settings.Seed + " " + _sim.Records.Count + "/" + _sim.Settings.Seasons + "  "
                     + _sim.Session.Time.CurrentDate.ToString("yyyy/MM/dd") + "  "
                     + _watch.Elapsed.TotalSeconds.ToString("0") + "s");

@@ -11,22 +11,12 @@ using UnityEngine;
 namespace SoccerClub.UI
 {
     /// <summary>
-    /// 新しいスタジアム（Figma の main_stadium_dialog_standings / _scorers / _rating。仕様書 版 1.39〜1.46）。
-    /// 枠・看板・✕ はクラブハウスと同じで、タブは「順位」「得点」「評価」。
-    /// 順位タブは左に順位表（192〜1040）、右に日程・結果（1072〜1704）。得点・評価はランキング（192〜1704）。
+    /// スタジアムのデータ（順位・日程・ランキング）の集め方と、木の看板の見た目の順位表・日程。
+    /// 見た目は試合後の順位表（ClubDialogView.PostMatch.cs）だけが使う。スタジアムの画面は ClubDialogView.FlatStadium.cs（版 2.79）。
     /// 行は高さ 96 を 102 間隔で、エンブレムは 88 角。
     /// </summary>
     public sealed partial class ClubDialogView
     {
-        // ---- タブ（y 265、x 192 / 440 / 688）。
-        const float NsTabX = 192f;
-        // 版 1.79：「アシスト」タブを足して 4 つ。右の情報（940〜）にかからないよう、タブは 176 幅を 184 間隔にする。
-        static readonly string[] NsTabLabels = { "順位", "得点", "アシスト", "評価" };
-        static readonly StadiumPage[] NsTabPages = { StadiumPage.Table, StadiumPage.Goals, StadiumPage.Assists, StadiumPage.Ratings };
-        const float NsTabWidth = 176f;
-        const float NsTabStep = 184f;
-        static readonly Rect NsInfo = new Rect(940f, 265f, 660f, 56f);
-
         // ---- 一覧の共通（見出し 329 / 56、行は 391 から）。
         const float NsHeadY = 329f;
         const float NsRowsY = 391f;
@@ -46,11 +36,6 @@ namespace SoccerClub.UI
         static readonly Rect NsScheduleTrack = new Rect(1714f, NsRowsY, 10f, NsRowsHeight);
         static readonly float[] NsScheduleW = { 96f, 80f, 344f, 112f };
         static readonly string[] NsScheduleHead = { "節/日付", "H/A", "対戦相手", "結果" };
-
-        // ---- ランキング（192 から 1512 幅）。
-        static readonly Rect NsRankRows = new Rect(192f, NsRowsY, 1512f, NsRowsHeight);
-        static readonly Rect NsRankTrack = new Rect(1714f, NsRowsY, 10f, NsRowsHeight);
-        static readonly float[] NsRankW = { 100f, 100f, 72f, 360f, 84f, 400f, 124f, 272f };
 
         static readonly Color NsGold = Hex(0xE0A800);
         static readonly Color NsSilver = Hex(0x9AA0A6);
@@ -103,78 +88,6 @@ namespace SoccerClub.UI
         bool _nsScrollPlaced;
         int _nsDragList = -1;
         float _nsDragLastY;
-
-        /// <summary>新しいスタジアムを描く。</summary>
-        void DrawNewStadium(GameSession session, Club club)
-        {
-            EnsureNcStyles();
-            if (_stadiumPage != StadiumPage.Goals && _stadiumPage != StadiumPage.Assists && _stadiumPage != StadiumPage.Ratings)
-                _stadiumPage = StadiumPage.Table;
-
-            var previous = GUI.color;
-            GUI.color = new Color(0.04f, 0.06f, 0.05f, 0.45f);
-            GUI.DrawTexture(new Rect(-GameRunner.HorizontalEdgeInset, -GameRunner.VerticalEdgeInset,
-                GameRunner.ReferenceWidth + GameRunner.HorizontalEdgeInset * 2f,
-                GameRunner.ReferenceHeight + GameRunner.VerticalEdgeInset * 2f), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            DrawNcFrame("スタジアム");
-
-            if (session.GameOver)
-                GUI.Label(new Rect(NcDialog.x, 232f, NcDialog.width, 28f), "資金ショートのためゲームオーバーです。", _ncSmallCenter);
-
-            if (club != null)
-            {
-                CollectNsData(session, club);
-                DrawNsInfo(session, club);
-                if (_stadiumPage == StadiumPage.Table)
-                {
-                    DrawNsTable(club);
-                    DrawNsSchedule();
-                }
-                else
-                {
-                    DrawNsRanking(_stadiumPage);
-                }
-            }
-
-            // タブと閉じるボタンは最後に置いて、一覧のドラッグより先に押せるようにする。
-            for (int i = 0; i < NsTabLabels.Length; i++)
-            {
-                var tab = new Rect(NsTabX + NsTabStep * i, NcTabY, NsTabWidth, NcTabHeight);
-                bool on = _stadiumPage == NsTabPages[i];
-                if (on) NcBox(tab, NcYellow, NcDarkBrown, 4f, 28f);
-                else NcBox(tab, NcTabOff, NcPanelLine, 3f, 28f);
-                NcLabel(tab, NsTabLabels[i], _ncBold, on ? NcDarkBrown : NcHeadBrown);
-                if (!on && GUI.Button(tab, GUIContent.none, _hit))
-                {
-                    _stadiumPage = NsTabPages[i];
-                    _nsRankScroll = 0f;
-                    _nsDataKey = null;
-                }
-            }
-
-            NcRound(new Rect(NcClose.x, NcClose.y + 4f, NcClose.width, NcClose.height), NcShade(0.35f), 50f);
-            NcBox(NcClose, NcYellow, NcDarkBrown, 5f, 50f);
-            GUI.Label(NcClose, "✕", _ncClose);
-            if (GUI.Button(NcClose, GUIContent.none, _hit))
-                Close();
-
-            GUI.color = previous;
-        }
-
-        /// <summary>タブの右：リーグ LV と、スタジアムのレベル・収容（施設の情報はここに残す）。</summary>
-        void DrawNsInfo(GameSession session, Club club)
-        {
-            var stadium = club.Facilities.Get(FacilityKind.Stadium);
-            string text = "リーグLV " + session.LeagueLevel.ToString(CultureInfo.InvariantCulture)
-                          + "　スタジアム Lv" + stadium.Level.ToString(CultureInfo.InvariantCulture)
-                          + "・収容 " + club.Facilities.StadiumCapacity().ToString("N0", CultureInfo.InvariantCulture) + "人";
-            var style = _ncCellRight;
-            var color = style.normal.textColor;
-            style.normal.textColor = NcHeadBrown;
-            FitNcLabel(NsInfo, text, style, 24);
-            style.normal.textColor = color;
-        }
 
         // ---- データ（日付・タブが変わったときだけ作り直す）
 
@@ -465,86 +378,6 @@ namespace SoccerClub.UI
             if (focus) NcOutline(row, NcYellow, 4f, 16f);
         }
 
-        // ---- 得点・評価のランキング
-
-        void DrawNsRanking(StadiumPage page)
-        {
-            bool goals = page != StadiumPage.Ratings;
-            bool assists = page == StadiumPage.Assists;
-            string[] head = { "順位", "POS", "M/F", "選手", "年齢", "クラブ", "試合", assists ? "アシスト" : goals ? "得点" : "平均評価" };
-            DrawNsHead(NsRankRows.x, NsRankW, head, -1);
-            float content = NsContent(_nsRanks.Count);
-            UpdateNsScroll(2, NsRankRows, NsRankTrack, content, ref _nsRankScroll);
-            if (_nsRanks.Count == 0)
-            {
-                GUI.Label(NsRankRows, assists ? "まだアシストはありません。" : goals ? "まだ得点はありません。" : "まだ評価はありません。", _ncCell);
-                return;
-            }
-
-            GUI.BeginGroup(NsRankRows);
-            for (int i = 0; i < _nsRanks.Count; i++)
-            {
-                float y = i * NsRowStride - _nsRankScroll;
-                if (y + NsRowHeight < 0f || y > NsRankRows.height) continue;
-                DrawNsRankRow(_nsRanks[i], i + 1, new Rect(0f, y, NsRankRows.width, NsRowHeight), goals, assists ? "本" : "点");
-            }
-
-            GUI.EndGroup();
-            DrawNsScrollbar(NsRankTrack, NsRankRows.height, content, _nsRankScroll);
-        }
-
-        void DrawNsRankRow(NsRank r, int rank, Rect row, bool goals, string unit)
-        {
-            DrawNsRow(row, r.Own ? Color.white : NcListRow, r.Own);
-            float x = row.x;
-            float y = row.y;
-            NsRankBand(new Rect(x, y, NsRankW[0], row.height), rank);
-            x += NsRankW[0];
-
-            // POS（64×36、ポジションカラー）。
-            var group = PositionUtility.GroupOf(r.Player.BestPosition());
-            var pos = new Rect(x + (NsRankW[1] - 64f) * 0.5f, y + 30f, 64f, 36f);
-            NcRound(pos, PositionUtility.GroupColor(group), 12f);
-            NsSmallLabel(pos, group.ToString(), 20, group == PositionGroup.MF ? NcText : Color.white);
-            x += NsRankW[1];
-
-            // M/F（48×72）。
-            bool female = r.Player.Gender == Gender.Female;
-            var mf = new Rect(x + (NsRankW[2] - 48f) * 0.5f, y + 12f, 48f, 72f);
-            NcRound(mf, female ? NcFemaleFill : NcMaleFill, 12f);
-            NcLabel(mf, female ? "F" : "M", _ncPosText, female ? NcFemaleText : NcMaleText);
-            x += NsRankW[2];
-
-            FitNcLabel(new Rect(x + 16f, y, NsRankW[3] - 32f, row.height), r.Player.Name ?? "", _ncCellLeft, 24);
-            x += NsRankW[3];
-            GUI.Label(new Rect(x, y, NsRankW[4], row.height), r.Player.Age.ToString(CultureInfo.InvariantCulture), _ncCell);
-            x += NsRankW[4];
-
-            DrawNsEmblem(new Rect(x + 16f, y + 4f, NsEmblem, NsEmblem), r.Club);
-            FitNcLabel(new Rect(x + 16f + NsEmblem + 10f, y, NsRankW[5] - NsEmblem - 42f, row.height), r.Club.Name ?? "", _ncCellLeft, 24);
-            x += NsRankW[5];
-            GUI.Label(new Rect(x, y, NsRankW[6], row.height), r.Matches.ToString(CultureInfo.InvariantCulture), _ncCell);
-            x += NsRankW[6];
-
-            // 値（28px の太字、上位 3 人は #8B5A2B）。得点は後ろに小さく「点」。
-            var valueColor = rank <= 3 ? NcBrown : NcText;
-            string value = goals ? r.Goals.ToString(CultureInfo.InvariantCulture) : r.Average.ToString("0.00", CultureInfo.InvariantCulture);
-            if (goals)
-            {
-                NcLabel(new Rect(x, y, NsRankW[7] * 0.5f + 8f, row.height), value, _ncOverall, valueColor);
-                NsSmallLabel(new Rect(x + NsRankW[7] * 0.5f + 12f, y + 4f, 28f, row.height), unit, 20, NcHeadBrown);
-            }
-            else
-            {
-                var previous = _ncOverall.alignment;
-                _ncOverall.alignment = TextAnchor.MiddleCenter;
-                NcLabel(new Rect(x, y, NsRankW[7], row.height), value, _ncOverall, valueColor);
-                _ncOverall.alignment = previous;
-            }
-
-            if (r.Own) NcOutline(row, NcYellow, 4f, 16f);
-        }
-
         // ---- 部品
 
         /// <summary>見出しの帯（#6B4423、角丸 16）。leftColumn の列だけ左寄せ（16 あける）。</summary>
@@ -660,6 +493,7 @@ namespace SoccerClub.UI
             _nsScheduleScroll = 0f;
             _nsRankScroll = 0f;
             _nsDragList = -1;
+            ResetFlatStadium();
         }
     }
 }

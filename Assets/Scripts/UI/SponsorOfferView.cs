@@ -88,6 +88,7 @@ namespace SoccerClub.UI
 
         public SponsorChoice Draw(SponsorOffer offer, GameSession session, Font font)
         {
+            UiReview.Old("スポンサー契約（2D）");
             if (offer == null) return SponsorChoice.None;
             EnsureStyles(font);
             EnsureTextures();

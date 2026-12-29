@@ -132,7 +132,9 @@ namespace SoccerLife.Theater
         const float MarkBasePxPerMeter = 440f; // お花見の基本カメラでの 1m の高さ（1920×1080）
         const float RecapDisplayDuration = 2.5f;
         const float FacePartnerMaxYaw = 45f; // 「向く：相手」の最大の角度（0＝正面）
-        const float FaceRoleMaxYaw = 60f;    // 「向く：役の名前」の最大の角度
+        const float FaceRoleMaxYaw = 45f;    // 「向く：役の名前」の最大の角度（60 だと、横髪の長い人の顔が隠れる）
+        const float FaceViewMaxYaw = 34f;    // 同じ。カメラから見た角度の最大（立ちポーズの体のひねり 6 度を除く）。画面の真ん中に立つ人が横を向きすぎない
+        const float CameraDistance = 7.6f;
         const float SeatedBodyMaxYaw = 35f;  // 座っている人の体の最大の角度（足が席に刺さらないように、残りは首で向く）
         const float OpeningPause = 0.5f;
 
@@ -912,7 +914,11 @@ namespace SoccerLife.Theater
             {
                 Vector3 d = DestinationOf(target) - DestinationOf(actor);
                 float yaw = Mathf.Clamp(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, -FaceRoleMaxYaw, FaceRoleMaxYaw);
-                targetYaw = actor.Seated ? Mathf.Clamp(yaw, -SeatedBodyMaxYaw, SeatedBodyMaxYaw) : yaw;
+                float toCamera = Mathf.Atan2(-DestinationOf(actor).x, CameraDistance - DestinationOf(actor).z) * Mathf.Rad2Deg;
+                yaw = Mathf.Min(yaw, toCamera + FaceViewMaxYaw);
+                // もともと斜めに置いた席（会議室のいす）では、席の角度までは体ごと向いてよい
+                float bodyMax = Mathf.Max(SeatedBodyMaxYaw, Mathf.Abs(actor.SeatYaw));
+                targetYaw = actor.Seated ? Mathf.Clamp(yaw, -bodyMax, bodyMax) : yaw;
                 headYaw = yaw - targetYaw;
             }
             else

@@ -14,7 +14,13 @@ namespace SoccerClub.Core
 
         public static bool Exists => File.Exists(SavePath);
 
-        static string SavePath => Path.Combine(Application.persistentDataPath, FileName);
+        /// <summary>
+        /// テスト自動プレイの間だけ、読み書き先を別のファイルにする（本番のセーブには触らない）。
+        /// メモリの上だけの印なので、途中でアプリが落ちても、次の起動では本番のセーブを読む。
+        /// </summary>
+        internal static string RedirectFileName;
+
+        static string SavePath => Path.Combine(Application.persistentDataPath, RedirectFileName ?? FileName);
 
         public static bool Write(GameSession session)
         {

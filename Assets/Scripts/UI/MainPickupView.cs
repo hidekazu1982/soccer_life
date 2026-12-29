@@ -266,7 +266,7 @@ namespace SoccerClub.UI
             {
                 Id = item.Id,
                 At = at,
-                Text = "+" + gain.ToString("0.#", CultureInfo.InvariantCulture) + " " + label,
+                Text = "+" + gain.ToString("0", CultureInfo.InvariantCulture) + " " + label,
                 Color = StatColor
             });
             int shown = Mathf.Max(1, Mathf.RoundToInt((float)gain));

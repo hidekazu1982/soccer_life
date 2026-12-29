@@ -52,9 +52,9 @@ namespace SoccerLife.Adv
             if (_root != null && Time.unscaledTime - _lastUse > IdleCloseSeconds) Close();
         }
 
-        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize, bool eyesClosed = false)
+        public Texture2D Stand(string displayName, bool male, int emblemIndex, int pixelHeight, bool mouthOpen, bool keepSize, bool eyesClosed = false, string expression = null)
         {
-            if (!Dress(displayName, male, emblemIndex, false, mouthOpen, 0f, eyesClosed)) return null;
+            if (!Dress(displayName, male, emblemIndex, false, mouthOpen, 0f, eyesClosed, expression)) return null;
             return ShootStand(pixelHeight, keepSize);
         }
 
@@ -81,9 +81,9 @@ namespace SoccerLife.Adv
             return Shoot(BustBottom, top - BustBottom, size, size);
         }
 
-        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize, bool eyesClosed = false)
+        public Texture2D StaffStand(StaffLook look, int pixelHeight, bool mouthOpen, bool keepSize, bool eyesClosed = false, string expression = null)
         {
-            if (!DressStaff(look, mouthOpen, 0f, eyesClosed)) return null;
+            if (!DressStaff(look, mouthOpen, 0f, eyesClosed, expression)) return null;
             return ShootStand(pixelHeight, keepSize);
         }
 
@@ -95,9 +95,9 @@ namespace SoccerLife.Adv
         }
 
         /// <summary>スタッフの姿にする。選手の姿にしてから、髪の色と服を替え、装飾はメガネだけ残す。</summary>
-        bool DressStaff(StaffLook look, bool mouthOpen, float yaw, bool eyesClosed = false)
+        bool DressStaff(StaffLook look, bool mouthOpen, float yaw, bool eyesClosed = false, string expression = null)
         {
-            return Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw, eyesClosed) && DressAsStaff(_character, look);
+            return Dress(look.Name, look.Male, look.EmblemIndex, false, mouthOpen, yaw, eyesClosed, expression) && DressAsStaff(_character, look);
         }
 
         /// <summary>選手の姿（DressPlayer）になっている体を、スタッフの姿に替える。</summary>
@@ -117,15 +117,14 @@ namespace SoccerLife.Adv
             return true;
         }
 
-        bool Dress(string displayName, bool male, int emblemIndex, bool swapColors, bool mouthOpen, float yaw, bool eyesClosed = false)
+        bool Dress(string displayName, bool male, int emblemIndex, bool swapColors, bool mouthOpen, float yaw, bool eyesClosed = false, string expression = null)
         {
             _lastUse = Time.unscaledTime;
             if (_root == null) Open(AdvLook.HairStyleFor(displayName, male));
             if (_character == null || _character.Root == null) return false;
             DressPlayer(_character, displayName, male, emblemIndex, swapColors);
             _character.SetYaw(yaw);
-            _character.PoseForPhoto(mouthOpen, eyesClosed);
-            return true;
+            return _character.PoseForPhoto(mouthOpen, eyesClosed, expression);
         }
 
         /// <summary>選手の姿にする。髪型・髪の色・顔・装飾は名前から、服の色はクラブから決まる。</summary>

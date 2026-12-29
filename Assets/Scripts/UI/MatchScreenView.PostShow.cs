@@ -112,8 +112,12 @@ namespace SoccerClub.UI
             // インタビュー（1＝ヒーロー、2＝監督）は会社の名前が並ぶボードの前。絵が無ければ今までどおりピッチ
             if ((step != 1 && step != 2) || !DrawInterviewBoard())
             {
-                DrawField(true);
+                DrawEmptyPitch(fixture);
                 OpDim(0.35f);
+            }
+            else if (Wants3D())
+            {
+                Main3DHook.MatchScene.RenderPitch(fixture.Home, fixture.Away); // 次の順位のボードで作り直さないように、開いたままにする
             }
 
             float alpha = Smooth(Mathf.Clamp01(t / OpIn));
@@ -259,7 +263,7 @@ namespace SoccerClub.UI
                           + (mom.Assists > 0 ? "　" + mom.Assists.ToString(CultureInfo.InvariantCulture) + "アシスト" : "")
                           + (mom.Saves > 0 ? "　" + mom.Saves.ToString(CultureInfo.InvariantCulture) + "セーブ" : "");
             string score = mom.Score.ToString("0.0", CultureInfo.InvariantCulture);
-            DrawInterview("HERO INTERVIEW　ヒーローインタビュー", mom.Player, position, club, crowd, plate, info, lines, t, null, score);
+            DrawInterview("HERO INTERVIEW　ヒーローインタビュー", mom.Player, position, club, crowd, plate, info, lines, t, null, score, InterviewFace(fixture, club, true));
         }
 
         void DrawManagerInterview(GameSession session, Fixture fixture, Club club, IMainCrowd crowd, float t)
@@ -278,7 +282,22 @@ namespace SoccerClub.UI
 
             string[] lines = InterviewLines.Manager(fixture, club, name, rank, teams);
             string info = (club != null ? club.Name ?? "" : "") + "　監督" + (rank > 0 ? "　現在 " + rank.ToString(CultureInfo.InvariantCulture) + " 位" : "");
-            DrawInterview("MANAGER INTERVIEW　監督インタビュー", null, Position.CF, club, crowd, name, info, lines, t, manager);
+            DrawInterview("MANAGER INTERVIEW　監督インタビュー", null, Position.CF, club, crowd, name, info, lines, t, manager, null, InterviewFace(fixture, club, false));
+        }
+
+        /// <summary>
+        /// インタビューの表情（AdvExpressions.csv の id。版 2.79）。台詞と同じ勝ち負け（PK 戦も）で選ぶ。
+        /// 勝ち＝笑顔、引き分け＝真剣、負け＝くやしい、3 点差以上の負けの選手＝涙。
+        /// </summary>
+        static string InterviewFace(Fixture fixture, Club club, bool player)
+        {
+            var result = fixture != null ? fixture.Result : null;
+            if (result == null || club == null) return null;
+            int outcome = result.OutcomeFor(club);
+            if (outcome > 0) return "smile";
+            if (outcome == 0) return "focus";
+            int gap = Mathf.Abs(result.HomeGoals - result.AwayGoals);
+            return player && gap >= 3 ? "tear" : "regret";
         }
 
         /// <summary>
@@ -289,19 +308,19 @@ namespace SoccerClub.UI
         string _psStandKey;
 
         /// <summary>インタビューの立ち絵（正面・999 の高さ）。同じ人なら作り直さない。選手はユニフォーム、監督（スタッフ）はスーツ。</summary>
-        Texture2D PsStand(Player player, Position position, StaffMember staff, Club club)
+        Texture2D PsStand(Player player, Position position, StaffMember staff, Club club, string expression = null)
         {
             string id = player != null ? player.Id : staff != null ? staff.Id : null;
             if (string.IsNullOrEmpty(id) || club == null) return null;
             string key = id + ":" + club.EmblemIndex + ":" + (player != null ? ((int)PositionUtility.GroupOf(position)).ToString() : "suit");
             bool photo = AvatarPhotos.EnabledInMatch;
-            if (photo) key += ":3d";
+            if (photo) key += ":3d:" + expression;
             if (_psStand != null && _psStandKey == key) return _psStand;
             if (photo)
             {
                 var shot = player != null
-                    ? AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true)
-                    : AvatarPhotos.Stand(staff, club.EmblemIndex, AvatarLibrary.SheetHeight, AvatarOutfit.Suit, true);
+                    ? AvatarPhotos.Stand(player.Name, player.Gender, club.EmblemIndex, AvatarLibrary.SheetHeight, true, false, expression)
+                    : AvatarPhotos.Stand(staff, club.EmblemIndex, AvatarLibrary.SheetHeight, AvatarOutfit.Suit, true, false, expression);
                 if (shot != null)
                 {
                     if (_psStand != null) UnityEngine.Object.Destroy(_psStand);
@@ -322,7 +341,7 @@ namespace SoccerClub.UI
             return _psStand;
         }
 
-        void DrawInterview(string title, Player player, Position position, Club club, IMainCrowd crowd, string plate, string info, string[] lines, float t, StaffMember staff = null, string score = null)
+        void DrawInterview(string title, Player player, Position position, Club club, IMainCrowd crowd, string plate, string info, string[] lines, float t, StaffMember staff = null, string score = null, string expression = null)
         {
             float alpha = Smooth(Mathf.Clamp01(t / OpIn));
             var white = new Color(1f, 1f, 1f, alpha);
@@ -333,7 +352,7 @@ namespace SoccerClub.UI
 
             // 話す人（右）。版 2.07：枠には入れず、キャラクターを胸から上（バストアップ）で大きく出す。
             // 版 2.08：歩きの小さな絵（168）を伸ばすと荒いので、会議室と同じ正面の立ち絵（999）を作って使う。監督はスーツ。答えを出している間は口パク。
-            var texture = PsStand(player, position, staff, club);
+            var texture = PsStand(player, position, staff, club, expression);
             bool usePhoto = AvatarPhotos.EnabledInMatch && texture != null;
             bool talking = false;
             if (lines != null && lines.Length >= 4)

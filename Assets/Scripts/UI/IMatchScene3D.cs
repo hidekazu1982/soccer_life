@@ -37,5 +37,8 @@ namespace SoccerClub.UI
 
         /// <summary>試合前の両チーム入場の seconds 秒目を描いた絵。用意できなければ null。</summary>
         Texture RenderEntrance(Club home, Club away, LineupSlot[] homeFive, LineupSlot[] awayFive, float seconds);
+
+        /// <summary>選手のいないピッチと観客席の絵（スタメン紹介や試合後のボードの後ろ）。用意できなければ null。</summary>
+        Texture RenderPitch(Club home, Club away);
     }
 }
