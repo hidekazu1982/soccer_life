@@ -1,0 +1,89 @@
+--- a/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvCharacter.cs
+@@ -638,6 +638,8 @@
+                 // 真剣・くやしい・涙：ふだんの口パクの絵は口の端が上がって笑って見えるので、笑わない口と入れ替える
+                 if (!UsesOwnMouth && shown != null && shown.Talk != "smile")
+                     _photoMouth = shown.Mouth == "hen" ? "mouth_o_small" : "mouth_hen";
++                int cat = CatMouthRest(shown);
++                if (cat >= 0) _photoMouth = cat == 0 ? "mouth_cat_2" : "mouth_cat_0"; // ふだんの絵と交互に出して、動いて見せる
+             }
+             RefreshFace();
+             _photoMouth = null;
+@@ -766,13 +768,45 @@
+             }
+         }
+ 
++        /// <summary>猫の口の装飾。頭に付ける形は無く、口の絵が mouth_cat_0〜3 になる（口パクも同じ絵）。</summary>
++        public const string CatMouth = "mouth_cat";
++
++        /// <summary>猫の口の人が、その表情で黙っているときの絵の番号。叫ぶ・泣くなど、口の形に意味がある表情は -1（ふつうの絵を使う）。</summary>
++        int CatMouthRest(ExpressionDef exp)
++        {
++            if (_accessoryId != CatMouth || exp == null) return -1;
++            switch (exp.Mouth)
++            {
++                case "normal":
++                case "hen":
++                case "smug":
++                    return 0;
++                case "open_small":
++                    return 1;
++                case "laugh":
++                    return 2;
++                default:
++                    return -1;
++            }
++        }
++
+         /// <summary>装飾を付け替える（AdvAccessories.csv の id。空なら外す）。頭の骨に付くので、どの動きにも付いてくる。</summary>
+         public void SetAccessory(string id)
+         {
+             id = id ?? "";
+             if (id == _accessoryId) return;
++            bool hadCatMouth = _accessoryId == CatMouth;
+             _accessoryId = "";
+             if (_accessory != null) _accessory.SetActive(false);
++            if (id == CatMouth)
++            {
++                // 形は無く、口の絵だけを差し替える
++                _accessoryId = id;
++                RefreshFace();
++                return;
++            }
++
++            if (hadCatMouth) RefreshFace();
+             if (id.Length == 0 || _bones == null || _bones[2] == null) return;
+             var mesh = AdvAccessory.MeshFor(id, _hairStyle);
+             if (mesh == null) return;
+@@ -1513,6 +1547,8 @@
+             {
+                 mouthId = "mouth_" + exp.Mouth;
+             }
++            int catRest = CatMouthRest(exp);
++            if (catRest >= 0) mouthId = "mouth_cat_" + (_saying ? Mathf.Clamp(_sayMouthStep, 0, 3) : catRest);
+             if (_photoMouth != null) mouthId = _photoMouth;
+             string markId = string.IsNullOrEmpty(exp.Mark) ? "" : ("mark_" + exp.Mark);
+             // 怒り（05）と困り（06）の眉は表情のもの。ふだんの眉（01）のときだけ本人の眉にする
+--- a/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
++++ b/Assets/SoccerLife/Scripts/Adv/AdvPortraitStudio.cs
+@@ -104,7 +104,7 @@
+         internal static bool DressAsStaff(AdvCharacter character, StaffLook look)
+         {
+             character.SetHairColor(look.Hair);
+-            if (!character.AccessoryId.StartsWith("glasses")) character.SetAccessory("");
++            if (!character.AccessoryId.StartsWith("glasses") && character.AccessoryId != AdvCharacter.CatMouth) character.SetAccessory("");
+             if (!look.Suit)
+             {
+                 // 現場のスタッフはジャージ。素材が使えなければユニフォームのまま
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+@@ -190,6 +190,9 @@
+                     return 2;
+                 case "ears_cat":
+                 case "ears_bear":
++                case "antlers_deer":
++                case "crown":
++                case "tiara":
+                 case "ribbon":
+                 case "oni_red":
+                 case "oni_blue":

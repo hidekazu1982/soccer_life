@@ -1,0 +1,114 @@
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+index 7da461d..0802268 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+@@ -214,7 +214,7 @@ namespace SoccerLife.Match3D
+             var ahead = new Vector3(Mathf.Sin(yaw), 0f, Mathf.Cos(yaw));
+             var side = new Vector3(Mathf.Cos(yaw), 0f, -Mathf.Sin(yaw));
+ 
+-            bool header = _scene.Id == "header";
++            bool header = _scene.Id == "header" || _scene.Id == "save_header";
+             var eye = at + ahead * (header ? HeaderFrontAhead : FootFrontAhead) + side * (header ? HeaderFrontSide : FootFrontSide);
+             eye.y = header ? HeaderFrontHeight : FootFrontHeight;
+             if (_mirror) eye.x = -eye.x;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs b/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
+index 1232707..cee7963 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
+@@ -40,6 +40,13 @@ namespace SoccerLife.Match3D
+         {
+             { "goal", 2.74f },
+             { "header", 1.95f },
++            // goal_loop・miss_loop・save_reb は、キーパーが正面のカメラをふさぐので入れない（止めもしない）
++            { "goal_solo", 3.08f },
++            { "goal_long", 2.18f },
++            { "goal_reb", 2.49f },
++            { "save_solo", 3.08f },
++            { "post_long", 2.18f },
++            { "save_header", 1.97f },
+             { "save", 2.74f },
+             { "post", 2.74f },
+             { "miss", 2.74f },
+@@ -51,6 +58,15 @@ namespace SoccerLife.Match3D
+             // 場面の長さ、決着の時刻（秒）
+             { "goal", new Vector2(7.17f, 3.21f) },
+             { "header", new Vector2(5.57f, 2.33f) },
++            { "goal_solo", new Vector2(7.40f, 3.48f) },
++            { "goal_long", new Vector2(6.76f, 2.84f) },
++            { "goal_loop", new Vector2(7.26f, 3.34f) },
++            { "goal_reb", new Vector2(6.73f, 2.79f) },
++            { "save_solo", new Vector2(5.10f, 3.50f) },
++            { "post_long", new Vector2(4.43f, 2.84f) },
++            { "miss_loop", new Vector2(4.90f, 3.28f) },
++            { "save_reb", new Vector2(4.30f, 2.71f) },
++            { "save_header", new Vector2(4.00f, 2.39f) },
+             { "save", new Vector2(4.80f, 3.25f) },
+             { "post", new Vector2(4.80f, 3.25f) },
+             { "miss", new Vector2(4.80f, 3.25f) },
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchScenePlan.cs b/Assets/SoccerLife/Scripts/Match3D/MatchScenePlan.cs
+index f6907d3..cd73b7b 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchScenePlan.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchScenePlan.cs
+@@ -19,9 +19,10 @@ namespace SoccerLife.Match3D
+             int count = events != null ? events.Count : 0;
+             var plan = new string[count];
+             var lost = new List<int>();
++            var shots = new List<string>(); // この試合で見せたシュートの形
+             for (int i = 0; i < count; i++)
+             {
+-                plan[i] = SceneFor(events[i]);
++                plan[i] = SceneFor(events[i], shots);
+                 if (events[i] == null || !events[i].Breakthrough) lost.Add(i);
+             }
+             var shown = PickShown(events, lost);
+@@ -62,13 +63,45 @@ namespace SoccerLife.Match3D
+             return e == null || e.StepAttackerLost == null ? 0 : e.StepAttackerLost.Length;
+         }
+ 
+-        static string SceneFor(DuelEvent e)
++        // シュートの形。結果（ゴール・セーブ・ポスト・枠外）は試合の計算のまま。攻め方だけでは結果が分からないように、
++        // 決まる形と外す形を対にしてある。アシスト無しのゴールは、1 人で運んだ形だけにする
++        static readonly string[] AssistedGoals = { "goal", "header", "goal_reb", "goal_long", "goal_loop" };
++        static readonly string[] SoloGoals = { "goal_solo", "goal_long", "goal_loop" };
++        static readonly string[] Saves = { "save", "save_solo", "save_reb", "save_header" };
++        static readonly string[] Posts = { "post", "post_long" };
++        static readonly string[] Misses = { "miss", "miss_loop" };
++
++        /// <summary>乱数は使わず、打った人と回から決める。同じ試合では、候補が全部出るまで同じ形を出さない。</summary>
++        static string Pick(string[] list, DuelEvent e, List<string> shown)
++        {
++            int seed = e.Round * 7 + 3;
++            string id = e.Attacker != null ? e.Attacker.Id ?? "" : "";
++            for (int i = 0; i < id.Length; i++) seed = unchecked(seed * 31 + id[i]);
++            seed &= 0xFFFF;
++            string pick = null;
++            int least = int.MaxValue;
++            for (int i = 0; i < list.Length; i++)
++            {
++                string s = list[(seed + i) % list.Length];
++                int times = 0;
++                for (int k = 0; k < shown.Count; k++)
++                    if (shown[k] == s) times++;
++                if (times >= least) continue;
++                least = times;
++                pick = s;
++            }
++
++            shown.Add(pick);
++            return pick;
++        }
++
++        static string SceneFor(DuelEvent e, List<string> shots)
+         {
+             if (e == null) return "";
+-            if (e.Goal) return e.Assister != null && e.Round % 3 == 2 ? "header" : "goal";
+-            if (e.Saved) return "save";
+-            if (e.HitPost) return "post";
+-            if (e.Breakthrough) return "miss";
++            if (e.Goal) return Pick(e.Assister != null ? AssistedGoals : SoloGoals, e, shots);
++            if (e.Saved) return Pick(Saves, e, shots);
++            if (e.HitPost) return Pick(Posts, e, shots);
++            if (e.Breakthrough) return Pick(Misses, e, shots);
+             int last = Steps(e) - 1;
+             bool pass = last >= 0 && e.StepPass != null && last < e.StepPass.Length && e.StepPass[last];
+             return pass ? "cut_s" : "tackle_s";

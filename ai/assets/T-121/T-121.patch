@@ -1,0 +1,300 @@
+diff --git a/Assets/Scripts/UI/IMatchScene3D.cs b/Assets/Scripts/UI/IMatchScene3D.cs
+index 86ee065..53a0c4e 100644
+--- a/Assets/Scripts/UI/IMatchScene3D.cs
++++ b/Assets/Scripts/UI/IMatchScene3D.cs
+@@ -35,6 +35,12 @@ namespace SoccerClub.UI
+         /// <summary>round の回の場面 id の、seconds 秒目を描いた絵。用意できなければ null。replay＝正面のカメラと一瞬の止めを使わない。</summary>
+         Texture Render(MatchResult result, int round, string id, float seconds, bool replay);
+ 
++        /// <summary>PK 戦の index 本目の場面の id。index が本数と同じなら、勝ったクラブの喜び。同じ試合ならいつも同じ。</summary>
++        string PenaltyScene(MatchResult result, int index);
++
++        /// <summary>PK 戦の index 本目の、seconds 秒目を描いた絵。用意できなければ null。</summary>
++        Texture RenderPenalty(MatchResult result, int index, float seconds);
++
+         /// <summary>試合前の両チーム入場の seconds 秒目を描いた絵。用意できなければ null。</summary>
+         Texture RenderEntrance(Club home, Club away, LineupSlot[] homeFive, LineupSlot[] awayFive, float seconds);
+ 
+diff --git a/Assets/Scripts/UI/MatchScreenView.Penalty.cs b/Assets/Scripts/UI/MatchScreenView.Penalty.cs
+index 5f18516..4e6f3d0 100644
+--- a/Assets/Scripts/UI/MatchScreenView.Penalty.cs
++++ b/Assets/Scripts/UI/MatchScreenView.Penalty.cs
+@@ -54,6 +54,12 @@ namespace SoccerClub.UI
+         void DrawPenalty(Fixture fixture, MatchResult result, Club viewer, float units)
+         {
+             EnsurePenaltyStyles();
++            if (Use3D && Main3DHook.MatchScene != null)
++            {
++                DrawPenalty3D(fixture, result, units);
++                return;
++            }
++
+             var kicks = result.PenaltyKicks;
+             float kickUnits = units - PenaltyIntroUnits;
+             int index = kickUnits < 0f ? -1 : Mathf.Min(kicks.Count, (int)(kickUnits / PenaltyKickUnits));
+@@ -88,6 +94,114 @@ namespace SoccerClub.UI
+             }
+         }
+ 
++        // ---- 3D（T-121）。1 本は PenaltyKickUnits（4.5 秒）で、soccer_motion の pk_* と同じ長さ。
++
++        const float Pk3DEventSeconds = 2.5f;     // ゴール・セーブの時刻
++        const float Pk3DTextDelay = 0.12f;       // 結果を見せてから文字を出す
++        const float Pk3DTextSeconds = 0.9f;
++        const float Pk3DNameUntil = 1.0f;        // 蹴る人の顔を映している間だけ名前を出す
++        static readonly Rect Pk3DBoard = new Rect(64f, 118f, 560f, 50f);
++
++        void DrawPenalty3D(Fixture fixture, MatchResult result, float units)
++        {
++            var scene = Main3DHook.MatchScene;
++            var kicks = result.PenaltyKicks;
++            EnsureBroadcast();
++            float kickUnits = units - PenaltyIntroUnits;
++            int index = kickUnits < 0f ? -1 : Mathf.Min(kicks.Count, (int)(kickUnits / PenaltyKickUnits));
++            float seconds = index < 0 ? 0f : (kickUnits - index * PenaltyKickUnits) * Unit3DSeconds;
++
++            DrawPicture3D(index < 0 ? scene.RenderPitch(result.Home, result.Away) : scene.RenderPenalty(result, index, seconds), true);
++
++            int shown = index < 0 ? 0 : index >= kicks.Count ? kicks.Count : index + (seconds >= Pk3DEventSeconds ? 1 : 0);
++            DrawHeader(fixture, result.HomeGoals, result.AwayGoals, false, false, 1f);
++            DrawPenaltyBoard3D(result, shown);
++
++            if (index < 0)
++            {
++                DrawPenaltyText3D("PK戦", BcGold, 480f, 1f);
++                return;
++            }
++
++            if (index >= kicks.Count)
++            {
++                var winner = result.PenaltyWinner;
++                if (winner != null) DrawPenaltyText3D(winner.Name + " の勝ち！", BcGold, 250f, 1f);
++                return;
++            }
++
++            var kick = kicks[index];
++            if (seconds < Pk3DNameUntil && kick.Kicker != null)
++            {
++                float slide = 1f - Smooth(Mathf.Clamp01(seconds / 0.2f));
++                DrawTelop(kick.Home ? result.Home : result.Away, kick.Kicker, kick.Kicker.PreferredPosition, kick.Kicker.Name ?? "", "キッカー", slide, 1f);
++            }
++
++            float t = seconds - Pk3DEventSeconds - Pk3DTextDelay;
++            if (t < 0f || t > Pk3DTextSeconds) return;
++            string text = kick.Scored ? "GOAL!!" : scene.PenaltyScene(result, index) == "pk_over" ? "MISS!" : "SAVE!";
++            float alpha = 1f - Mathf.Clamp01((t - (Pk3DTextSeconds - 0.15f)) / 0.15f);
++            DrawPenaltyText3D(text, kick.Scored ? BcGold : Color.white, 250f, alpha);
++        }
++
++        /// <summary>スコアの下の細い帯。真ん中に PK の成功数、左右に 1 本ずつの ○ ×（まだ蹴っていない分は薄い丸）。</summary>
++        void DrawPenaltyBoard3D(MatchResult result, int shown)
++        {
++            var kicks = result.PenaltyKicks;
++            int home = 0;
++            int away = 0;
++            for (int i = 0; i < shown && i < kicks.Count; i++)
++            {
++                if (!kicks[i].Scored) continue;
++                if (kicks[i].Home) home++;
++                else away++;
++            }
++
++            RoundRect(Pk3DBoard, new Color(BcNavy.r, BcNavy.g, BcNavy.b, 0.88f), 8f);
++            Label(new Rect(Pk3DBoard.center.x - 70f, Pk3DBoard.y, 140f, Pk3DBoard.height), "PK " + home + "-" + away, _bcMinute, Color.white);
++            DrawPenaltyDots(result, shown, true);
++            DrawPenaltyDots(result, shown, false);
++        }
++
++        void DrawPenaltyDots(MatchResult result, int shown, bool homeSide)
++        {
++            var kicks = result.PenaltyKicks;
++            const int slots = 5;
++            const float step = 38f;
++            int taken = 0;
++            for (int i = 0; i < shown && i < kicks.Count; i++)
++                if (kicks[i].Home == homeSide) taken++;
++            // 5 本を超えたら（サドンデス）、新しい 5 本を見せる
++            int skip = Mathf.Max(0, taken - slots);
++            float left = homeSide ? Pk3DBoard.x + 12f : Pk3DBoard.xMax - 12f - step * slots;
++            int n = 0;
++            for (int i = 0; i < shown && i < kicks.Count; i++)
++            {
++                if (kicks[i].Home != homeSide) continue;
++                int slot = n++ - skip;
++                if (slot < 0) continue;
++                var rect = new Rect(left + slot * step, Pk3DBoard.y, step, Pk3DBoard.height);
++                Label(rect, kicks[i].Scored ? "○" : "×", _bcClub, kicks[i].Scored ? BcGold : BcRed);
++            }
++
++            for (int slot = taken; slot < slots; slot++)
++                RoundRect(new Rect(left + slot * step + step * 0.5f - 5f, Pk3DBoard.center.y - 5f, 10f, 10f), new Color(1f, 1f, 1f, 0.3f), 5f);
++        }
++
++        /// <summary>大きな文字（影つき）。centerY は 1920×1080 の座標。</summary>
++        void DrawPenaltyText3D(string text, Color color, float centerY, float alpha)
++        {
++            if (alpha <= 0.01f) return;
++            // クラブ名が入る文字は日本語のフォント、GOAL!! などは中継の数字のフォント
++            var style = text.EndsWith("！") || text.StartsWith("PK") ? _pkBanner : _bcSave;
++            int size = style.fontSize;
++            while (style.fontSize > 48 && style.CalcSize(new GUIContent(text)).x > 1700f) style.fontSize -= 4;
++            var rect = new Rect(0f, centerY - 100f, 1920f, 200f);
++            Label(new Rect(rect.x + BcSaveShadow, rect.y + BcSaveShadow, rect.width, rect.height), text, style, new Color(0f, 0f, 0f, alpha));
++            Label(rect, text, style, BcAlpha(color, alpha));
++            style.fontSize = size;
++        }
++
+         void DrawKick(MatchResult result, PenaltyKick kick, bool attackLeft, float t)
+         {
+             var kickerClub = kick.Home ? result.Home : result.Away;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+index 1753553..7da461d 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchPitchStage.Match.cs
+@@ -114,7 +114,8 @@ namespace SoccerLife.Match3D
+         /// このあと SeekMatchScene で時刻を渡し、TickAndRender で描く。
+         /// </summary>
+         /// <param name="looks">1 人ずつの見た目（場面の並び順）。null なら場面の見本のまま。</param>
+-        public bool ShowMatchScene(string id, bool homeAttacks, ActorLook[] looks = null)
++        /// <param name="sameGoal">アウェイの攻撃でも左右を入れ替えない（PK 戦は、両クラブが同じゴールへ蹴る）。</param>
++        public bool ShowMatchScene(string id, bool homeAttacks, ActorLook[] looks = null, bool sameGoal = false)
+         {
+             int index = FindScene(id);
+             if (index < 0)
+@@ -124,7 +125,7 @@ namespace SoccerLife.Match3D
+             }
+             StartMotion();
+             _homeAttacks = homeAttacks;
+-            _mirror = !homeAttacks;
++            _mirror = !homeAttacks && !sameGoal;
+             _matchTime = 0f;
+             _scene = _motion.Scenes[index];
+             int attack = homeAttacks ? _homeEmblem : _awayEmblem;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs b/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
+index e784875..1232707 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchScene3D.cs
+@@ -180,6 +180,65 @@ namespace SoccerLife.Match3D
+             return _stage.Texture;
+         }
+ 
++        // PK 戦。場面の番号は、試合の回（0〜）と重ならないようにずらして覚える
++        const int PenaltyRound = 1000;
++        static readonly string[] PenaltyGoals = { "pk_goal_l", "pk_goal_r", "pk_goal_top" };
++        static readonly string[] PenaltyMisses = { "pk_save_l", "pk_save_r", "pk_over", "pk_save_l", "pk_save_r" }; // 5 回に 1 回は枠の上
++
++        public string PenaltyScene(MatchResult result, int index)
++        {
++            var kicks = result != null ? result.PenaltyKicks : null;
++            if (kicks == null || index < 0) return "";
++            if (index >= kicks.Count) return "pk_win";
++            // 乱数は使わない。成功・失敗ごとに順に回すので、同じ形が続かない
++            int same = 0;
++            for (int i = 0; i < index; i++)
++                if (kicks[i].Scored == kicks[index].Scored) same++;
++            var list = kicks[index].Scored ? PenaltyGoals : PenaltyMisses;
++            return list[(PenaltySeed(result) + same) % list.Length];
++        }
++
++        static int PenaltySeed(MatchResult result)
++        {
++            int seed = 17;
++            var kicker = result.PenaltyKicks[0].Kicker;
++            string id = kicker != null ? kicker.Id ?? "" : "";
++            for (int i = 0; i < id.Length; i++) seed = unchecked(seed * 31 + id[i]);
++            return seed & 0xFFFF;
++        }
++
++        public Texture RenderPenalty(MatchResult result, int index, float seconds)
++        {
++            if (result == null || result.Home == null || result.Away == null) return null;
++            if (Main3DHook.IsMatchPitchOpen != null && Main3DHook.IsMatchPitchOpen()) return null;
++            string id = PenaltyScene(result, index);
++            if (id.Length == 0) return null;
++            Open(result.Home, result.Away);
++            int round = PenaltyRound + index;
++            if (_inEntrance || !ReferenceEquals(_result, result) || _round != round)
++            {
++                var kick = index < result.PenaltyKicks.Count ? result.PenaltyKicks[index] : null;
++                bool homeAttacks = kick != null ? kick.Home : result.PenaltyWinner != result.Away;
++                var looks = MatchSceneCast.BuildPenalty(_stage, id, result, kick, homeAttacks);
++                if (!_stage.ShowMatchScene(id, homeAttacks, looks, true)) return null;
++                _inEntrance = false;
++                _inPitch = false;
++                _entranceKey = 0;
++                _result = result;
++                _round = round;
++                _renderedFrame = -1;
++            }
++
++            _stage.SeekMatchScene(seconds);
++            if (_renderedFrame != Time.frameCount && (Event.current == null || Event.current.type == EventType.Repaint))
++            {
++                _renderedFrame = Time.frameCount;
++                _stage.TickAndRender(Time.deltaTime);
++            }
++
++            return _stage.Texture;
++        }
++
+         public Texture RenderEntrance(Club home, Club away, LineupSlot[] homeFive, LineupSlot[] awayFive, float seconds)
+         {
+             if (home == null || away == null) return null;
+diff --git a/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs b/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs
+index 0f7006e..9272d96 100644
+--- a/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs
++++ b/Assets/SoccerLife/Scripts/Match3D/MatchSceneCast.cs
+@@ -67,6 +67,53 @@ namespace SoccerLife.Match3D
+             return looks;
+         }
+ 
++        /// <summary>
++        /// PK 戦の役。攻撃の 1 人目＝蹴る人、キーパー＝相手のキーパー、ほかは見守る先発。
++        /// kick が null なら勝ったクラブの喜びの場面（攻撃＝勝ったクラブ、キーパーもそのクラブ）。
++        /// </summary>
++        public static MatchPitchStage.ActorLook[] BuildPenalty(MatchPitchStage stage, string id, MatchResult result, PenaltyKick kick, bool homeAttacks)
++        {
++            var actors = stage.SceneActors(id);
++            if (actors == null) return null;
++            var attackXi = homeAttacks ? result.HomeXi : result.AwayXi;
++            var defenseXi = homeAttacks ? result.AwayXi : result.HomeXi;
++            var used = new HashSet<Player>();
++            if (kick != null && kick.Kicker != null) used.Add(kick.Kicker);
++            if (kick != null && kick.Keeper != null) used.Add(kick.Keeper);
++            var looks = new MatchPitchStage.ActorLook[actors.Length];
++            bool kickerDone = false;
++            for (int i = 0; i < actors.Length; i++)
++            {
++                Player p;
++                if (actors[i].Kit == KitKeeper)
++                {
++                    p = kick != null ? kick.Keeper : Next(attackXi, true, false, used);
++                }
++                else if (actors[i].Kit == KitAttack && kick != null && !kickerDone)
++                {
++                    p = kick.Kicker;
++                    kickerDone = true;
++                }
++                else
++                {
++                    p = Next(actors[i].Kit == KitAttack ? attackXi : defenseXi, false, true, used);
++                }
++
++                if (p == null)
++                {
++                    looks[i].HairStyle = SoccerMotionData.HairIds[actors[i].Hair];
++                    looks[i].HairColor = actors[i].HairColor;
++                    looks[i].Accessory = "";
++                    continue;
++                }
++
++                used.Add(p);
++                looks[i] = LookOf(p);
++            }
++
++            return looks;
++        }
++
+         /// <summary>1 人の選手から 3D の見た目（髪型・髪の色・装飾・顔）を作る。</summary>
+         public static MatchPitchStage.ActorLook LookOf(Player player)
+         {
